@@ -7,6 +7,7 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | `index.html`, `app.js`, `style.css` | Website |
 | `config.js` | URL sambungan ke Google Sheet |
 | `apps-script/Kod.gs` | Kod yang ditampal dalam Google Sheet (Extensions > Apps Script) |
+| `pdf.min.mjs`, `pdf.worker.min.mjs` | PDF.js 6.5.438 (Mozilla, Apache 2.0): baca senarai cikgu tidak hadir |
 | `sw.js`, `manifest.webmanifest` | Pasang sebagai app, dan buka bila internet lemah |
 
 ## Sambungkan Google Sheet

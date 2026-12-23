@@ -890,6 +890,7 @@
           return { ...s, teacherIds, sub };
         });
   // Who can stand in on `date`: free that day, then fewest recent replacements, then fewest weekly duties.
+  // People with another duty that day come last, marked `at`, for use when no one is free.
   // A name in brackets such as "TC ENGLISH (F)" is a post without a person yet, so it is not suggested.
   const standIns = (slots, subs, teachers, date, absent) => {
     const day = DAYS[new Date(date + "T00:00:00Z").getUTCDay() - 1],
@@ -897,18 +898,18 @@
         (s) =>
           s.day === day && (s.categoryId !== "arrival" || s.date === date),
       ),
-      busy = new Set(on.flatMap((s) => s.teacherIds)),
       away = new Set([
-        absent,
+        ...absent,
         ...subs.filter((g) => g.date === date).map((g) => g.out),
       ]);
     // a steady but date-dependent order for people who are otherwise equal
     const mix = (t) =>
       [...(t.id + date)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
     return teachers
-      .filter((t) => !busy.has(t.id) && !away.has(t.id) && !/\(/.test(t.name))
+      .filter((t) => !away.has(t.id) && !/\(/.test(t.name))
       .map((t) => ({
         t,
+        at: on.filter((s) => s.teacherIds.includes(t.id)).map((s) => s.time),
         week: slots.filter(
           (s) => s.categoryId !== "arrival" && s.teacherIds.includes(t.id),
         ).length,
@@ -916,11 +917,128 @@
       }))
       .sort(
         (a, b) =>
+          a.at.length - b.at.length ||
           a.times - b.times ||
           (a.t.light ? 1 : 0) - (b.t.light ? 1 : 0) ||
           a.week - b.week ||
           mix(a.t) - mix(b.t),
       );
+  };
+  const clash = (time, others) =>
+    others.some((o) => {
+      const a = slotMins(time),
+        b = slotMins(o);
+      return !a || !b || (a[0] < b[1] && b[0] < a[1]);
+    });
+
+  // ---- Read the names of absent teachers from a PDF. The file is read in the browser and is not sent anywhere ----
+  const pdfLines = async (file) => {
+    const lib = await import("./pdf.min.mjs");
+    lib.GlobalWorkerOptions.workerSrc = new URL(
+      "pdf.worker.min.mjs",
+      document.baseURI,
+    ).href;
+    const doc = await lib.getDocument({ data: await file.arrayBuffer() })
+      .promise;
+    const lines = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const { items } = await (await doc.getPage(n)).getTextContent();
+      let y = null;
+      for (const i of items) {
+        if (!i.str || !i.str.trim()) continue;
+        if (y === null || Math.abs(i.transform[5] - y) > 3) lines.push(i.str);
+        else lines[lines.length - 1] += " " + i.str;
+        y = i.transform[5];
+      }
+    }
+    return lines;
+  };
+  const TITLES = /^(tc|teacher|cikgu|cik|sir|us|u|ust|ustaz|ustzh|ustazah)$/;
+  // Spelling as it sounds: Syuhada and Shuhada, Izzaty and Izaty, Hussain and Husain
+  const sound = (t) =>
+    t
+      .toLowerCase()
+      .replace(/sy/g, "sh")
+      .replace(/(.)\1+/g, "$1");
+  const oneOff = (a, b) => {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    const x = a.slice(i),
+      y = b.slice(i);
+    return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y;
+  };
+  // -> { ids, unsure: [["Tc Shu", id]], unknown: ["Tc Lina"], date }
+  const findAbsent = (lines, teachers, dates) => {
+    const people = teachers
+      .filter((t) => !/\(/.test(t.name))
+      .map((t) => {
+        const w = t.name.split(/\s+/);
+        return {
+          id: t.id,
+          key: sound(TITLES.test(w[0].toLowerCase()) && w[1] ? w[1] : w[0]),
+        };
+      });
+    const ids = new Set(),
+      unsure = new Map(),
+      unknown = new Set();
+    let skip = 0;
+    for (const line of lines) {
+      // who prepared or approved the list is not absent
+      if (
+        /disediakan|disahkan|diluluskan|disemak|prepared|approved|verified/i.test(
+          line,
+        )
+      )
+        skip = 3;
+      if (skip-- > 0) continue;
+      const w = line.match(/[A-Za-z']+/g) || [];
+      w.forEach((word, i) => {
+        const prev = (w[i - 1] || "").toLowerCase(),
+          titled = TITLES.test(prev);
+        if (TITLES.test(word.toLowerCase())) return;
+        // a father's name is not the teacher's
+        if (/^(bin|binti|bt|bte)$/.test(prev)) return;
+        const k = sound(word),
+          sure = people.filter((q) => q.key === k);
+        if (sure.length) {
+          if (k.length > 2 || titled) sure.forEach((q) => ids.add(q.id));
+          return;
+        }
+        const near = people.filter(
+          (q) =>
+            (titled && k.length > 2 && q.key.startsWith(k)) ||
+            (k.length > 4 &&
+              q.key.length > 4 &&
+              /^[A-Z]/.test(word) &&
+              !/^harus$/i.test(word) &&
+              oneOff(k, q.key)),
+        );
+        if (near.length === 1)
+          unsure.set(near[0].id, titled ? w[i - 1] + " " + word : word);
+        else if (/^(tc|sir|ust|ustaz|ustzh|ustazah)$/.test(prev))
+          unknown.add(w[i - 1] + " " + word);
+      });
+    }
+    ids.forEach((i) => unsure.delete(i));
+    unsure.forEach((_, i) => ids.add(i));
+    const MONTHS = "jan feb mac apr mei jun jul ogo sep okt nov dis".split(" "),
+      EN = "jan feb mar apr may jun jul aug sep oct nov dec".split(" "),
+      text = lines.join("\n"),
+      found = [
+        ...text.matchAll(/\b(\d{1,2})[/.-](\d{1,2})[/.-](?:20)?(\d{2})\b/g),
+        ...text.matchAll(/\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+20(\d{2})\b/g),
+      ].map((m) => {
+        const q = m[2].toLowerCase(),
+          mo = +m[2] || Math.max(MONTHS.indexOf(q), EN.indexOf(q)) + 1;
+        return `20${m[3]}-${String(mo).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+      });
+    return {
+      ids: [...ids],
+      unsure: [...unsure].map(([id, t]) => [t, id]),
+      unknown: [...unknown],
+      date: found.find((d) => dates.includes(d)) || "",
+    };
   };
 
   // ---- Share one day's duty by WhatsApp. It only opens WhatsApp with the text; the sender picks the group ----
@@ -1006,7 +1124,7 @@
     );
   };
 
-  // ---- Admin: a teacher is away for one day ----
+  // ---- Admin: teachers who are away for one day, one or many at once ----
   const SubPanel = ({ slots, subs, teachers, now }) => {
     // while this panel is in view, the floating draft buttons would only cover it
     const ref = D.useRef(null);
@@ -1022,14 +1140,33 @@
         document.body.classList.remove("dm-ganti-on");
       };
     }, []);
-    const [away, setAway] = D.useState(""),
+    const [away, setAway] = D.useState([]),
       [date, setDate] = D.useState(""),
       [pick, setPick] = D.useState({}),
-      [busy, setBusy] = D.useState(false),
+      [busy, setBusy] = D.useState(""),
+      [read, setRead] = D.useState(null),
+      [edit, setEdit] = D.useState(""),
       [done, setDone] = D.useState("");
     const name = (i) => (teachers.find((t) => t.id === i) || {}).name;
+    const names = (l) => l.map(name).filter(Boolean).join(", ");
     const dm = (d) => d.split("-").reverse().slice(0, 2).join("/"),
       dayOf = (d) => DAYS[new Date(d + "T00:00:00Z").getUTCDay() - 1];
+    // Everyone known to be away on a date, also those without a duty, so that they are never suggested
+    const [gone, setGone] = D.useState(() => {
+      try {
+        return JSON.parse(LS.getItem("away")) || {};
+      } catch {
+        return {};
+      }
+    });
+    const remember = (d, ids) => {
+      const g = Object.fromEntries(
+        Object.entries(gone).filter(([k]) => k >= now.date),
+      );
+      g[d] = [...new Set([...(g[d] || []), ...ids])];
+      setGone(g);
+      LS.setItem("away", JSON.stringify(g));
+    };
     // Today and the school days after it, ten in all
     const dates = [];
     for (
@@ -1040,99 +1177,215 @@
       if (d.getUTCDay() % 6) dates.push(d.toISOString().slice(0, 10));
     const on = dates.includes(date) ? date : dates[0],
       day = dayOf(on);
-    const mine = away
-      ? applySubs(slots, subs, now, on).filter(
-          (s) =>
-            s.day === day &&
-            s.teacherIds.includes(away) &&
-            (s.categoryId !== "arrival" || s.date === on),
-        )
-      : [];
-    const free = away ? standIns(slots, subs, teachers, on, away) : [];
-    // First choices, one person for each duty; "" means nobody replaces
-    const chosen = {};
-    mine.forEach((s, i) => {
-      chosen[s.id] =
-        s.id in pick ? pick[s.id] : ((free[i] || {}).t || {}).id || "";
+    const rows = applySubs(slots, subs, now, on)
+      .filter(
+        (s) => s.day === day && (s.categoryId !== "arrival" || s.date === on),
+      )
+      .flatMap((s) =>
+        s.teacherIds
+          .filter((i) => away.includes(i))
+          // when the absent one was already standing in, the new person stands in for the original teacher
+          .map((i) => ({
+            key: s.id + "|" + i,
+            s,
+            i,
+            out: (s.sub && s.sub[i]) || i,
+          })),
+      )
+      .sort(
+        (a, b) =>
+          (slotMins(a.s.time) || [9999])[0] - (slotMins(b.s.time) || [9999])[0],
+      );
+    const people = standIns(slots, subs, teachers, on, [
+      ...away,
+      ...(gone[on] || []),
+    ]);
+    const canDo = (s) => people.filter((f) => !clash(s.time, f.at));
+    // One person for each duty; "" means nobody yet. A choice made by hand comes first.
+    const chosen = {},
+      used = new Set(Object.values(pick).filter(Boolean));
+    rows.forEach((r) => {
+      const f =
+        r.key in pick
+          ? null
+          : canDo(r.s).find((q) => !used.has(q.t.id));
+      chosen[r.key] = r.key in pick ? pick[r.key] : f ? f.t.id : "";
+      if (f) used.add(f.t.id);
     });
+    const choose = (key, id) => {
+      const next = { ...chosen, [key]: id },
+        other = id && Object.keys(chosen).find((k) => chosen[k] === id);
+      // taken from another duty: the two change places
+      if (other && other !== key) next[other] = chosen[key];
+      setPick(next);
+    };
     const where = (s) => {
       const l = String(s.level || "").split(" · ")[0];
       return `${s.time}, ${s.location}${l && l.toUpperCase() !== s.location.toUpperCase() ? ` (${l})` : ""}`;
     };
-    const reset = (f) => (e) => {
-      f(e.target.value);
+    const label = (f) =>
+      `${f.t.name} (${f.at.length ? "ada duty lain hari itu" : `${f.week} duty seminggu`}${f.times ? `, sudah ganti ${f.times} kali` : ""})`;
+    const change = (ids, keep) => {
+      setAway(ids);
       setPick({});
       setDone("");
+      if (!keep) setRead(null);
     };
-    const run = async (change, ok) => {
-      setBusy(true);
+    const upload = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      setBusy("read");
+      setDone("");
       try {
-        await saveSubs(change);
+        const lines = await pdfLines(file);
+        if (!lines.join("").trim())
+          return void setRead({
+            bad: "PDF ini ialah gambar atau hasil scan, jadi namanya tidak dapat dibaca. Pilih nama cikgu di bawah.",
+          });
+        const r = findAbsent(lines, teachers, dates);
+        if (r.date) setDate(r.date);
+        change([...new Set([...away, ...r.ids])], true);
+        setRead({ ...r, file: file.name });
+      } catch (x) {
+        console.error(x);
+        setRead({
+          bad: "Fail ini tidak dapat dibaca. Pastikan ia PDF, atau pilih nama cikgu di bawah.",
+        });
+      } finally {
+        setBusy("");
+      }
+    };
+    const run = async (f, ok) => {
+      setBusy("save");
+      try {
+        await saveSubs(f);
         setPick({});
+        setEdit("");
         setDone(ok);
         return true;
       } catch (e) {
         await uiAlert("Tidak dapat disimpan: " + e.message);
       } finally {
-        setBusy(false);
+        setBusy("");
       }
     };
+    const same = (a, g) =>
+      a.slotId === g.slotId && a.date === g.date && a.out === g.out;
+    const add = rows
+      .filter((r) => chosen[r.key])
+      .map((r) => ({
+        slotId: r.s.id,
+        date: on,
+        out: r.out,
+        in: chosen[r.key],
+      }));
     const save = async () => {
-      const add = mine
-        .filter((s) => chosen[s.id])
-        .map((s) => ({
-          slotId: s.id,
-          date: on,
-          // when the absent one was already standing in, the new person stands in for the original teacher
-          out: (s.sub && s.sub[away]) || away,
-          in: chosen[s.id],
-        }));
-      if (new Set(add.map((g) => g.in)).size < add.length)
-        return void uiAlert("Pilih cikgu yang berbeza untuk setiap duty.");
-      const same = (a, g) =>
-        a.slotId === g.slotId && a.date === g.date && a.out === g.out;
+      const ids = away;
       const ok = await run(
         (l) => [...l.filter((g) => !add.some((a) => same(a, g))), ...add],
-        `Siap. ${add.map((g) => name(g.in)).join(", ")} ganti ${name(away)} pada ${HARI_BM[day]} ${dm(on)}. Semua cikgu sudah nampak.`,
+        `Siap. ${add.length} duty pada ${HARI_BM[day]} ${dm(on)} sudah ada pengganti, dan semua cikgu sudah nampak. Tekan WhatsApp untuk hantar ke group.`,
       );
-      if (ok) setAway("");
+      if (!ok) return;
+      remember(on, ids);
+      setAway([]);
+      setRead(null);
     };
     const cancel = async (g) => {
       const q = `Batalkan ganti ini?\n\n${name(g.out)} akan bertugas semula pada ${HARI_BM[g.s.day]} ${dm(g.date)}.`;
       if (await uiConfirm(q))
-        run(
-          (l) =>
-            l.filter(
-              (a) =>
-                a.slotId !== g.slotId || a.date !== g.date || a.out !== g.out,
-            ),
-          "Ganti sudah dibatalkan.",
-        );
+        run((l) => l.filter((a) => !same(a, g)), "Ganti sudah dibatalkan.");
+    };
+    const swap = async (g, id) => {
+      const ok = await run(
+        (l) => l.map((a) => (same(a, g) ? { ...a, in: id } : a)),
+        `Sudah ditukar. ${name(id)} ganti ${name(g.out)} pada ${HARI_BM[g.s.day]} ${dm(g.date)}.`,
+      );
+      if (ok) remember(g.date, [g.in]);
     };
     const coming = subs
       .filter((g) => g.date >= now.date)
       .map((g) => ({ ...g, s: slots.find((s) => s.id === g.slotId) }))
       .filter((g) => g.s && g.s.teacherIds.includes(g.out))
-      .sort((a, b) => a.date.localeCompare(b.date));
-    const wa = (g) =>
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          (slotMins(a.s.time) || [9999])[0] - (slotMins(b.s.time) || [9999])[0],
+      );
+    const groups = [...new Set(coming.map((g) => g.date))].map((d) => ({
+      d,
+      l: coming.filter((g) => g.date === d),
+    }));
+    const wa = ({ d, l }) =>
       "https://wa.me/?text=" +
       encodeURIComponent(
         [
-          `*GANTI DUTY HARI ${HARI_BM[g.s.day].toUpperCase()}* (${g.date.split("-").reverse().join("/")})`,
-          `${name(g.out)} tidak hadir.`,
-          `*${DUTY_NAMES[g.s.categoryId].toUpperCase()}*\n${where(g.s)}\nDiganti oleh: *${name(g.in)}*`,
+          `*GANTI DUTY HARI ${HARI_BM[dayOf(d)].toUpperCase()}* (${d.split("-").reverse().join("/")})`,
+          ...l.map(
+            (g) =>
+              `*${DUTY_NAMES[g.s.categoryId].toUpperCase()}*, ${where(g.s)}\n*${name(g.in)}* ganti ${name(g.out)}`,
+          ),
           "Terima kasih cikgu.",
         ].join("\n\n"),
       );
+    const idle = away.filter((i) => !rows.some((r) => r.i === i)),
+      covered = idle.filter((i) =>
+        subs.some((g) => g.date === on && g.out === i),
+      ),
+      none = idle.filter((i) => !covered.includes(i));
     return h(
       "section",
-      { className: "dm-ganti", "aria-busy": busy, ref },
+      { className: "dm-ganti", "aria-busy": !!busy, ref },
       h("h3", null, "Cikgu ganti"),
       h(
         "p",
         { className: "lead" },
-        "Cikgu MC atau cuti? Pilih nama, dan sistem cadangkan pengganti yang tiada duty hari itu. Jadual mingguan tidak berubah.",
+        "Muat naik PDF senarai cikgu yang tidak hadir, atau pilih nama sendiri. Sistem cadangkan pengganti untuk semua duty mereka hari itu. Jadual mingguan tidak berubah.",
       ),
+      h(
+        "label",
+        { className: "pdf" + (busy === "read" ? " on" : "") },
+        h("input", {
+          type: "file",
+          accept: "application/pdf,.pdf",
+          disabled: !!busy,
+          onChange: upload,
+        }),
+        busy === "read" ? "Membaca PDF..." : "Muat naik PDF",
+      ),
+      read &&
+        h(
+          "div",
+          {
+            className: "note" + (read.bad || !read.ids.length ? " warn" : ""),
+            role: "status",
+          },
+          read.bad
+            ? h("p", null, read.bad)
+            : h(
+                "p",
+                null,
+                read.ids.length
+                  ? `${read.ids.length} nama dijumpai dalam PDF. Semak nama di bawah dahulu.`
+                  : "Tiada nama cikgu dijumpai dalam PDF ini. Pilih nama di bawah.",
+              ),
+          read.unsure &&
+            read.unsure.length > 0 &&
+            h(
+              "p",
+              null,
+              "Ejaan tidak sama, tolong pastikan: " +
+                read.unsure.map(([t, i]) => `${t} = ${name(i)}`).join(", ") +
+                ".",
+            ),
+          read.unknown &&
+            read.unknown.length > 0 &&
+            h(
+              "p",
+              null,
+              "Tiada dalam senarai duty: " + read.unknown.join(", ") + ".",
+            ),
+        ),
       h(
         "div",
         { className: "row" },
@@ -1142,9 +1395,19 @@
           "Siapa tidak hadir?",
           h(
             "select",
-            { value: away, disabled: busy, onChange: reset(setAway) },
-            h("option", { value: "" }, "Pilih nama cikgu"),
+            {
+              value: "",
+              disabled: !!busy,
+              onChange: (e) =>
+                e.target.value && change([...away, e.target.value], true),
+            },
+            h(
+              "option",
+              { value: "" },
+              away.length ? "Tambah nama lain" : "Pilih nama cikgu",
+            ),
             [...teachers]
+              .filter((t) => !away.includes(t.id))
               .sort((a, b) => a.name.localeCompare(b.name))
               .map((t) => h("option", { key: t.id, value: t.id }, t.name)),
           ),
@@ -1155,7 +1418,15 @@
           "Hari apa?",
           h(
             "select",
-            { value: on, disabled: busy, onChange: reset(setDate) },
+            {
+              value: on,
+              disabled: !!busy,
+              onChange: (e) => {
+                setDate(e.target.value);
+                setPick({});
+                setDone("");
+              },
+            },
             dates.map((d) =>
               h(
                 "option",
@@ -1166,22 +1437,59 @@
           ),
         ),
       ),
-      away &&
-        !mine.length &&
+      away.length > 0 &&
+        h(
+          "ul",
+          { className: "chips", "aria-label": "Tidak hadir" },
+          away.map((i) =>
+            h(
+              "li",
+              { key: i },
+              name(i),
+              h(
+                "button",
+                {
+                  type: "button",
+                  disabled: !!busy,
+                  "aria-label": "Buang " + name(i),
+                  onClick: () =>
+                    change(
+                      away.filter((q) => q !== i),
+                      true,
+                    ),
+                },
+                "×",
+              ),
+            ),
+          ),
+        ),
+      none.length > 0 &&
         h(
           "p",
           { className: "note", role: "status" },
-          `${name(away)} tiada duty pada ${HARI_BM[day]} ${dm(on)}. Tak perlu ganti.`,
+          `Tiada duty pada ${HARI_BM[day]} ${dm(on)}, jadi tak perlu ganti: ${names(none)}.`,
         ),
-      mine.map((s) =>
+      covered.length > 0 &&
+        h(
+          "p",
+          { className: "note", role: "status" },
+          `Sudah ada pengganti: ${names(covered)}.`,
+        ),
+      rows.length > 0 &&
+        h(
+          "h4",
+          { className: "sub" },
+          `${rows.length} duty perlu pengganti. Tak sesuai? Tukar nama itu sahaja.`,
+        ),
+      rows.map((r) =>
         h(
           "div",
-          { className: "duty", key: s.id },
+          { className: "duty" + (chosen[r.key] ? "" : " empty"), key: r.key },
           h(
             "div",
             null,
-            h("b", null, DUTY_NAMES[s.categoryId]),
-            h("span", null, where(s)),
+            h("b", null, name(r.i) + " tidak hadir"),
+            h("span", null, `${DUTY_NAMES[r.s.categoryId]}, ${where(r.s)}`),
           ),
           h(
             "label",
@@ -1190,75 +1498,116 @@
             h(
               "select",
               {
-                value: chosen[s.id],
-                disabled: busy,
-                onChange: (e) => setPick({ ...pick, [s.id]: e.target.value }),
+                value: chosen[r.key],
+                disabled: !!busy,
+                onChange: (e) => choose(r.key, e.target.value),
               },
-              free.map((f) =>
-                h(
-                  "option",
-                  { key: f.t.id, value: f.t.id },
-                  `${f.t.name} (${f.week} duty seminggu${f.times ? `, sudah ganti ${f.times} kali` : ""})`,
-                ),
+              canDo(r.s).map((f) =>
+                h("option", { key: f.t.id, value: f.t.id }, label(f)),
               ),
-              h("option", { value: "" }, "Tiada pengganti"),
+              h("option", { value: "" }, "Belum ada pengganti"),
             ),
           ),
         ),
       ),
-      mine.length > 0 &&
+      rows.length > 0 &&
         h(
           "button",
           {
             type: "button",
             className: "go",
-            disabled: busy || !Object.values(chosen).some(Boolean),
+            disabled: !!busy || !add.length,
             onClick: save,
           },
-          busy ? "Menyimpan..." : "Simpan ganti",
+          busy === "save"
+            ? "Menyimpan..."
+            : add.length > 1
+              ? `Simpan semua ganti (${add.length})`
+              : "Simpan ganti",
         ),
       done && h("p", { className: "note ok", role: "status" }, done),
-      coming.length > 0 &&
+      groups.map((q) =>
         h(
           "div",
-          { className: "list" },
-          h("h4", null, "Ganti yang sudah ditetapkan"),
-          coming.map((g) =>
+          { className: "list", key: q.d },
+          h(
+            "div",
+            { className: "head" },
+            h("h4", null, `Ganti ${HARI_BM[dayOf(q.d)]} ${dm(q.d)}`),
             h(
+              "a",
+              {
+                className: "dm-wa",
+                href: wa(q),
+                target: "_blank",
+                rel: "noopener",
+              },
+              q.l.length > 1 ? `WhatsApp semua (${q.l.length})` : "WhatsApp",
+            ),
+          ),
+          q.l.map((g) => {
+            const key = g.slotId + g.date + g.out;
+            return h(
               "div",
-              { className: "item", key: g.slotId + g.date + g.out },
+              { className: "item", key },
               h(
                 "div",
                 null,
                 h("b", null, `${name(g.in)} ganti ${name(g.out)}`),
-                h(
-                  "span",
-                  null,
-                  `${HARI_BM[g.s.day]} ${dm(g.date)}, ${DUTY_NAMES[g.s.categoryId]}, ${where(g.s)}`,
-                ),
+                h("span", null, `${DUTY_NAMES[g.s.categoryId]}, ${where(g.s)}`),
               ),
-              h(
-                "div",
-                { className: "act" },
-                h(
-                  "a",
-                  {
-                    className: "dm-wa",
-                    href: wa(g),
-                    target: "_blank",
-                    rel: "noopener",
-                  },
-                  "WhatsApp",
-                ),
-                h(
-                  "button",
-                  { type: "button", disabled: busy, onClick: () => cancel(g) },
-                  "Batal",
-                ),
-              ),
-            ),
-          ),
+              edit === key
+                ? h(
+                    "label",
+                    { className: "swap" },
+                    `Tukar ${name(g.in)} kepada`,
+                    h(
+                      "select",
+                      {
+                        value: "",
+                        disabled: !!busy,
+                        autoFocus: true,
+                        onChange: (e) =>
+                          e.target.value ? swap(g, e.target.value) : 0,
+                      },
+                      h("option", { value: "" }, "Pilih nama cikgu"),
+                      standIns(slots, subs, teachers, g.date, [
+                        g.in,
+                        ...(gone[g.date] || []),
+                      ])
+                        .filter((f) => !clash(g.s.time, f.at))
+                        .map((f) =>
+                          h("option", { key: f.t.id, value: f.t.id }, label(f)),
+                        ),
+                    ),
+                  )
+                : h(
+                    "div",
+                    { className: "act" },
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "alt",
+                        disabled: !!busy,
+                        onClick: () => setEdit(key),
+                      },
+                      "Tukar",
+                    ),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        disabled: !!busy,
+                        onClick: () => cancel(g),
+                      },
+                      "Batal",
+                    ),
+                  ),
+            );
+          }),
         ),
+      ),
     );
   };
 
