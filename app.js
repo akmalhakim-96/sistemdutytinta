@@ -1545,7 +1545,7 @@ Lokasi: ${r}
         [zn, Aa] = D.useState([
           {
             role: "ai",
-            text: "Assalamualaikum! Saya pembantu duty. Ada apa-apa yang boleh saya bantu tentang jadual tugasan hari ini?",
+            text: "Assalamualaikum! Saya Sir Akmal Bot. Ada apa-apa yang boleh saya bantu tentang jadual tugasan hari ini?",
           },
         ]),
         [cl, Du] = D.useState(""),
@@ -6113,7 +6113,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             x.jsx("h4", {
                               className:
                                 "text-xs font-black uppercase tracking-tight text-white font-display",
-                              children: "PEMBANTU DUTY",
+                              children: "SIR AKMAL BOT",
                             }),
                             x.jsxs("p", {
                               className:
@@ -6215,7 +6215,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   children: [
                     x.jsx("input", {
                       type: "text",
-                      placeholder: "Tanya tentang duty...",
+                      placeholder: "Tanya Sir Akmal Bot...",
                       className:
                         "flex-1 bg-zinc-50 p-5 rounded-2xl text-[11px] font-bold outline-none border border-zinc-200 focus:border-blue-500 transition-all placeholder:text-zinc-300",
                       value: cl,
