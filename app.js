@@ -1229,8 +1229,9 @@
 
   // A list as typed in WhatsApp: "Relief 4/12", then "1. TC Nama time off (P1-P4)", "2. Sir Nama - mc"
   // -> { found: [{ who, part }], unsure: [[text, who]], unknown: [text], date, dated }
-  const OFFICIAL =
-    /kursus|course|rasmi|official|mesyuarat|meeting|bengkel|workshop|training/i;
+  // Long or official leave: what others do for them then is not counted, unless admin says so
+  const EXEMPT =
+    /kursus|course|rasmi|official|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|wad\b/i;
   const readList = (text, teachers, rows, dates) => {
     const people = callNames(teachers),
       extra = [...new Set(rows.filter((q) => !q.id).map((q) => q.nama))].map(
@@ -1275,7 +1276,7 @@
             "",
           )
           .split(
-            /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|el|al|kursus|course|sakit|half day|separuh)\b/i,
+            /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|rasmi)\b/i,
           )[0]
           .match(/[A-Za-z']+/g) || []
       ).map(sound);
@@ -1321,7 +1322,7 @@
         .replace(/[()]/g, "")
         .replace(/^[\s\-–:,]+|\s+$/g, "");
       const said =
-        /\b(time ?off|mc|cuti.*|emergency.*|el|al|kursus.*|course.*|sakit|half day|separuh hari)\b/i.exec(
+        /\b(time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh hari|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|masuk|hospital|wad|rasmi)\b.*/i.exec(
           full.replace(/\(.*$/, ""),
         );
       found.push({ who, part, why: why || (said ? said[0].trim() : "") });
@@ -1358,6 +1359,7 @@
       [edit, setEdit] = D.useState(""),
       [text, setText] = D.useState(""),
       [part, setPart] = D.useState({}), // who is away for some periods only: { id: [1, 4] }
+      [free, setFree] = D.useState({}), // leave that is not counted: { id: true }
       [why, setWhy] = D.useState({}), // the reason, as typed
       [cpick, setCpick] = D.useState({}), // class relief chosen by hand
       [memo, setMemo] = D.useState({}),
@@ -1449,31 +1451,43 @@
     const turns = (i, d) =>
       subs.filter((g) => g.in === i && weekOf(g.date) === weekOf(d)).length +
       relief.filter((g) => g.in === i && weekOf(g.tarikh) === weekOf(d)).length;
-    // Leave taken in the last 60 days and not yet paid back. Each day away adds one, each time standing in
-    // after it takes one off. Official duty such as a course does not count.
-    const owed = {},
-      events = [
-        ...leave
-          .filter((g) => !OFFICIAL.test(g.sebab))
-          .map((g) => ({ d: g.tarikh, i: g.id, n: 1 })),
-        ...subs.map((g) => ({ d: g.date, i: g.in, n: -1 })),
-        ...relief.map((g) => ({ d: g.tarikh, i: g.in, n: -1 })),
-      ].sort((a, b) => a.d.localeCompare(b.d) || b.n - a.n);
-    events.forEach((e) => {
-      owed[e.i] = Math.max(0, (owed[e.i] || 0) + e.n);
+    // How often others stood in for someone in the last 60 days, against how often they stood in themselves.
+    // It counts duties and classes, not days away: a day off without any burdens nobody.
+    const exempt = new Set(
+        leave
+          .filter((g) => g.dikira === "Tidak")
+          .map((g) => g.tarikh + "|" + g.id),
+      ),
+      tally = {},
+      count = (i) => (tally[i] = tally[i] || { helped: 0, gave: 0, last: "" });
+    [
+      ...subs.map((g) => ({ d: g.date, out: g.out, in: g.in })),
+      ...relief
+        .filter((g) => g.in !== "x" && g.in !== "c") // not Cancelled or Combine
+        .map((g) => ({ d: g.tarikh, out: g.out, in: g.in })),
+    ].forEach((g) => {
+      if (!exempt.has(g.d + "|" + g.out)) count(g.out).helped++;
+      const c = count(g.in);
+      c.gave++;
+      if (g.d > c.last) c.last = g.d;
     });
-    // Whose turn is it? Not twice on one day; then who owes most for leave; then who has not stood in that week.
+    const owes = (i) => (tally[i] ? tally[i].helped - tally[i].gave : 0);
+    // Whose turn is it? Once a week for everyone; then the largest balance; then who stood in longest ago.
     // `more` counts the turns already given in the list on screen.
     const order = (i, d, more = 0) => [
-      more +
-        subs.filter((g) => g.in === i && g.date === d).length +
-        relief.filter((g) => g.in === i && g.tarikh === d).length,
-      -Math.max(0, (owed[i] || 0) - more),
       turns(i, d) + more,
+      more - owes(i),
+      tally[i] ? +tally[i].last.replace(/-/g, "") : 0,
     ];
     const turnText = (i, o) =>
-      (owed[i] ? `cuti belum diganti ${owed[i]} kali, ` : "") +
-      (o[2] ? `sudah ganti ${o[2]} kali minggu itu` : "belum ganti minggu itu");
+      (owes(i) > 0 ? `baki ${owes(i)}, ` : "") +
+      (o[0] ? `sudah ganti ${o[0]} kali minggu itu` : "belum ganti minggu itu");
+    const rota = teachers
+      .filter((t) => !/\(/.test(t.name))
+      .map((t) => t.id)
+      .concat(Object.keys(tally).filter((i) => i.startsWith("n:")))
+      .map((i) => ({ i, ...count(i), o: order(i, on) }))
+      .sort((a, b) => byOrder(a.o, b.o) || name(a.i).localeCompare(name(b.i)));
     const people = standIns(
       slots,
       subs,
@@ -1618,6 +1632,18 @@
         inNama: SPECIAL[cls[q.key]] || name(cls[q.key]),
         nota: cls[q.key] === "c" ? memo[q.key] || "" : "",
       }));
+    const countToggle = (yes, fn, who) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: "kira",
+          disabled: !!busy,
+          "aria-label": `${who}: ${yes ? "dikira" : "tidak dikira"}. Tekan untuk tukar.`,
+          onClick: fn,
+        },
+        yes ? "Dikira" : "Tidak dikira",
+      );
     const keepLeave = (add, drop) =>
       call({ aksi: "simpanCuti", token, tambah: add, buang: drop }).then(
         guruSet,
@@ -1654,6 +1680,10 @@
       setPart((p) => ({
         ...p,
         ...Object.fromEntries(r.found.map((q) => [q.who, q.part])),
+      }));
+      setFree((p) => ({
+        ...p,
+        ...Object.fromEntries(r.found.map((q) => [q.who, EXEMPT.test(q.why)])),
       }));
       setWhy((p) => ({
         ...p,
@@ -1739,6 +1769,7 @@
               id: i,
               nama: name(i),
               sebab: why[i] || "",
+              dikira: free[i] ? "Tidak" : "Ya",
               waktu: part[i] ? `P${part[i][0]}-P${part[i][1]}` : "",
             })),
             [],
@@ -1764,6 +1795,7 @@
       setAway([]);
       setPart({});
       setWhy({});
+      setFree({});
       setCpick({});
       setMemo({});
       setText("");
@@ -2065,6 +2097,12 @@
               name(i) +
                 (part[i] ? ` (P${part[i][0]}-P${part[i][1]})` : "") +
                 (why[i] ? `, ${why[i]}` : ""),
+              G &&
+                countToggle(
+                  !free[i],
+                  () => setFree({ ...free, [i]: !free[i] }),
+                  name(i),
+                ),
               h(
                 "button",
                 {
@@ -2203,6 +2241,51 @@
                 : "Simpan rekod cuti",
         ),
       done && h("p", { className: "note ok", role: "status" }, done),
+      h(
+        "details",
+        { className: "rota" },
+        h("summary", null, "Giliran ganti"),
+        h(
+          "p",
+          null,
+          `Kiraan 60 hari terakhir, untuk minggu ${dm(weekOf(on))}. Semua orang sekali seminggu dahulu, kemudian baki paling banyak. Hanya admin nampak.`,
+        ),
+        h(
+          "table",
+          null,
+          h(
+            "thead",
+            null,
+            h(
+              "tr",
+              null,
+              ["Giliran", "Cikgu", "Pernah dibantu", "Sudah ganti", "Baki"].map(
+                (t) => h("th", { key: t, scope: "col" }, t),
+              ),
+            ),
+          ),
+          h(
+            "tbody",
+            null,
+            rota.map((q, k) =>
+              h(
+                "tr",
+                { key: q.i },
+                h("td", null, k + 1),
+                h(
+                  "th",
+                  { scope: "row" },
+                  name(q.i),
+                  q.o[0] ? h("small", null, "sudah ganti minggu itu") : null,
+                ),
+                h("td", null, q.helped),
+                h("td", null, q.gave),
+                h("td", null, h("b", null, Math.max(0, q.helped - q.gave))),
+              ),
+            ),
+          ),
+        ),
+      ),
       groups.map((q) =>
         h(
           "div",
@@ -2249,6 +2332,28 @@
                   (name(g.id) || g.nama) +
                     (g.waktu ? ` (${g.waktu})` : "") +
                     (g.sebab ? `, ${g.sebab}` : ""),
+                  countToggle(
+                    g.dikira !== "Tidak",
+                    async () => {
+                      setBusy("save");
+                      try {
+                        await keepLeave(
+                          [
+                            {
+                              ...g,
+                              dikira: g.dikira === "Tidak" ? "Ya" : "Tidak",
+                            },
+                          ],
+                          [],
+                        );
+                      } catch (e) {
+                        await uiAlert("Tidak dapat disimpan: " + e.message);
+                      } finally {
+                        setBusy("");
+                      }
+                    },
+                    g.nama,
+                  ),
                   h(
                     "button",
                     {

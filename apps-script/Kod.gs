@@ -15,7 +15,7 @@ var KEPALA = {
   guru: ['ID', 'Nama', 'Gelaran', 'Kali Arrival', 'Sudah Arrival', 'Duty Terkumpul', 'Utamakan 3 Duty'],
   email: ['Nama', 'Email', 'Jadual Diberi', 'Cara', 'ID', 'Rekod'],
   relief: ['Tarikh', 'Waktu', 'Mula', 'Tamat', 'Tidak Hadir', 'Subjek', 'Kelas', 'Pengganti', 'Nota', 'ID Tidak Hadir', 'ID Pengganti'],
-  cuti: ['Tarikh', 'Nama', 'Sebab', 'Waktu', 'ID'],
+  cuti: ['Tarikh', 'Nama', 'Sebab', 'Waktu', 'ID', 'Dikira'],
   waktu: ['Guru', 'Nama Dalam Jadual', 'Hari', 'Waktu', 'Mula', 'Tamat', 'Subjek', 'Kelas', 'Bilik', 'ID'],
   jadual: ['ID', 'Jenis Duty', 'Hari', 'Masa', 'Tempat', 'Level', 'Guru Bertugas', 'Bilangan Guru', 'Tarikh', 'Minggu', 'Kumpulan'],
   tetapan: ['Perkara', 'Nilai']
@@ -256,10 +256,10 @@ function relief_() {
 }
 function cuti_() {
   var dari = dari_();
-  return baris_(TAB_CUTI).filter(function (r) { return r[0] >= dari && r[4]; }).map(function (r) { return { tarikh: r[0], nama: r[1], sebab: r[2], waktu: r[3], id: r[4] }; });
+  return baris_(TAB_CUTI).filter(function (r) { return r[0] >= dari && r[4]; }).map(function (r) { return { tarikh: r[0], nama: r[1], sebab: r[2], waktu: r[3], id: r[4], dikira: r[5] || 'Ya' }; });
 }
 function simpanCuti_(tambah, buang) {
-  var tolak = {}, baru = tambah.map(function (g) { return [g.tarikh, g.nama, g.sebab, g.waktu, g.id]; });
+  var tolak = {}, baru = tambah.map(function (g) { return [g.tarikh, g.nama, g.sebab, g.waktu, g.id, g.dikira || 'Ya']; });
   buang.forEach(function (k) { tolak[k] = 1; });
   baru.forEach(function (r) { tolak[r[0] + '|' + r[4]] = 1; });
   tulis_(TAB_CUTI, KEPALA.cuti, baris_(TAB_CUTI).filter(function (r) { return !tolak[r[0] + '|' + r[4]]; }).concat(baru));

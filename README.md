@@ -25,7 +25,7 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 - Tab `Jadual`, `Guru` dan `Tetapan` ialah jadual yang cikgu nampak. Boleh diedit terus dalam Sheet; website mengemas kini dalam masa kira-kira satu minit.
 - Tab `Draf ...` ialah kerja admin yang belum diterbitkan.
 - Tab `Jadual Waktu`, `Relief Kelas`, `Rekod Cuti` dan `Email Guru` hanya boleh dibaca oleh admin yang sudah masuk. Alamat email diisi terus dalam Sheet dan tidak pernah dihantar ke website.
-- Giliran ganti: tidak dua kali sehari, kemudian yang paling banyak cuti belum diganti (60 hari terakhir), kemudian yang belum ganti minggu itu.
+- Giliran ganti: semua orang sekali seminggu dahulu, kemudian baki paling banyak. Baki = kali dibantu (duty dan kelas) tolak kali ganti, 60 hari terakhir. Cuti bertanda "Tidak dikira" tidak masuk kiraan.
 - Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
 - Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.
 
