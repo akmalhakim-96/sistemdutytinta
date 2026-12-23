@@ -1,6 +1,14 @@
 // Duty Master, Sekolah Tinta. Data: Google Sheet melalui apps-script/Kod.gs. URL sambungan: config.js.
 (() => {
   const copy = (o) => JSON.parse(JSON.stringify(o));
+  // Nama cikgu huruf besar, kecuali gelaran "Ust" dan "Ustzh"
+  const namaKemas = (n) =>
+    n
+      .trim()
+      .replace(/\s+/g, " ")
+      .toUpperCase()
+      .replace(/^(USTAZAH|USTZH)\b\.?/, "Ustzh")
+      .replace(/^(USTAZ|UST)\b\.?/, "Ust");
   const D = React,
     h = React.createElement;
   const x = {
@@ -336,7 +344,7 @@
         t.name
           .toLowerCase()
           .split(" ")
-          .filter((w) => !/^(tc|sir|ust|ustazah|teacher)$/.test(w))
+          .filter((w) => !/^(tc|sir|ust|ustaz|ustzh|ustazah|teacher)$/.test(w))
           .some((w) => words.includes(w)),
       );
     const next =
@@ -2403,7 +2411,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
           </div>
         </div>
         <div style="background: #eff6ff; padding: 35px; border-radius: 30px; border: 2px solid #dbeafe; margin-bottom: 40px;">
-          <h2 style="font-size: 26px; font-weight: 900; color: #1e40af; margin: 0; text-transform: uppercase;">${ee == null ? void 0 : ee.name}</h2>
+          <h2 style="font-size: 26px; font-weight: 900; color: #1e40af; margin: 0;">${ee == null ? void 0 : ee.name}</h2>
           <p style="font-size: 14px; font-weight: 700; color: #60a5fa; margin: 5px 0 0 0; text-transform: uppercase;">SENARAI TUGASAN</p>
         </div>
         <div style="flex: 1;">
@@ -2426,7 +2434,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   <span style="font-size: 15px; font-weight: 900; color: #111827;">${de.time}</span><br/>
                   <span style="font-size: 11px; font-weight: 700; color: #9ca3af; text-transform: uppercase;">LOKASI: ${de.location}</span>
                   ${de.date ? `<br/><span style="font-size: 10px; font-weight: 800; color: #3b82f6;">TARIKH: ${$r(de.date)}</span>` : ""}
-                  ${Te.length > 0 ? `<br/><span style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase;">PAIR: ${Te.join(", ")}</span>` : ""}
+                  ${Te.length > 0 ? `<br/><span style="font-size: 11px; font-weight: 800; color: #1e40af;">PAIR: ${Te.join(", ")}</span>` : ""}
                 </div>
                 <span style="font-size: 10px; font-weight: 900; padding: 8px 15px; border-radius: 12px; background: #2563eb; color: white; text-transform: uppercase;">
                   ${(ke = Wf.find((Le) => Le.id === de.categoryId)) == null ? void 0 : ke.name}
@@ -4070,7 +4078,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                             children: [
                                               x.jsx("span", {
                                                 className:
-                                                  "text-xs sm:text-sm font-bold text-zinc-800 uppercase tracking-tight",
+                                                  "text-xs sm:text-sm font-bold text-zinc-800 tracking-tight",
                                                 children: j.name,
                                               }),
                                               ee
@@ -5054,7 +5062,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       ...Xt,
                                       {
                                         id: `t-${Date.now()}`,
-                                        name: j.toUpperCase(),
+                                        name: namaKemas(j),
                                         role: "Teacher",
                                       },
                                     ]);
@@ -5101,7 +5109,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                             children: [
                                               x.jsx("span", {
                                                 className:
-                                                  "text-[10px] sm:text-xs font-bold uppercase text-zinc-700 tracking-tight truncate",
+                                                  "text-[10px] sm:text-xs font-bold text-zinc-700 tracking-tight truncate",
                                                 children: j.name,
                                               }),
                                               x.jsx("button", {
@@ -5117,7 +5125,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                         ee.id === j.id
                                                           ? {
                                                               ...ee,
-                                                              name: Y.toUpperCase().trim(),
+                                                              name: namaKemas(Y),
                                                             }
                                                           : ee,
                                                       ),
