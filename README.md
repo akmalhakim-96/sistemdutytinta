@@ -24,3 +24,7 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 - Tab `Draf ...` ialah kerja admin yang belum diterbitkan.
 - Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
 - Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.
+
+## Setiap kali fail diubah
+
+Naikkan nombor `?v=` untuk `config.js`, `app.js` dan `style.css` dalam `index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.
