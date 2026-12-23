@@ -4148,3 +4148,6 @@ body>div>img[src^="data:image/gif"]{display:inline!important}
 html,body{overflow-anchor:none}
 .min-w-\[300px\]{min-width:0!important}
 .dm-chat .rounded-3xl,.dm-chat p,.dm-chat span{white-space:pre-line}
+.dm-wa{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 16px;border-radius:12px;background:#0f7b41;color:#fff;border:1px solid #2f9c61;font:700 13px/1.2 Inter,sans-serif;text-decoration:none;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.dm-wa:hover{background:#0c6a37}.dm-wa:focus-visible{outline:3px solid #86efac;outline-offset:2px}
+@media (max-width:639px){.dm-hero .dm-btns{flex-wrap:wrap}.dm-hero .dm-btns>.dm-wa{flex:1 0 100%}}

@@ -778,6 +778,89 @@
         ? "Semua guru lelaki"
         : "Belum ada nama";
 
+  // ---- Share one day's duty by WhatsApp. It only opens WhatsApp with the text; the sender picks the group ----
+  // The day to share: the tab in view, or for "Semua Hari" today, moving to the next school day once today is over
+  const shareDay = (day, slots, now) => {
+    if (day !== "All") return day;
+    const left = slots.some(
+      (s) => s.day === now.day && slotState(s, now) !== "done",
+    );
+    return left ? now.day : DAYS[(DAYS.indexOf(now.day) + 1) % 5];
+  };
+  // Date of the coming `day`, today included, as YYYY-MM-DD
+  const dateOf = (day, now) => {
+    const d = new Date(now.date + "T00:00:00Z");
+    while (d.getUTCDay() !== DAYS.indexOf(day) + 1)
+      d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  };
+  const shareText = (slots, teachers, day, now) => {
+    const date = dateOf(day, now),
+      name = (i) => (teachers.find((t) => t.id === i) || {}).name,
+      start = (s) => (slotMins(s.time) || [9999])[0];
+    const groups = Object.keys(DUTY_NAMES)
+      .map((id) => ({
+        id,
+        l: slots
+          .filter(
+            (s) =>
+              s.categoryId === id &&
+              s.day === day &&
+              (id !== "arrival" || s.date === date),
+          )
+          .sort((a, b) => start(a) - start(b)),
+      }))
+      .filter((g) => g.l.length)
+      .sort((a, b) => start(a.l[0]) - start(b.l[0]));
+    const line = (s) => {
+      const level = String(s.level || "").split(" · ")[0],
+        place =
+          s.location +
+          (level && level.toUpperCase() !== s.location.toUpperCase()
+            ? ` (${level})`
+            : "");
+      return `• ${s.time}, ${place}\n   ${s.teacherIds.map(name).filter(Boolean).join(", ") || emptyLabel(s)}`;
+    };
+    return [
+      `*DUTY HARI ${HARI_BM[day].toUpperCase()}* (${date.split("-").reverse().join("/")})`,
+      ...groups.map(
+        (g) => `*${DUTY_NAMES[g.id].toUpperCase()}*\n${g.l.map(line).join("\n")}`,
+      ),
+      `Jadual penuh: ${location.origin + location.pathname}`,
+    ].join("\n\n");
+  };
+  const ShareButton = ({ slots, teachers, day, now }) => {
+    if (!slots.length) return null;
+    const d = shareDay(day, slots, now);
+    return h(
+      "a",
+      {
+        className: "dm-wa no-print",
+        href:
+          "https://wa.me/?text=" +
+          encodeURIComponent(shareText(slots, teachers, d, now)),
+        target: "_blank",
+        rel: "noopener",
+      },
+      h(
+        "svg",
+        {
+          width: 16,
+          height: 16,
+          viewBox: "0 0 24 24",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 2.2,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": true,
+        },
+        h("path", { d: "M22 2 11 13M22 2l-7 20-4-9-9-4z" }),
+      ),
+      h("span", null, `WhatsApp duty ${HARI_BM[d]}`),
+    );
+  };
+
   // ---- Admin: change the roster in three steps ----
   const DraftPanel = ({
     changed,
@@ -3488,6 +3571,14 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       x.jsx("span", { children: "PASANG APP" }),
                                     ],
                                   }),
+                            En
+                              ? null
+                              : D.createElement(ShareButton, {
+                                  slots: _n,
+                                  teachers: jn,
+                                  day: ar,
+                                  now,
+                                }),
                           ],
                         }),
                       ],
