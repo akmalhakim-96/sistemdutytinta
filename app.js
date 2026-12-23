@@ -1008,6 +1008,20 @@
 
   // ---- Admin: a teacher is away for one day ----
   const SubPanel = ({ slots, subs, teachers, now }) => {
+    // while this panel is in view, the floating draft buttons would only cover it
+    const ref = D.useRef(null);
+    D.useEffect(() => {
+      const o = new IntersectionObserver(
+        ([e]) =>
+          document.body.classList.toggle("dm-ganti-on", e.isIntersecting),
+        { rootMargin: "0px 0px -120px 0px" },
+      );
+      o.observe(ref.current);
+      return () => {
+        o.disconnect();
+        document.body.classList.remove("dm-ganti-on");
+      };
+    }, []);
     const [away, setAway] = D.useState(""),
       [date, setDate] = D.useState(""),
       [pick, setPick] = D.useState({}),
@@ -1112,7 +1126,7 @@
       );
     return h(
       "section",
-      { className: "dm-ganti", "aria-busy": busy },
+      { className: "dm-ganti", "aria-busy": busy, ref },
       h("h3", null, "Cikgu ganti"),
       h(
         "p",
@@ -5466,7 +5480,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                 x.jsx("div", {
                                                   className:
                                                     "flex flex-wrap gap-2 p-4 bg-zinc-50/50 rounded-2xl border border-zinc-100",
-                                                  children: Xt.sort((ee, Ce) =>
+                                                  children: [...Xt].sort((ee, Ce) =>
                                                     ee.name.localeCompare(
                                                       Ce.name,
                                                     ),
@@ -5569,7 +5583,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           x.jsx("div", {
                             className:
                               "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6",
-                            children: Xt.sort((j, Y) =>
+                            children: [...Xt].sort((j, Y) =>
                               j.name.localeCompare(Y.name),
                             ).map((j) =>
                               x.jsxs(
