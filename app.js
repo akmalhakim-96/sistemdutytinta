@@ -968,7 +968,26 @@
       y = b.slice(i);
     return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y;
   };
-  // -> { ids, unsure: [["Tc Shu", id]], unknown: ["Tc Lina"], date }
+  // The relief PDF from aSc Timetables. Only the sentence "following teachers will not teach today" names the
+  // absent ones; the table below it also names the teachers who take their classes. -> full names, or null
+  const reliefNames = (lines) => {
+    const a = lines.findIndex((l) => /following teachers?.*not teach/i.test(l));
+    if (a < 0) return null;
+    const names = [lines[a].replace(/^.*not teach[^:]*:?/i, "")];
+    for (const l of lines.slice(a + 1)) {
+      if (/^\s*(absent|less|page is printed|asc\b)/i.test(l)) break;
+      names.push(l);
+    }
+    // aSc drops the comma at the end of a line
+    return names
+      .flatMap((l) => l.split(/,|\band\b|&/))
+      .map((n) => n.trim())
+      .filter(Boolean);
+  };
+  // Words that come before the name a teacher is called by
+  const FORENAME =
+    /^(siti|nur|nor|nurul|noor|wan|nik|muhammad|muhamad|mohammad|mohamad|mohamed|mohd|muhd|md|ahmad|abdul|putera|puteri|intan|ku|tengku|syed|sharifah|syarifah)$/i;
+  // -> { ids, unsure: [["Tc Shu", id]], unknown: ["Tc Lina"], date, dated }
   const findAbsent = (lines, teachers, dates) => {
     const people = teachers
       .filter((t) => !/\(/.test(t.name))
@@ -982,8 +1001,26 @@
     const ids = new Set(),
       unsure = new Map(),
       unknown = new Set();
+    const relief = reliefNames(lines);
+    for (const full of relief || []) {
+      const w = full.match(/[A-Za-z']+/g) || [];
+      let at = -1,
+        who = [];
+      // the first word that is a teacher's name, also when written as one with Nur or Noor
+      while (!who.length && ++at < w.length) {
+        const k = sound(w[at]);
+        who = people.filter(
+          (q) => q.key === k || q.key === k.replace(/^(nur|nor)/, ""),
+        );
+      }
+      if (!who.length) unknown.add(full);
+      // a name after some other name may be the father's
+      else if (who.length > 1 || !w.slice(0, at).every((x) => FORENAME.test(x)))
+        who.forEach((q) => unsure.set(q.id, full));
+      else ids.add(who[0].id);
+    }
     let skip = 0;
-    for (const line of lines) {
+    for (const line of relief ? [] : lines) {
       // who prepared or approved the list is not absent
       if (
         /disediakan|disahkan|diluluskan|disemak|prepared|approved|verified/i.test(
@@ -1024,10 +1061,11 @@
     unsure.forEach((_, i) => ids.add(i));
     const MONTHS = "jan feb mac apr mei jun jul ogo sep okt nov dis".split(" "),
       EN = "jan feb mar apr may jun jul aug sep oct nov dec".split(" "),
-      text = lines.join("\n"),
+      // a relief PDF starts with its own date; the date at the foot is when it was printed
+      text = (relief ? lines.slice(0, 3) : lines).join("\n"),
       found = [
         ...text.matchAll(/\b(\d{1,2})[/.-](\d{1,2})[/.-](?:20)?(\d{2})\b/g),
-        ...text.matchAll(/\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+20(\d{2})\b/g),
+        ...text.matchAll(/\b(\d{1,2})\.?\s+([A-Za-z]{3})[a-z]*\.?,?\s+20(\d{2})\b/g),
       ].map((m) => {
         const q = m[2].toLowerCase(),
           mo = +m[2] || Math.max(MONTHS.indexOf(q), EN.indexOf(q)) + 1;
@@ -1038,6 +1076,7 @@
       unsure: [...unsure].map(([id, t]) => [t, id]),
       unknown: [...unknown],
       date: found.find((d) => dates.includes(d)) || "",
+      dated: found[0] || "",
     };
   };
 
@@ -1243,6 +1282,11 @@
           return void setRead({
             bad: "PDF ini ialah gambar atau hasil scan, jadi namanya tidak dapat dibaca. Pilih nama cikgu di bawah.",
           });
+        // a relief table without its list of absent teachers: its names are mostly the ones standing in
+        if (/\bSubstitutes\b/.test(lines.join(" ")) && !reliefNames(lines))
+          return void setRead({
+            bad: "Senarai cikgu tidak hadir tiada di bahagian atas PDF ini. Pilih nama cikgu di bawah.",
+          });
         const r = findAbsent(lines, teachers, dates);
         if (r.date) setDate(r.date);
         change([...new Set([...away, ...r.ids])], true);
@@ -1374,7 +1418,7 @@
             h(
               "p",
               null,
-              "Ejaan tidak sama, tolong pastikan: " +
+              "Nama tidak sama, tolong pastikan: " +
                 read.unsure.map(([t, i]) => `${t} = ${name(i)}`).join(", ") +
                 ".",
             ),
@@ -1384,6 +1428,13 @@
               "p",
               null,
               "Tiada dalam senarai duty: " + read.unknown.join(", ") + ".",
+            ),
+          read.dated &&
+            !read.date &&
+            h(
+              "p",
+              null,
+              `Tarikh dalam PDF ialah ${dm(read.dated)}, bukan dalam 10 hari sekolah akan datang. Pilih hari yang betul di bawah.`,
             ),
         ),
       h(
