@@ -1,4 +1,5 @@
-/* Jadual guru: baca jadual waktu (aSc XML atau PDF), gabungkan duty semasa, lukis ke PDF. */
+/* Jadual guru: baca jadual waktu (aSc XML atau PDF) dan gabungkan duty semasa.
+   Dari PDF: muka asal kekal, duty ditambah di atasnya. Dari XML: jadual dilukis di sini. */
 "use strict";
 window.JadualGuru = (() => {
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
@@ -232,7 +233,8 @@ window.JadualGuru = (() => {
     if (heads.length < 3) return null;
     const step = Math.min(...heads.slice(1).map((k, i) => k.cx - heads[i].cx)),
       lines = await uprights(lib, page),
-      rows = [];
+      cells = [],
+      area = [];
     let guess = false;
     days.forEach((d, i) => {
       if (!d) return;
@@ -252,48 +254,18 @@ window.JadualGuru = (() => {
       ]
         .sort((a, b) => a - b)
         .filter((x, k, l) => !k || x - l[k - 1] > 3);
-      const cells = [];
+      const boxes = [];
       if (cut.length > 2)
-        for (let k = 1; k < cut.length; k++) cells.push([cut[k - 1], cut[k]]);
+        for (let k = 1; k < cut.length; k++) boxes.push([cut[k - 1], cut[k]]);
       else {
         guess = true;
-        heads.forEach((k) => cells.push([k.cx - step / 2, k.cx + step / 2]));
+        heads.forEach((k) => boxes.push([k.cx - step / 2, k.cx + step / 2]));
       }
-      for (const [a, b] of cells) {
+      area.push({ hari: DAYS[i], lo, hi, text: inRow });
+      for (const [a, b] of boxes) {
         const got = inRow.filter((t) => t.cx > a && t.cx <= b),
           on = heads.filter((k) => k.cx > a && k.cx < b);
-        if (!got.length || !on.length) continue;
-        const kelas = got.filter((t) => CLASS.test(t.s)),
-          rest = got
-            .filter((t) => !CLASS.test(t.s))
-            .sort((p, q) => q.size - p.size || q.y - p.y);
-        if (
-          !kelas.length &&
-          rest.every((t) =>
-            /^(break|rehat|lunch|zuhur|play ?time|recess)$/i.test(t.s),
-          )
-        )
-          continue;
-        // a subject in several words keeps one size
-        const sub = rest
-            .filter((t) => t.size > rest[0].size - 0.6)
-            .sort((p, q) => q.y - p.y || p.x - q.x),
-          oneSize = sub.length === rest.length && rest.length > 1;
-        for (const k of on)
-          rows.push({
-            hari: DAYS[i],
-            waktu: k.n,
-            mula: k.t && k.t[0],
-            tamat: k.t && k.t[1],
-            subjek: (oneSize ? sub.slice(0, 1) : sub).map((t) => t.s).join(" "),
-            kelas: [...new Set(kelas.map((t) => t.s))].join(", "),
-            bilik: (oneSize
-              ? sub.slice(1)
-              : rest.filter((t) => !sub.includes(t))
-            )
-              .map((t) => t.s)
-              .join(" "),
-          });
+        if (got.length && on.length) cells.push({ hari: DAYS[i], on, got });
       }
     });
     const heading = T.filter(
@@ -306,7 +278,9 @@ window.JadualGuru = (() => {
       .sort((a, b) => b.size - a.size)
       .map((t) => t.s.replace(/^(teacher|guru|cikgu)\s*:\s*/i, ""));
     return {
-      rows,
+      cells,
+      heads,
+      area,
       heading,
       guess,
       periods: heads.map((k) => ({
@@ -316,15 +290,98 @@ window.JadualGuru = (() => {
       })),
     };
   };
-  const readPdf = async (buf, known) => {
+  // aSc prints the class big in the middle and breaks it anywhere to fit: "1 EX" / "P", "3 DS/3" / "INV".
+  // The names seen whole elsewhere in the file put it together again. null when it is not a list of classes.
+  const NAME = /(?:F\d|\d) ?[A-Z]{2,5}/g;
+  const joiner = (pages) => {
+    const seen = new Map();
+    for (const p of pages)
+      for (const c of p.cells)
+        for (const t of c.got)
+          for (const n of t.s.match(NAME) || [])
+            seen.set(n.replace(" ", ""), n.replace(/^(F?\d) ?/, "$1 "));
+    const all = [...seen.keys()].sort((a, b) => b.length - a.length);
+    if (!all.length) return () => null;
+    const re = new RegExp(`(?:${all.join("|")})`, "y");
+    return (parts) => {
+      const s = parts
+          .map((t) => t.s)
+          .join("")
+          .replace(/\s/g, ""),
+        out = [];
+      for (let i = 0; i < s.length; ) {
+        re.lastIndex = i;
+        const m = re.exec(s);
+        if (!m) return null;
+        out.push(seen.get(m[0]));
+        i += m[0].length;
+        if (s[i] === "/" || s[i] === ",") i++;
+      }
+      return [...new Set(out)];
+    };
+  };
+  const biggest = (got) => {
+    const z = Math.max(...got.map((t) => t.size));
+    return got
+      .filter((t) => t.size > z - 0.6)
+      .sort((p, q) => q.y - p.y || p.x - q.x);
+  };
+  // The class in big letters, with the subject at the left above it and the room at the right
+  const bigClass = (c, join) => {
+    const big = biggest(c.got),
+      kelas = join(big) || [big.map((t) => t.s).join(" ")],
+      rest = c.got.filter((t) => !big.includes(t)).sort((p, q) => p.x - q.x),
+      left = c.on[0].cx,
+      sub = rest.filter((t, i) => !i || (c.on.length > 1 && t.x < left));
+    return {
+      subjek: sub.map((t) => t.s).join(" "),
+      kelas: kelas.join(", "),
+      bilik: rest
+        .filter((t) => !sub.includes(t))
+        .map((t) => t.s)
+        .join(" "),
+    };
+  };
+  const bigSubject = (c) => {
+    const kelas = c.got.filter((t) => CLASS.test(t.s)),
+      rest = c.got
+        .filter((t) => !CLASS.test(t.s))
+        .sort((p, q) => q.size - p.size || q.y - p.y);
+    if (
+      !kelas.length &&
+      rest.every((t) =>
+        /^(break|rehat|lunch|zuhur|play ?time|recess)$/i.test(t.s),
+      )
+    )
+      return null;
+    // a subject in several words keeps one size
+    const sub = rest
+        .filter((t) => t.size > rest[0].size - 0.6)
+        .sort((p, q) => q.y - p.y || p.x - q.x),
+      oneSize = sub.length === rest.length && rest.length > 1;
+    return {
+      subjek: (oneSize ? sub.slice(0, 1) : sub).map((t) => t.s).join(" "),
+      kelas: [...new Set(kelas.map((t) => t.s))].join(", "),
+      bilik: (oneSize ? sub.slice(1) : rest.filter((t) => !sub.includes(t)))
+        .map((t) => t.s)
+        .join(" "),
+    };
+  };
+  const pdfjs = async () => {
     const lib = await import("./pdf.min.mjs");
     lib.GlobalWorkerOptions.workerSrc = new URL(
       "pdf.worker.min.mjs",
       document.baseURI,
     ).href;
-    const doc = await lib.getDocument({ data: buf }).promise,
+    return lib;
+  };
+  const readPdf = async (buf, known) => {
+    const lib = await pdfjs(),
+      doc = await lib.getDocument({ data: buf.slice(0) }).promise,
       rows = [],
       names = [],
+      pages = [],
+      pageOf = {},
       missed = [];
     let guess = false,
       text = 0;
@@ -343,10 +400,29 @@ window.JadualGuru = (() => {
       }
       text++;
       names.push(nama);
+      pageOf[nama] = n;
       guess = guess || p.guess;
-      p.rows.forEach((r) => rows.push({ nama, ...r }));
+      pages.push({ ...p, nama });
     }
-    return { rows, names, missed, guess, scan: !text };
+    const join = joiner(pages),
+      cells = pages.flatMap((p) => p.cells),
+      classy = cells.filter((c) => join(biggest(c.got))).length,
+      way = classy > cells.length / 2 ? bigClass : bigSubject;
+    for (const p of pages)
+      for (const c of p.cells) {
+        const v = way(c, join);
+        if (v)
+          for (const k of c.on)
+            rows.push({
+              nama: p.nama,
+              hari: c.hari,
+              waktu: k.n,
+              mula: k.t && k.t[0],
+              tamat: k.t && k.t[1],
+              ...v,
+            });
+      }
+    return { rows, names, missed, guess, scan: !text, pageOf, bytes: buf };
   };
   const read = async (file, known) => {
     const buf = await file.arrayBuffer(),
@@ -641,7 +717,7 @@ window.JadualGuru = (() => {
     );
     return ops;
   };
-  const makePdf = (people, o) => {
+  const drawPdf = (people, o) => {
     const doc = new jspdf.jsPDF({
       orientation: "landscape",
       unit: "mm",
@@ -665,7 +741,7 @@ window.JadualGuru = (() => {
     });
     return doc;
   };
-  const Preview = ({ h, person, data }) => {
+  const Drawn = ({ h, person, data }) => {
     const doc = new jspdf.jsPDF({
       orientation: "landscape",
       unit: "mm",
@@ -707,6 +783,312 @@ window.JadualGuru = (() => {
               strokeWidth: 0.25,
             }),
       ),
+    );
+  };
+
+  // ---- The school's own page, untouched, with the duties put in ----
+  // The PDF is kept in the Sheet as text, in rows of the timetable tab, so that it can be used again whenever a duty changes
+  const PIECE = 45000,
+    through = async (bytes, stream) =>
+      new Uint8Array(
+        await new Response(
+          new Blob([bytes]).stream().pipeThrough(stream),
+        ).arrayBuffer(),
+      ),
+    base64 = (bytes) => {
+      let s = "";
+      for (let i = 0; i < bytes.length; i += 32768)
+        s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(s);
+    };
+  const pack = async (bytes, pages) => {
+    const gz = typeof CompressionStream === "function",
+      s = base64(
+        gz
+          ? await through(bytes, new CompressionStream("gzip"))
+          : new Uint8Array(bytes),
+      ),
+      n = Math.ceil(s.length / PIECE);
+    return Array.from({ length: n }, (_, i) => ({
+      nama: ORIGINAL,
+      hari: "",
+      waktu: String(i + 1),
+      mula: "",
+      tamat: "",
+      subjek: s.slice(i * PIECE, (i + 1) * PIECE),
+      kelas: i ? "" : JSON.stringify(pages),
+      bilik: i ? "" : gz ? "gzip" : "pdf",
+      id: "",
+    }));
+  };
+  const ORIGINAL = "FAIL ASAL (jangan padam)";
+  // rows of the tab -> { rows: the lessons, file: { pages: { id: page }, bytes() } or null }
+  const unpack = (all) => {
+    const parts = all
+        .filter((r) => r.nama === ORIGINAL)
+        .sort((a, b) => a.waktu - b.waktu),
+      rows = all.filter((r) => r.nama !== ORIGINAL);
+    let file = null,
+      got = null;
+    if (parts.length)
+      try {
+        file = {
+          pages: JSON.parse(parts[0].kelas),
+          bytes: () =>
+            (got ||= (async () => {
+              const raw = Uint8Array.from(
+                atob(parts.map((r) => r.subjek).join("")),
+                (c) => c.charCodeAt(0),
+              );
+              return parts[0].bilik === "gzip"
+                ? through(raw, new DecompressionStream("gzip"))
+                : raw;
+            })()),
+        };
+      } catch (e) {
+        console.error(e);
+      }
+    return { rows, file };
+  };
+  const EXTRA = 64; // width of the column for duties after the last period
+  const stamp = async (people, o) => {
+    const [bytes, lib, L] = await Promise.all([
+        o.file.bytes(),
+        pdfjs(),
+        import("./pdf-lib.min.mjs"),
+      ]),
+      seen = await lib.getDocument({ data: bytes.slice() }).promise,
+      src = await L.PDFDocument.load(bytes),
+      out = await L.PDFDocument.create(),
+      font = await out.embedFont(L.StandardFonts.Helvetica),
+      bold = await out.embedFont(L.StandardFonts.HelveticaBold),
+      black = L.rgb(0, 0, 0),
+      ink = L.rgb(0.08, 0.2, 0.55),
+      tint = L.rgb(0.86, 0.92, 1);
+    out.setTitle(
+      people.length === 1 ? `Jadual ${people[0].name}` : "Jadual guru",
+    );
+    const every = o.slots
+      .filter((s) => DUTY[s.categoryId])
+      .map((s) => ({ jenis: DUTY[s.categoryId], t: span(s.time) }));
+    // the teachers' own pages are copied in one go, so that what they share is kept once
+    const mine = people.filter((t) => o.file.pages[t.id]),
+      copies = await out.copyPages(
+        src,
+        mine.map((t) => o.file.pages[t.id] - 1),
+      );
+    for (const t of people) {
+      if (!mine.includes(t)) {
+        const own = await L.PDFDocument.load(
+          drawPdf([t], o).output("arraybuffer"),
+        );
+        out.addPage((await out.copyPages(own, [0]))[0]);
+        continue;
+      }
+      const pg = out.addPage(copies[mine.indexOf(t)]),
+        g = await readPage(lib, await seen.getPage(o.file.pages[t.id]));
+      const lines = await uprights(lib, await seen.getPage(o.file.pages[t.id]));
+      const put = (parts, x, y, w, ht, color) => {
+        // parts: [text, size, bold], shrunk together until they fit
+        let L2;
+        for (let k = 1; k > 0.45; k -= 0.05) {
+          L2 = parts.flatMap(([s, z, b]) => {
+            const f = b ? bold : font,
+              r = [];
+            for (const word of s.split(" ")) {
+              const q = r[r.length - 1];
+              if (q && f.widthOfTextAtSize(q + " " + word, z * k) <= w)
+                r[r.length - 1] += " " + word;
+              else r.push(word);
+            }
+            return r.map((q) => [q, z * k, f]);
+          });
+          if (
+            L2.reduce((n, q) => n + q[1] * 1.2, 0) <= ht &&
+            L2.every((q) => q[2].widthOfTextAtSize(q[0], q[1]) <= w)
+          )
+            break;
+        }
+        let at = y + ht - (ht - L2.reduce((n, q) => n + q[1] * 1.2, 0)) / 2;
+        for (const [s, z, f] of L2) {
+          pg.drawText(s, {
+            x: x + (w - f.widthOfTextAtSize(s, z)) / 2,
+            y: at - z * 0.95,
+            size: z,
+            font: f,
+            color,
+          });
+          at -= z * 1.2;
+        }
+      };
+      const from = g.heads[0].t && g.heads[0].t[0],
+        last = g.heads[g.heads.length - 1],
+        until = last.t && last.t[1],
+        out_ = (q) => from === null || !q || q[0] >= until || q[1] <= from,
+        far = every.filter((q) => out_(q.t));
+      // sides of the period columns
+      const mid = g.heads.slice(1).map((k, i) => (k.cx + g.heads[i].cx) / 2),
+        half = (mid[0] - g.heads[0].cx) | 0,
+        near = (x) => {
+          const l = lines
+            .map((q) => q[0])
+            .sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0];
+          return l !== undefined && Math.abs(l - x) < 6 ? l : x;
+        },
+        side = [
+          g.heads[0].cx - half,
+          ...mid,
+          last.cx + (last.cx - mid[mid.length - 1]),
+        ].map(near),
+        end = side[side.length - 1],
+        cross = lines.filter((l) => Math.abs(l[0] - end) < 1),
+        top = Math.max(...cross.map((l) => l[2]), g.heads[0].y + 20),
+        foot = Math.min(...g.area.map((a) => a.lo)),
+        rowTop = g.area[0].hi;
+      if (far.length) {
+        const { x, y, width, height } = pg.getMediaBox();
+        pg.setMediaBox(x, y, width + EXTRA, height);
+        pg.setCropBox(x, y, width + EXTRA, height);
+        const line = (x1, y1, x2, y2, thickness) =>
+          pg.drawLine({
+            start: { x: x1, y: y1 },
+            end: { x: x2, y: y2 },
+            thickness,
+            color: black,
+          });
+        line(end, top, end + EXTRA, top, 1.4);
+        line(end, rowTop, end + EXTRA, rowTop, 1.4);
+        line(end, foot, end + EXTRA, foot, 1.4);
+        line(end + EXTRA, top + 0.7, end + EXTRA, foot - 0.7, 1.4);
+        g.area.slice(1).forEach((a) => line(end, a.hi, end + EXTRA, a.hi, 0.5));
+        const one = (l) => (new Set(l).size === 1 ? l[0] : ""),
+          when = one(far.map((q) => (q.t ? q.t.map(show).join(" - ") : "")));
+        put(
+          [[one(far.map((q) => q.jenis)) || "Duty", 11]],
+          end + 2,
+          g.heads[0].y + 8,
+          EXTRA - 4,
+          top - g.heads[0].y - 8,
+          black,
+        );
+        if (when)
+          put([[when, 6.5]], end + 2, g.heads[0].y - 2.5, EXTRA - 4, 9, black);
+        put([[`Duty: ${o.date}`, 8]], end, foot - 11, EXTRA, 10, black);
+      }
+      for (const a of g.area) {
+        const list = dutiesOf(t.id, o.slots).filter((q) => q.hari === a.hari),
+          spots = new Map();
+        for (const q of list) {
+          let i = -1,
+            j = -1;
+          if (!out_(q.t)) {
+            const share = g.heads.map(
+                (k) => Math.min(k.t[1], q.t[1]) - Math.max(k.t[0], q.t[0]),
+              ),
+              most = Math.max(...share),
+              on = share.flatMap((v, n) =>
+                v >= Math.min(10, most) ? [n] : [],
+              );
+            i = on[0];
+            j = on[on.length - 1];
+          }
+          const key = i + "," + j;
+          spots.set(key, [...(spots.get(key) || []), q]);
+        }
+        for (const [key, l] of spots) {
+          const [i, j] = key.split(",").map(Number),
+            x = (i < 0 ? end : side[i]) + 2,
+            w = (i < 0 ? end + EXTRA : side[j + 1]) - 2 - x,
+            under = a.text.filter(
+              (z) => i >= 0 && z.x < x + w && z.x + z.w > x && z.s,
+            ),
+            // a class in the same place keeps its words; the duty goes below them
+            hi = under.length
+              ? Math.min(...under.map((z) => z.y - z.size * 0.12)) - 1
+              : a.hi - 2.5,
+            ht = Math.max(9, hi - a.lo - 2.5) / l.length;
+          l.forEach((q, n) => {
+            const y = a.lo + 2.5 + (l.length - 1 - n) * ht,
+              h2 = ht - (l.length > 1 ? 1 : 0),
+              level = q.level.split(" · ")[0];
+            pg.drawRectangle({
+              x,
+              y,
+              width: w,
+              height: h2,
+              color: tint,
+              borderColor: ink,
+              borderWidth: 0.8,
+            });
+            put(
+              [
+                [
+                  i < 0 && far.every((f) => f.jenis === q.jenis) ? "" : q.jenis,
+                  9,
+                  true,
+                ],
+                h2 > 26 && [q.tempat, i < 0 ? 9 : 8, i < 0],
+                h2 > 40 && level && [level, 6.5],
+                h2 > 14 && i >= 0 && q.t && [q.t.map(show).join("-"), 6.5],
+              ].filter((v) => v && v[0]),
+              x + 1.5,
+              y + 0.5,
+              w - 3,
+              h2 - 1,
+              ink,
+            );
+          });
+        }
+      }
+    }
+    return out.save();
+  };
+  // -> the bytes of a PDF with a page for each teacher
+  const makePdf = async (people, o) =>
+    o.file
+      ? stamp(people, o)
+      : new Uint8Array(drawPdf(people, o).output("arraybuffer"));
+  const Preview = ({ h, D, person, data }) => {
+    const ref = D.useRef(null),
+      own = data.file && data.file.pages[person.id],
+      [state, setState] = D.useState("Memuatkan jadual...");
+    D.useEffect(() => {
+      if (!own) return;
+      let off = false;
+      (async () => {
+        const lib = await pdfjs(),
+          bytes = await stamp([person], data),
+          p = await (await lib.getDocument({ data: bytes }).promise).getPage(1),
+          v = p.getViewport({ scale: 2.2 }),
+          c = ref.current;
+        if (off || !c) return;
+        c.width = v.width;
+        c.height = v.height;
+        await p.render({
+          canvas: c,
+          canvasContext: c.getContext("2d"),
+          viewport: v,
+        }).promise;
+        if (!off) setState("");
+      })().catch((e) => {
+        console.error(e);
+        if (!off) setState("Jadual tidak dapat dipaparkan. Cuba muat turun.");
+      });
+      return () => {
+        off = true;
+      };
+    }, []);
+    if (!own) return h(Drawn, { h, person, data });
+    return h(
+      D.Fragment,
+      null,
+      state && h("p", { role: "status" }, state),
+      h("canvas", {
+        ref,
+        role: "img",
+        "aria-label": "Jadual " + person.name,
+        hidden: !!state,
+      }),
     );
   };
 
@@ -796,6 +1178,9 @@ window.JadualGuru = (() => {
     clashes,
     recordOf,
     makePdf,
+    base64,
+    pack,
+    unpack,
     Preview,
   };
 })();

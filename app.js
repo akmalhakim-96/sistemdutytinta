@@ -1192,10 +1192,15 @@
       mula: J.mins(q.mula),
       tamat: J.mins(q.tamat),
     });
+    const jadual = r.rows && J.unpack(r.rows);
     guru = {
       ...guru,
-      ...(r.rows && {
-        rows: r.rows.map((q) => ({ ...time(q), who: q.id || "n:" + q.nama })),
+      ...(jadual && {
+        rows: jadual.rows.map((q) => ({
+          ...time(q),
+          who: q.id || "n:" + q.nama,
+        })),
+        file: jadual.file,
       }),
       ...(r.relief && { relief: r.relief.map(time) }),
       ...(r.cuti && { cuti: r.cuti }),
@@ -2530,11 +2535,69 @@
     );
   };
 
+  // ---- Admin: one page for each job ----
+  const ADMIN_TABS = [
+    ["ganti", "Cikgu ganti", "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"],
+    ["jadual", "Jadual guru", "M4 4h16v16H4zM4 9h16M9 9v11M14.5 9v11"],
+    [
+      "slots",
+      "Susun duty",
+      "M10 6h11M10 12h11M10 18h11M3 6l1.2 1.2L6.5 5M3 12l1.2 1.2L6.5 11M3 18l1.2 1.2L6.5 17",
+    ],
+    [
+      "teachers",
+      "Nama cikgu",
+      "M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20M9 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M22 20v-1.5a4 4 0 0 0-3-3.87M16 3.63a3.5 3.5 0 0 1 0 6.75",
+    ],
+    ["settings", "Tetapan", "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"],
+  ];
+  const AdminTabs = ({ tab, draft, onTab, onLeave }) => {
+    const icon = (d) =>
+      h(
+        "svg",
+        {
+          width: 20,
+          height: 20,
+          viewBox: "0 0 24 24",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 2,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": true,
+        },
+        h("path", { d }),
+      );
+    return h(
+      "nav",
+      { className: "dm-adm", "aria-label": "Menu admin" },
+      ADMIN_TABS.map(([id, label, d]) =>
+        h(
+          "button",
+          {
+            key: id,
+            type: "button",
+            "aria-current": tab === id ? "page" : undefined,
+            onClick: () => onTab(id),
+          },
+          icon(d),
+          h("span", null, label),
+          id === "slots" && draft && h("em", null, "Belum terbit"),
+        ),
+      ),
+      h(
+        "button",
+        { type: "button", className: "out", onClick: onLeave },
+        icon("M9 21H5V3h4M16 17l5-5-5-5M21 12H9"),
+        h("span", null, "Log keluar"),
+      ),
+    );
+  };
+
   // ---- Admin: change the roster in three steps ----
   // ---- Jadual guru: upload the teachers' timetables, put the current duties in, hand them out ----
-  const TimetablePanel = ({ slots, teachers, now }) => {
-    const [open, setOpen] = D.useState(false),
-      [draft, setDraft] = D.useState(null), // an upload that is not saved yet
+  const TimetablePanel = ({ slots, teachers, now, on: open }) => {
+    const [draft, setDraft] = D.useState(null), // an upload that is not saved yet
       [busy, setBusy] = D.useState(""),
       [note, setNote] = D.useState(null),
       [see, setSee] = D.useState(null),
@@ -2573,6 +2636,9 @@
       }
     };
     const load = () => work("load", guruLoad);
+    D.useEffect(() => {
+      if (open && !data) load();
+    }, [open]);
     const rows = (data && data.rows) || [],
       name = (i) => (teachers.find((t) => t.id === i) || {}).name;
     const today = now.date.split("-").reverse().map(Number).join("/");
@@ -2639,6 +2705,12 @@
             tamat: J.hhmm(z),
           };
         });
+        // the school's own pages are kept with it, to put the duties on
+        const pages = {};
+        Object.entries(draft.pageOf || {}).forEach(([n, at]) => {
+          if (draft.map[n]) pages[draft.map[n]] = at;
+        });
+        if (draft.bytes) send.push(...(await J.pack(draft.bytes, pages)));
         guruSet(await call({ aksi: "simpanJadualGuru", token, rows: send }));
         setDraft(null);
         setNote({
@@ -2679,7 +2751,7 @@
       shown = list
         .filter((q) => q.t.name.toLowerCase().includes(find.toLowerCase()))
         .sort((a, b) => rank[a.state] - rank[b.state]);
-    const opt = { slots, rows, date: today };
+    const opt = { slots, rows, date: today, file: data && data.file };
     const fileOf = (t) => `Jadual ${t.name.replace(/[^\w ()-]/g, "")}.pdf`;
     const mark = async (people, how) => {
       const before = Object.fromEntries(
@@ -2703,13 +2775,17 @@
     };
     const download = (people, file) =>
       work("pdf", async () => {
-        savePdf(
-          J.makePdf(
+        const bytes = await J.makePdf(
             people.map((q) => q.t),
             opt,
           ),
-          file,
+          a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob([bytes], { type: "application/pdf" }),
         );
+        a.download = file;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
         const before = await mark(people, "Muat turun");
         setNote({
           text: `${people.length === 1 ? people[0].t.name : people.length + " jadual"} sudah dimuat turun dan ditanda sudah diberi.`,
@@ -2753,7 +2829,7 @@
               id: q.t.id,
               fail: fileOf(q.t),
               rekod: JSON.stringify(q.rec),
-              pdf: J.makePdf([q.t], opt).output("datauristring").split(",")[1],
+              pdf: J.base64(await J.makePdf([q.t], opt)),
               teks: [
                 `Salam ${q.t.name},`,
                 "",
@@ -2818,14 +2894,6 @@
         "div",
         { className: "head" },
         h("h3", { id: "dm-jadual-t" }, "Jadual guru"),
-        button(
-          open ? "Tutup" : "Buka",
-          () => {
-            setOpen(!open);
-            if (!open && !data) load();
-          },
-          "alt",
-        ),
       ),
       h(
         "p",
@@ -3155,7 +3223,7 @@
           h(
             "div",
             { className: "scroll" },
-            h(J.Preview, { h, person: see.t, data: opt }),
+            h(J.Preview, { h, D, person: see.t, data: opt }),
           ),
           h(
             "div",
@@ -3862,7 +3930,7 @@ Lokasi: ${r}
         [T, S] = D.useState(!1),
         [k, L] = D.useState(""),
         [V, q] = D.useState(!1),
-        [M, P] = D.useState("slots"),
+        [M, P] = D.useState("ganti"),
         [R, O] = D.useState(!1),
         [U, G] = D.useState(30),
         [H, $] = D.useState(!1),
@@ -5882,7 +5950,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       x.jsx("span", { children: "PASANG APP" }),
                                     ],
                                   }),
-                            En
+                            !b || En
                               ? null
                               : D.createElement(ShareButton, {
                                   slots: seen,
@@ -6956,119 +7024,77 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                 x.jsxs("div", {
                   className: "max-w-5xl mx-auto space-y-6 animate-fadeIn pb-32",
                   children: [
-                    x.jsxs("div", {
-                      className:
-                        "dm-tabs bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl shadow-xl border border-zinc-200 flex gap-2 sm:gap-3 overflow-x-auto no-scrollbar items-center",
-                      children: [
-                        x.jsxs("button", {
-                          onClick: () => P("slots"),
-                          className: `px-4 sm:px-6 py-3 sm:py-4 rounded-xl sm:rounded-2xl text-[9px] sm:text-[10px] font-black uppercase flex items-center gap-1.5 sm:gap-2 transition-all shrink-0 ${M === "slots" ? "bg-zinc-900 text-white shadow-lg" : "text-zinc-500 bg-zinc-50 hover:bg-zinc-100"}`,
-                          children: [
-                            x.jsx(j_, { size: 14, className: "sm:w-4 sm:h-4" }),
-                            " Slots",
-                          ],
-                        }),
-                        x.jsxs("button", {
-                          onClick: () => P("teachers"),
-                          className: `px-4 sm:px-6 py-3 sm:py-4 rounded-xl sm:rounded-2xl text-[9px] sm:text-[10px] font-black uppercase flex items-center gap-1.5 sm:gap-2 transition-all shrink-0 ${M === "teachers" ? "bg-zinc-900 text-white shadow-lg" : "text-zinc-500 bg-zinc-50 hover:bg-zinc-100"}`,
-                          children: [
-                            x.jsx(av, { size: 14, className: "sm:w-4 sm:h-4" }),
-                            " Teachers",
-                          ],
-                        }),
-                        x.jsxs("button", {
-                          onClick: async () => {
-                            if (T) P("settings");
-                            else {
-                              const j = await askMaster(
-                                "Sila masukkan Kata Laluan Admin Master untuk mengakses bahagian Settings:",
-                              );
-                              j === Jl
-                                ? (S(!0), P("settings"))
-                                : j !== null &&
-                                  uiAlert(
-                                    "Kata Laluan Salah! Hanya Admin Master sahaja yang dibenarkan mengakses bahagian ini.",
-                                  );
-                            }
-                          },
-                          className: `px-4 sm:px-6 py-3 sm:py-4 rounded-xl sm:rounded-2xl text-[9px] sm:text-[10px] font-black uppercase flex items-center gap-1.5 sm:gap-2 transition-all shrink-0 ${M === "settings" ? "bg-zinc-900 text-white shadow-lg" : "text-zinc-500 bg-zinc-50 hover:bg-zinc-100"}`,
-                          children: [
-                            x.jsx(hre, {
-                              size: 14,
-                              className: "sm:w-4 sm:h-4",
-                            }),
-                            " Settings",
-                          ],
-                        }),
-                        x.jsxs("div", {
-                          className: "ml-auto flex items-center gap-2 sm:gap-4",
-                          children: [
-                            x.jsx("div", {
-                              className:
-                                "hidden md:flex items-center gap-2 text-[9px] font-black uppercase text-zinc-400",
-                              children: lf
-                                ? x.jsxs("span", {
-                                    className:
-                                      "flex items-center gap-1 text-amber-500",
-                                    children: [
-                                      x.jsx(OM, { size: 12 }),
-                                      " Draf Unsaved",
-                                    ],
-                                  })
-                                : x.jsxs("span", {
-                                    className:
-                                      "flex items-center gap-1 text-green-500",
-                                    children: [
-                                      x.jsx(Xf, { size: 12 }),
-                                      " Draf Synced",
-                                    ],
-                                  }),
-                            }),
-                            x.jsx("button", {
-                              onClick: async () => {
-                                if (
-                                  lf &&
-                                  !(await uiConfirm(
-                                    "Ada perubahan yang belum disimpan. Kalau log keluar sekarang, perubahan itu hilang.\n\nLog keluar juga?",
-                                  ))
-                                )
-                                  return;
-                                (ki(!1), signOut(), w(!1), S(!1), P("slots"));
-                              },
-                              className:
-                                "px-4 sm:px-6 py-3 sm:py-4 text-red-500 font-bold uppercase text-[9px] sm:text-[10px] hover:bg-red-50 rounded-xl sm:rounded-2xl transition-colors shrink-0",
-                              children: "Logout",
-                            }),
-                          ],
-                        }),
-                      ],
-                    }),
-                    D.createElement(SubPanel, {
-                      slots: s,
-                      subs,
-                      teachers: i,
-                      now,
-                    }),
-                    D.createElement(TimetablePanel, {
-                      slots: s,
-                      teachers: i,
-                      now,
-                    }),
-                    D.createElement(DraftPanel, {
-                      changed: hl,
-                      unsaved: lf,
-                      busy: h,
-                      published: Ru(Sa),
-                      onArrange: arrangeAll,
-                      onPreview: () => {
-                        ki(!0);
-                        r("dashboard");
+                    D.createElement(AdminTabs, {
+                      tab: M,
+                      draft: hl,
+                      onTab: async (to) => {
+                        if (to === "settings" && !T) {
+                          const j = await askMaster(
+                            "Sila masukkan Kata Laluan Admin Master untuk membuka Tetapan:",
+                          );
+                          if (j === null) return;
+                          if (j !== Jl)
+                            return void uiAlert(
+                              "Kata Laluan Salah! Hanya Admin Master sahaja yang dibenarkan membuka Tetapan.",
+                            );
+                          S(!0);
+                        }
+                        P(to);
                       },
-                      onPublish: Fi,
-                      onSave: ho,
-                      onDiscard: Ei,
-                      I: { arrange: Ha, eye: kM, send: K_, save: VM, undo: wp },
+                      onLeave: async () => {
+                        if (
+                          lf &&
+                          !(await uiConfirm(
+                            "Ada perubahan yang belum disimpan. Kalau log keluar sekarang, perubahan itu hilang.\n\nLog keluar juga?",
+                          ))
+                        )
+                          return;
+                        (ki(!1), signOut(), w(!1), S(!1), P("ganti"));
+                      },
                     }),
+                    // these two stay in place when hidden, so that a half-done list is still there on the way back
+                    D.createElement(
+                      "div",
+                      { hidden: M !== "ganti" },
+                      D.createElement(SubPanel, {
+                        slots: s,
+                        subs,
+                        teachers: i,
+                        now,
+                      }),
+                    ),
+                    D.createElement(
+                      "div",
+                      { hidden: M !== "jadual" },
+                      D.createElement(TimetablePanel, {
+                        slots: s,
+                        teachers: i,
+                        now,
+                        on: M === "jadual",
+                      }),
+                    ),
+                    M === "slots" &&
+                      D.createElement(DraftPanel, {
+                        changed: hl,
+                        unsaved: lf,
+                        busy: h,
+                        published: Ru(Sa),
+                        onArrange: arrangeAll,
+                        onPreview: () => {
+                          ki(!0);
+                          r("dashboard");
+                        },
+                        onPublish: Fi,
+                        onSave: ho,
+                        onDiscard: Ei,
+                        I: {
+                          arrange: Ha,
+                          eye: kM,
+                          send: K_,
+                          save: VM,
+                          undo: wp,
+                        },
+                      }),
                     M === "slots" &&
                       x.jsx("div", {
                         className:
@@ -7474,7 +7500,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                               x.jsx("h3", {
                                 className:
                                   "text-xl font-bold font-display uppercase tracking-tight text-zinc-900",
-                                children: "Manage Teachers",
+                                children: "Nama cikgu",
                               }),
                               x.jsxs("button", {
                                 onClick: async () => {
@@ -7493,7 +7519,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                   "bg-zinc-900 text-white px-8 py-4 rounded-2xl text-[10px] font-bold uppercase shadow-lg hover:bg-zinc-800 transition-all flex items-center gap-2",
                                 children: [
                                   x.jsx(FM, { size: 16 }),
-                                  " New Teacher",
+                                  " Tambah cikgu",
                                 ],
                               }),
                             ],
