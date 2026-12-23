@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<title>Duty Master</title>
+<meta name="description" content="Jadual duty cikgu Sekolah Tinta">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+        body { font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; }
+        h1, h2, h3, h4, h5, .font-display { font-family: 'Outfit', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        
+        /* Hide scrollbar for Chrome, Safari and Opera */
+        .no-scrollbar::-webkit-scrollbar,
+        .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* Hide scrollbar for IE, Edge and Firefox */
+        .no-scrollbar,
+        .scrollbar-hide {
+            -ms-overflow-style: none;  /* IE and Edge */
+            scrollbar-width: none;  /* Firefox */
+        }
+
+        @media print {
+            .no-print { display: none !important; }
+        }
+        
+        /* Smooth transitions for mobile view switching */
+        .animate-fadeIn {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+<style>
+dialog.dm{border:0;border-radius:20px;padding:24px;margin:auto;width:min(400px,calc(100vw - 32px));font:500 15px/1.5 Inter,sans-serif;color:#18181b;background:#fff}
+dialog.dm::backdrop{background:#0009}
+dialog.dm p{white-space:pre-line;margin:0 0 14px}
+dialog.dm input{width:100%;border:1px solid #d4d4d8;border-radius:12px;padding:11px 14px;margin-bottom:14px;font-size:16px}
+dialog.dm div{display:flex;gap:8px;justify-content:flex-end}
+dialog.dm button{min-height:44px;padding:0 18px;border-radius:12px;font-weight:700;background:#f4f4f5}
+dialog.dm button.ok{background:#2563eb;color:#fff}
+</style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+<div id="root"></div>
+<script src="config.js"></script>
+<script src="react.production.min.js"></script>
+<script src="react-dom.production.min.js"></script>
+<script src="html2canvas.min.js"></script>
+<script src="jspdf.umd.min.js"></script>
+<script src="app.js"></script>
+<script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
+</body>
+</html>

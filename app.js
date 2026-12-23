@@ -1,0 +1,6570 @@
+// Duty Master, Sekolah Tinta. Data: Google Sheet melalui apps-script/Kod.gs. URL sambungan: config.js.
+(() => {
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+  const D = React,
+    h = React.createElement;
+  const x = {
+    Fragment: React.Fragment,
+    jsx: (t, { children: c, ...p }, k) =>
+      h(t, k === undefined ? p : { ...p, key: k }, c),
+    jsxs: (t, { children: c, ...p }, k) =>
+      h(t, k === undefined ? p : { ...p, key: k }, ...c),
+  };
+  const Vt =
+    (n, e) =>
+    ({ className: c = "", size: s = 24, ...p }) =>
+      h(
+        "svg",
+        {
+          xmlns: "http://www.w3.org/2000/svg",
+          width: s,
+          height: s,
+          viewBox: "0 0 24 24",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 2,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": true,
+          ...p,
+          className: `lucide lucide-${n} ${c}`,
+        },
+        ...e.map(([t, a]) => {
+          const { key, ...r } = a;
+          return h(t, { ...r, key });
+        }),
+      );
+  // localStorage with a memory fallback
+  const mem = {},
+    LS = {
+      getItem(k) {
+        try {
+          return localStorage.getItem("duty_" + k);
+        } catch {
+          return k in mem ? mem[k] : null;
+        }
+      },
+      setItem(k, v) {
+        try {
+          localStorage.setItem("duty_" + k, v);
+        } catch {
+          mem[k] = String(v);
+        }
+      },
+      removeItem(k) {
+        try {
+          localStorage.removeItem("duty_" + k);
+        } catch {
+          delete mem[k];
+        }
+      },
+    };
+
+  // ---- Google Sheet, through the Apps Script web app named in config.js ----
+  const DEFAULTS = {
+    schoolName: "SEKOLAH TINTA",
+    logoUrl: "logo.png",
+    primaryColor: "#2563eb",
+    backgroundUrl: "",
+    musicUrl: "",
+    masterTitle: "DUTY",
+    masterSubtitle: "SEMUA GURU",
+    fireworksEnabled: false,
+    fireworksDuration: 10,
+    fireworksType: "dots",
+    fireworksEmoji: "✨",
+    fireworksImageUrl: "",
+  };
+  const URL_API = (window.DUTY_API || "").trim(),
+    MASTER = "\u0000master";
+  let token = null,
+    roster = null,
+    version = "",
+    link = URL_API ? "loading" : "unset";
+  const tick = () => dispatchEvent(new Event("dm-tick"));
+  const call = async (body) => {
+    if (!URL_API) throw new Error("Website belum disambung ke Google Sheet.");
+    let r;
+    // text/plain keeps this a simple request, which Apps Script can answer across origins
+    try {
+      r = await fetch(
+        body ? URL_API : URL_API + "?v=" + encodeURIComponent(version),
+        body
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "text/plain;charset=utf-8" },
+              body: JSON.stringify(body),
+            }
+          : { cache: "no-store" },
+      );
+      r = await r.json();
+    } catch {
+      throw new Error(
+        "Google Sheet tidak dapat dihubungi. Semak internet dan cuba lagi.",
+      );
+    }
+    if (!r.ok) throw new Error(r.ralat || "Ralat tidak diketahui.");
+    return r;
+  };
+  const watchers = new Set();
+  const publicDoc = () => ({
+    teachers: roster.teachers,
+    slots: roster.slots,
+    settings: { ...DEFAULTS, ...roster.settings },
+    publishedAt: roster.masa,
+  });
+  const accept = (r, tell) => {
+    if (r.sama) return;
+    roster = r.state;
+    version = r.versi;
+    LS.setItem("roster", JSON.stringify({ state: r.state, versi: r.versi }));
+    if (tell) watchers.forEach((f) => f(publicDoc()));
+  };
+  try {
+    const c = JSON.parse(LS.getItem("roster"));
+    if (c && c.state && c.state.slots) {
+      roster = c.state;
+      version = c.versi;
+    }
+  } catch {}
+  let pulling = null;
+  const pull = () =>
+    (pulling =
+      pulling ||
+      (async () => {
+        try {
+          accept(await call(), true);
+          link = "ok";
+        } catch (e) {
+          if (URL_API) link = "offline";
+        } finally {
+          pulling = null;
+          tick();
+        }
+      })());
+  const watchRoster = (f) => {
+    watchers.add(f);
+    if (roster) f(publicDoc());
+    pull();
+    const t = setInterval(() => {
+        if (!document.hidden) pull();
+      }, 60000),
+      v = () => {
+        if (!document.hidden) pull();
+      };
+    document.addEventListener("visibilitychange", v);
+    return () => {
+      watchers.delete(f);
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", v);
+    };
+  };
+  const signIn = async (password) => {
+    const r = await call({ aksi: "masuk", password });
+    if (r.peranan) token = r.token;
+    return r;
+  };
+  const signOut = () => {
+    token = null;
+  };
+  // Ask for the Admin Master password: MASTER when right, null when cancelled
+  const askMaster = async (m) => {
+    const p = await uiPrompt(m);
+    if (p === null) return null;
+    try {
+      const keep = token,
+        r = await signIn(p);
+      if (r.peranan === "master") return MASTER;
+      token = keep;
+      return "";
+    } catch (e) {
+      await uiAlert(e.message);
+      return null;
+    }
+  };
+  const saveDraft = (v) =>
+    call({
+      aksi: "simpanDraf",
+      token,
+      data: {
+        teachers: v.draftTeachers,
+        slots: v.draftSlots,
+        settings: v.draftSettings,
+        masa: v.draftLastSaved,
+      },
+    });
+  const publish = async (v) =>
+    accept(
+      await call({
+        aksi: "terbit",
+        token,
+        data: {
+          teachers: v.teachers,
+          slots: v.slots,
+          settings: v.settings,
+          masa: v.publishedAt,
+        },
+      }),
+      true,
+    );
+  const saveTurns = async (v) =>
+    accept(
+      await call({
+        aksi: "statusArrival",
+        token,
+        data: { teachers: v.teachers },
+      }),
+      true,
+    );
+  // Compare rosters by meaning: key order and empty values do not count as a change
+  const canon = (v) =>
+    JSON.stringify(v, (k, o) =>
+      o && typeof o === "object" && !Array.isArray(o)
+        ? Object.fromEntries(
+            Object.keys(o)
+              .sort()
+              .filter(
+                (q) =>
+                  q !== "adminPassword" &&
+                  o[q] !== "" &&
+                  o[q] != null &&
+                  o[q] !== false &&
+                  o[q] !== 0,
+              )
+              .map((q) => [q, o[q]]),
+          )
+        : o,
+    );
+
+  // ---- In-page dialogs, one at a time ----
+  let queue = Promise.resolve();
+  const ask = (m, kind, val) =>
+    (queue = queue.then(
+      () =>
+        new Promise((res) => {
+          const d = document.createElement("dialog");
+          d.className = "dm";
+          const f = document.createElement("form"),
+            p = document.createElement("p"),
+            b = document.createElement("div");
+          p.textContent = m;
+          f.append(p);
+          let i;
+          if (kind === "prompt") {
+            i = document.createElement("input");
+            i.setAttribute("aria-label", m);
+            if (/Kata Laluan/i.test(m)) {
+              i.type = "password";
+              i.autocomplete = "off";
+            }
+            i.value = val || "";
+            f.append(i);
+          }
+          const done = (v) => {
+            d.close();
+            d.remove();
+            res(v);
+          };
+          if (kind !== "alert") {
+            const n = document.createElement("button");
+            n.type = "button";
+            n.textContent = "Batal";
+            n.onclick = () => done(kind === "prompt" ? null : false);
+            b.append(n);
+          }
+          const o = document.createElement("button");
+          o.className = "ok";
+          o.textContent = "OK";
+          b.append(o);
+          f.append(b);
+          f.onsubmit = (e) => {
+            e.preventDefault();
+            done(kind === "prompt" ? i.value : true);
+          };
+          d.oncancel = (e) => {
+            e.preventDefault();
+            done(kind === "prompt" ? null : kind === "alert");
+          };
+          d.append(f);
+          document.body.append(d);
+          d.showModal();
+          (i || o).focus();
+        }),
+    ));
+  const uiAlert = (m) => ask(m, "alert"),
+    uiConfirm = (m) => ask(m, "confirm"),
+    uiPrompt = (m, v) => ask(m, "prompt", v);
+  const savePdf = (doc, name) => doc.save(name);
+
+  // ---- Duty helper: answers from the published roster, no AI service involved ----
+  const HARI_BM = {
+    Monday: "Isnin",
+    Tuesday: "Selasa",
+    Wednesday: "Rabu",
+    Thursday: "Khamis",
+    Friday: "Jumaat",
+  };
+  const DUTY_WORDS = {
+    arrival: /arrival|pagi|sampai/,
+    breakfast: /breakfast|sarapan/,
+    playtime: /play ?time|main|rehat/,
+    zuhur: /zuhur|zohor|solat/,
+    lunch: /lunch|makan tengah|tengah ?hari/,
+    dismissal: /dismissal|balik|pulang/,
+  };
+  const DUTY_NAMES = {
+    arrival: "Arrival",
+    breakfast: "Breakfast",
+    playtime: "Play Time",
+    zuhur: "Zuhur",
+    lunch: "Lunch",
+    dismissal: "Dismissal",
+  };
+  const helper = (text) => {
+    const q = text.toLowerCase(),
+      now = klNow();
+    if (!roster) return "Jadual belum dimuatkan. Cuba sebentar lagi.";
+    const name = (i) => (roster.teachers.find((t) => t.id === i) || {}).name,
+      who = (s) =>
+        s.teacherIds.map(name).filter(Boolean).join(", ") || emptyLabel(s);
+    const line = (s, d) =>
+      `${d ? HARI_BM[s.day] + ", " : ""}${DUTY_NAMES[s.categoryId]}, ${s.time}, ${s.location}`;
+    const at = (s) => DAYS.indexOf(s.day) * 1440 + (slotMins(s.time) || [0])[0],
+      sorted = (l) => [...l].sort((a, b) => at(a) - at(b));
+    const words = q.split(/[^a-z]+/),
+      t = roster.teachers.find((t) =>
+        t.name
+          .toLowerCase()
+          .split(" ")
+          .filter((w) => !/^(tc|sir|ust|ustazah|teacher)$/.test(w))
+          .some((w) => words.includes(w)),
+      );
+    const next =
+      now.day === "Friday" || !now.day
+        ? "Monday"
+        : DAYS[DAYS.indexOf(now.day) + 1];
+    let day = DAYS.find(
+      (d) =>
+        q.includes(HARI_BM[d].toLowerCase()) || q.includes(d.toLowerCase()),
+    );
+    if (!day && /esok/.test(q)) day = next;
+    if (!day && /hari ini|harini/.test(q)) day = now.day;
+    const cat = Object.keys(DUTY_WORDS).find((k) => DUTY_WORDS[k].test(q));
+    if (t) {
+      const l = sorted(
+        roster.slots.filter(
+          (s) =>
+            s.teacherIds.includes(t.id) &&
+            (!day || s.day === day) &&
+            (!cat || s.categoryId === cat),
+        ),
+      );
+      return l.length
+        ? `Duty ${t.name}:\n${l.map((s) => "• " + line(s, true)).join("\n")}`
+        : `${t.name} tiada duty${day ? " hari " + HARI_BM[day] : ""}.`;
+    }
+    if (/sekarang|siapa duty|siapa bertugas/.test(q) && !day && !cat) {
+      const l = roster.slots.filter(
+        (s) =>
+          slotState(s, now) === "now" &&
+          (s.categoryId !== "arrival" || s.date === now.date),
+      );
+      return l.length
+        ? `Duty sekarang (${clock(now.mins)}):\n${l.map((s) => `• ${line(s)}: ${who(s)}`).join("\n")}`
+        : `Tiada duty sekarang (${clock(now.mins)}).`;
+    }
+    if (day || cat) {
+      const d = day || now.day || "Monday",
+        l = sorted(
+          roster.slots.filter(
+            (s) => s.day === d && (!cat || s.categoryId === cat),
+          ),
+        );
+      return l.length
+        ? `Hari ${HARI_BM[d]}:\n${l.map((s) => `• ${line(s)}: ${who(s)}`).join("\n")}`
+        : `Tiada duty itu pada hari ${HARI_BM[d]}.`;
+    }
+    return 'Tanya nama cikgu, hari atau jenis duty. Contohnya: "duty Sir Akmal", "siapa duty sekarang" atau "dismissal hari Khamis".';
+  };
+  // Workload chart
+  const Ioe = ({ children }) => children,
+    JEe = ({ data }) => {
+      const m = Math.max(1, ...data.map((d) => d.duties));
+      return h(
+        "div",
+        { className: "h-full flex flex-col justify-around py-2" },
+        data.map((d) =>
+          h(
+            "div",
+            {
+              key: d.name,
+              title: `${d.name}: ${d.duties}`,
+              className: "flex items-center gap-2",
+            },
+            h(
+              "span",
+              {
+                className: "shrink-0 text-right font-bold",
+                style: { width: 112, fontSize: 11, color: "#71717a" },
+              },
+              d.name,
+            ),
+            h(
+              "div",
+              {
+                className:
+                  "flex-1 border-l border-zinc-300 flex items-center gap-2",
+              },
+              h("div", {
+                style: {
+                  height: 12,
+                  width: (d.duties / m) * 84 + "%",
+                  borderRadius: "0 8px 8px 0",
+                  background: d.duties > 5 ? "#ef4444" : "#3b82f6",
+                },
+              }),
+              h("b", { style: { fontSize: 12, color: "#3f3f46" } }, d.duties),
+            ),
+          ),
+        ),
+      );
+    },
+    I3 = () => null,
+    S3 = I3,
+    wme = I3,
+    T3 = I3,
+    tI = I3;
+  let root,
+    gen = 0;
+  const remount = () => root.render(h(QEe, { key: ++gen }));
+
+  // Fair weekly roster. Teacher Tracker leaves arrival out, so both counts are kept level:
+  // duties without arrival differ by at most one, and so do totals with arrival, because arrival
+  // goes to people on the smaller share. At most one duty a day. Teachers marked `light` get the
+  // smaller share first, then those with more past duties (dutyTotal).
+  const mixUp = (a) => {
+    a = [...a];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const susunDuty = (slots, teachers) => {
+    const n = teachers.length;
+    if (!n) return null;
+    const seats = slots.flatMap((s) =>
+      Array.from(
+        {
+          length:
+            s.need === undefined
+              ? Math.max(1, s.teacherIds.length || 2)
+              : s.need,
+        },
+        () => s,
+      ),
+    );
+    const arr = seats.filter((s) => s.categoryId === "arrival"),
+      rest = seats.filter((s) => s.categoryId !== "arrival"),
+      low = Math.floor(rest.length / n),
+      extra = rest.length % n;
+    const days = [...new Set(seats.map((s) => s.day))].sort(
+      (a, b) =>
+        rest.filter((s) => s.day === b).length -
+        rest.filter((s) => s.day === a).length,
+    );
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const order = mixUp(teachers).sort(
+          (a, b) =>
+            (a.light ? 1 : 0) - (b.light ? 1 : 0) ||
+            (a.dutyTotal || 0) - (b.dutyTotal || 0),
+        ),
+        left = {},
+        kinds = {},
+        got = {},
+        off = {};
+      // the bigger shares: first people whose arrival turn is still to come do arrival, the others one more duty
+      const more = order
+          .slice(0, Math.min(n, extra + arr.length))
+          .sort(
+            (a, b) =>
+              (a.arrivalCompleted ? 1 : 0) - (b.arrivalCompleted ? 1 : 0),
+          ),
+        early = more.slice(0, arr.length);
+      order.forEach((t) => {
+        left[t.id] = low;
+        kinds[t.id] = {};
+        off[t.id] = {};
+      });
+      const plus = [
+        ...more.slice(arr.length),
+        ...order.slice(more.length),
+        ...early,
+      ].slice(0, extra);
+      plus.forEach((t) => left[t.id]++);
+      const give = (s, t) => {
+        (got[s.id] = got[s.id] || []).push(t.id);
+        off[t.id][s.day] = 1;
+      };
+      let ok = true;
+      const queue = mixUp(early);
+      for (const s of mixUp(arr)) {
+        let t = queue.shift();
+        if (!t) t = order.find((q) => !off[q.id][s.day]);
+        if (!t) {
+          ok = false;
+          break;
+        }
+        give(s, t);
+      }
+      for (let d = 0; ok && d < days.length; d++) {
+        const day = days[d],
+          need = rest.filter((s) => s.day === day),
+          slack = (t) =>
+            days.slice(d).filter((q) => !off[t.id][q]).length - left[t.id];
+        const today = mixUp(order)
+          .filter((t) => left[t.id] > 0 && !off[t.id][day])
+          .sort((a, b) => slack(a) - slack(b))
+          .slice(0, need.length);
+        if (today.length < need.length) {
+          ok = false;
+          break;
+        }
+        // spread duty types, so nobody repeats one while others have none
+        for (const s of mixUp(need)) {
+          today.sort(
+            (a, b) =>
+              (kinds[a.id][s.categoryId] || 0) -
+              (kinds[b.id][s.categoryId] || 0),
+          );
+          const t = today.shift();
+          give(s, t);
+          left[t.id]--;
+          kinds[t.id][s.categoryId] = (kinds[t.id][s.categoryId] || 0) + 1;
+        }
+      }
+      if (!ok || Object.values(left).some((v) => v)) continue;
+      const total = {};
+      teachers.forEach((t) => (total[t.id] = 0));
+      Object.values(got)
+        .flat()
+        .forEach((i) => total[i]++);
+      const on = new Set(arr.flatMap((s) => got[s.id])),
+        v = Object.values(total);
+      return {
+        slots: slots.map((s) => ({ ...s, teacherIds: got[s.id] || [] })),
+        teachers: teachers.map((t) => ({
+          ...t,
+          dutyTotal: (t.dutyTotal || 0) + total[t.id],
+          arrivalCompleted: on.has(t.id) ? true : t.arrivalCompleted,
+        })),
+        min: Math.min(...v),
+        max: Math.max(...v),
+      };
+    }
+    return null;
+  };
+  // Arrival rotation: among those whose turn it is, prefer someone free that day with the fewest duties
+  const pickArrival = (pool, slots, day) => {
+    const c = (t) => {
+        const mine = slots.filter(
+          (s) => s.categoryId !== "arrival" && s.teacherIds.includes(t.id),
+        );
+        return (
+          (mine.some((s) => s.day === day) ? 100 : 0) +
+          (t.light ? 50 : 0) +
+          mine.length
+        );
+      },
+      m = Math.min(...pool.map(c));
+    return mixUp(pool.filter((t) => c(t) === m))[0];
+  };
+
+  // ---- What is on duty now (Malaysia time) ----
+  const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+  const klNow = () => {
+    const p = {};
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kuala_Lumpur",
+      weekday: "long",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date())
+      .forEach((q) => (p[q.type] = q.value));
+    const work = DAYS.includes(p.weekday);
+    return {
+      day: work ? p.weekday : null,
+      mins: +p.hour * 60 + +p.minute,
+      date: `${p.year}-${p.month}-${p.day}`,
+    };
+  };
+  // "9:45 am - 10:15 am" -> [585,615]; null when the text holds no two times
+  const slotMins = (t) => {
+    const r = [
+      ...String(t || "").matchAll(/(\d{1,2})[:.](\d{2})\s*([ap])\.?m/gi),
+    ].map((m) => ((+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0)) * 60 + +m[2]);
+    return r.length > 1 ? [r[0], r[1]] : null;
+  };
+  const clock = (m) =>
+    `${((Math.floor(m / 60) + 11) % 12) + 1}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "am" : "pm"}`;
+  const slotState = (s, now) => {
+    const t = slotMins(s.time);
+    if (!t || s.day !== now.day) return "";
+    return now.mins < t[0] ? "later" : now.mins < t[1] ? "now" : "done";
+  };
+  // Categories in the order to show them for one day: on duty now, then coming up, then finished
+  const dutyOrder = (slots, day, now) => {
+    const byStart = (l) =>
+      Math.min(...l.map((s) => (slotMins(s.time) || [9999])[0]));
+    const out = [
+      "arrival",
+      "breakfast",
+      "playtime",
+      "zuhur",
+      "lunch",
+      "dismissal",
+    ].map((id) => {
+      const l = slots.filter(
+        (s) => s.categoryId === id && (day === "All" || s.day === day),
+      );
+      const st = day === now.day ? l.map((s) => slotState(s, now)) : [];
+      const state = st.includes("now")
+        ? "now"
+        : st.includes("later")
+          ? "later"
+          : st.length && st.every((q) => q === "done")
+            ? "done"
+            : "";
+      return {
+        id,
+        state,
+        start: byStart(
+          state === "later"
+            ? l.filter((s) => slotState(s, now) === "later")
+            : l,
+        ),
+        n: l.length,
+      };
+    });
+    // arrival has its own page; it joins this one only while it is on, and only for today's date
+    const keep = out.filter(
+      (c) =>
+        c.n &&
+        (c.id !== "arrival" ||
+          (c.state === "now" &&
+            slots.some(
+              (s) =>
+                s.categoryId === "arrival" &&
+                s.day === day &&
+                s.date === now.date,
+            ))),
+    );
+    const rank = { now: 0, later: 1, "": 1, done: 2 };
+    keep.sort((a, b) => rank[a.state] - rank[b.state] || a.start - b.start);
+    const nx = keep.find((c) => c.state === "later");
+    if (nx)
+      keep.forEach((c) => {
+        if (c.state === "later" && c.start === nx.start) c.state = "next";
+      });
+    return keep;
+  };
+  const rowsFor = (slots, cat, day, now) =>
+    slots
+      .filter((s) => s.categoryId === cat && s.day === day)
+      .map((s, i) => ({
+        s,
+        i,
+        r: day === now.day && slotState(s, now) === "done" ? 1 : 0,
+        t: (slotMins(s.time) || [9999])[0],
+      }))
+      .sort((a, b) => a.r - b.r || a.t - b.t || a.i - b.i)
+      .map((q) => q.s);
+  const useClock = () => {
+    const [, set] = D.useState(0);
+    D.useEffect(() => {
+      const f = () => set((n) => n + 1),
+        t = setInterval(f, 15000);
+      addEventListener("dm-tick", f);
+      document.addEventListener("visibilitychange", f);
+      return () => {
+        clearInterval(t);
+        removeEventListener("dm-tick", f);
+        document.removeEventListener("visibilitychange", f);
+      };
+    }, []);
+    return klNow();
+  };
+  const NowLine = ({ slots, cats, now }) => {
+    if (!slots.length) {
+      const m = {
+        loading: ["Memuatkan jadual", "Sebentar ya"],
+        unset: ["Belum disambung ke Google Sheet", "Isi URL dalam config.js"],
+        offline: [
+          "Jadual tidak dapat dimuatkan",
+          "Semak internet, kemudian buka semula",
+        ],
+      }[link] || ["Belum ada jadual", "Admin boleh tambah slot duty"];
+      return h(
+        "div",
+        { className: "dm-now", role: "status" },
+        h("b", null, clock(now.mins)),
+        h("div", null, h("strong", null, m[0]), h("span", null, m[1])),
+      );
+    }
+    const today = now.day ? dutyOrder(slots, now.day, now) : [],
+      nm = (id) => cats.find((c) => c.id === id).name,
+      on = today.filter((c) => c.state === "now"),
+      nx = today.filter((c) => c.state === "next");
+    const end = (c) =>
+      Math.max(
+        ...slots
+          .filter((s) => s.categoryId === c.id && slotState(s, now) === "now")
+          .map((s) => slotMins(s.time)[1]),
+      );
+    const next = nx.length
+      ? `${nx.map((c) => nm(c.id)).join(" dan ")}, ${clock(nx[0].start)}`
+      : null;
+    return h(
+      "div",
+      { className: "dm-now" + (on.length ? " on" : ""), role: "status" },
+      h("b", null, clock(now.mins)),
+      h(
+        "div",
+        null,
+        h(
+          "strong",
+          null,
+          on.length
+            ? on.map((c) => nm(c.id)).join(" dan ")
+            : now.day
+              ? next
+                ? "Tiada duty sekarang"
+                : "Duty hari ini sudah selesai"
+              : "Tiada duty hujung minggu",
+        ),
+        h(
+          "span",
+          null,
+          on.length
+            ? `Sedang berjalan sampai ${clock(Math.max(...on.map(end)))}`
+            : next
+              ? `Seterusnya: ${next}`
+              : "Pilih hari lain di bawah",
+        ),
+      ),
+    );
+  };
+  const StateChip = ({ s }) => {
+    const t = { now: "Sekarang", next: "Seterusnya", done: "Selesai" }[s];
+    return t ? h("span", { className: "dm-chip " + s }, t) : null;
+  };
+  const emptyLabel = (s) =>
+    /ALL FEMALE/i.test(s.level)
+      ? "Semua guru perempuan"
+      : /ALL MALE/i.test(s.level)
+        ? "Semua guru lelaki"
+        : "Belum ada nama";
+
+  // ---- Admin: change the roster in three steps ----
+  const DraftPanel = ({
+    changed,
+    unsaved,
+    busy,
+    saved,
+    published,
+    onArrange,
+    onPreview,
+    onPublish,
+    onSave,
+    onDiscard,
+    I,
+  }) => {
+    const ref = D.useRef(null);
+    D.useEffect(() => {
+      document.body.classList.add("dm-panel-on");
+      const o = new IntersectionObserver(
+        ([e]) =>
+          document.body.classList.toggle("dm-panel-on", e.isIntersecting),
+        { rootMargin: "0px 0px -120px 0px" },
+      );
+      o.observe(ref.current);
+      return () => {
+        o.disconnect();
+        document.body.classList.remove("dm-panel-on");
+      };
+    }, []);
+    const step = (n, title, text, label, Icon, fn, cls) =>
+      h(
+        "li",
+        { key: n },
+        h("div", { className: "t" }, h("i", null, n), h("h4", null, title)),
+        h("p", null, text),
+        h(
+          "button",
+          { type: "button", className: cls || "", disabled: busy, onClick: fn },
+          h(Icon, { size: 16 }),
+          label,
+        ),
+      );
+    return h(
+      "section",
+      { className: "dm-panel" },
+      h(
+        "div",
+        { className: "top" },
+        h("h3", null, "Tukar jadual duty"),
+        h(
+          "p",
+          { className: changed ? "st warn" : "st ok", role: "status" },
+          changed
+            ? unsaved
+              ? "Ada perubahan yang belum disimpan. Cikgu lain belum nampak."
+              : "Draf sudah disimpan. Cikgu lain belum nampak."
+            : "Tiada perubahan. Ini jadual yang cikgu nampak sekarang.",
+        ),
+      ),
+      h(
+        "ol",
+        { ref },
+        step(
+          1,
+          "Susun",
+          "Sistem bahagikan semua duty dengan adil. Nak ubah sendiri? Terus tukar nama di bawah.",
+          "Susun Semua Duty",
+          I.arrange,
+          onArrange,
+        ),
+        step(
+          2,
+          "Semak",
+          "Tengok jadual baru macam cikgu akan nampak. Hanya admin boleh lihat.",
+          "Pratonton Draf",
+          I.eye,
+          onPreview,
+        ),
+        step(
+          3,
+          "Terbit",
+          "Jadual baru menggantikan yang lama, dan semua cikgu terus nampak.",
+          "Terbitkan Jadual",
+          I.send,
+          onPublish,
+          "go",
+        ),
+      ),
+      h(
+        "div",
+        { className: "foot" },
+        h(
+          "button",
+          { type: "button", disabled: busy || !unsaved, onClick: onSave },
+          h(I.save, { size: 15 }),
+          unsaved ? "Simpan Draf" : "Draf sudah disimpan",
+        ),
+        changed &&
+          h(
+            "button",
+            {
+              type: "button",
+              className: "del",
+              disabled: busy,
+              onClick: onDiscard,
+            },
+            h(I.undo, { size: 15 }),
+            "Buang perubahan",
+          ),
+        h("span", null, `Kali terakhir terbit: ${published}`),
+      ),
+    );
+  };
+  // PDF pages are pictures: compress them, or ten pages weigh over 90 MB
+  {
+    const A = jspdf.jsPDF.API,
+      add = A.addImage;
+    A.addImage = function (d, f, x, y, w, h, a, c) {
+      return add.call(this, d, f, x, y, w, h, a, c || "FAST");
+    };
+  }
+
+  const $_ = Vt("map-pin", [
+    [
+      "path",
+      {
+        d: "M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0",
+        key: "1r0f0z",
+      },
+    ],
+    ["circle", { cx: "12", cy: "10", r: "3", key: "ilqhr7" }],
+  ]);
+  const Ap = Vt("x", [
+    ["path", { d: "M18 6 6 18", key: "1bl5f8" }],
+    ["path", { d: "m6 6 12 12", key: "d8bk6v" }],
+  ]);
+  const Are = Vt("user", [
+    ["path", { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", key: "975kel" }],
+    ["circle", { cx: "12", cy: "7", r: "4", key: "17ys0d" }],
+  ]);
+  const FM = Vt("plus", [
+    ["path", { d: "M5 12h14", key: "1ays0h" }],
+    ["path", { d: "M12 5v14", key: "s699le" }],
+  ]);
+  const GM = Vt("settings", [
+    [
+      "path",
+      {
+        d: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915",
+        key: "1i5ecw",
+      },
+    ],
+    ["circle", { cx: "12", cy: "12", r: "3", key: "1v7zrd" }],
+  ]);
+  const HM = Vt("smartphone", [
+    [
+      "rect",
+      {
+        width: "14",
+        height: "20",
+        x: "5",
+        y: "2",
+        rx: "2",
+        ry: "2",
+        key: "1yt0o3",
+      },
+    ],
+    ["path", { d: "M12 18h.01", key: "mhygvu" }],
+  ]);
+  const Ha = Vt("sparkles", [
+    [
+      "path",
+      {
+        d: "M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z",
+        key: "1s2grr",
+      },
+    ],
+    ["path", { d: "M20 2v4", key: "1rf3ol" }],
+    ["path", { d: "M22 4h-4", key: "gwowj6" }],
+    ["circle", { cx: "4", cy: "20", r: "2", key: "6kqj1y" }],
+  ]);
+  const K_ = Vt("send", [
+    [
+      "path",
+      {
+        d: "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z",
+        key: "1ffxy3",
+      },
+    ],
+    ["path", { d: "m21.854 2.147-10.94 10.939", key: "12cjpa" }],
+  ]);
+  const LM = Vt("lock", [
+    [
+      "rect",
+      {
+        width: "18",
+        height: "11",
+        x: "3",
+        y: "11",
+        rx: "2",
+        ry: "2",
+        key: "1w4ew1",
+      },
+    ],
+    ["path", { d: "M7 11V7a5 5 0 0 1 10 0v4", key: "fwvmzm" }],
+  ]);
+  const MM = Vt("chart-bar-big", [
+    ["path", { d: "M3 3v16a2 2 0 0 0 2 2h16", key: "c24i48" }],
+    [
+      "rect",
+      { x: "7", y: "13", width: "9", height: "4", rx: "1", key: "1iip1u" },
+    ],
+    [
+      "rect",
+      { x: "7", y: "5", width: "12", height: "4", rx: "1", key: "1anskk" },
+    ],
+  ]);
+  const OM = Vt("circle-alert", [
+    ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+    ["line", { x1: "12", x2: "12", y1: "8", y2: "12", key: "1pkeuh" }],
+    ["line", { x1: "12", x2: "12.01", y1: "16", y2: "16", key: "4dfq90" }],
+  ]);
+  const PM = Vt("bot", [
+    ["path", { d: "M12 8V4H8", key: "hb8ula" }],
+    [
+      "rect",
+      { width: "16", height: "12", x: "4", y: "8", rx: "2", key: "enze0r" },
+    ],
+    ["path", { d: "M2 14h2", key: "vft8re" }],
+    ["path", { d: "M20 14h2", key: "4cs60a" }],
+    ["path", { d: "M15 13v2", key: "1xurst" }],
+    ["path", { d: "M9 13v2", key: "rq6x2g" }],
+  ]);
+  const Tp = Vt("volume-2", [
+    [
+      "path",
+      {
+        d: "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z",
+        key: "uqj9uw",
+      },
+    ],
+    ["path", { d: "M16 9a5 5 0 0 1 0 6", key: "1q6k2b" }],
+    ["path", { d: "M19.364 18.364a9 9 0 0 0 0-12.728", key: "ijwkga" }],
+  ]);
+  const UM = Vt("search", [
+    ["path", { d: "m21 21-4.34-4.34", key: "14j7rj" }],
+    ["circle", { cx: "11", cy: "11", r: "8", key: "4ej97u" }],
+  ]);
+  const VM = Vt("save", [
+    [
+      "path",
+      {
+        d: "M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+        key: "1c8476",
+      },
+    ],
+    ["path", { d: "M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7", key: "1ydtos" }],
+    ["path", { d: "M7 3v4a1 1 0 0 0 1 1h7", key: "t51u73" }],
+  ]);
+  const Wne = Vt("chevron-right", [
+    ["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }],
+  ]);
+  const Xf = Vt("circle-check", [
+    ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+    ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }],
+  ]);
+  const Xne = Vt("chevron-up", [
+    ["path", { d: "m18 15-6-6-6 6", key: "153udz" }],
+  ]);
+  const Zf = Vt("clock", [
+    ["path", { d: "M12 6v6l4 2", key: "mmk7yg" }],
+    ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ]);
+  const av = Vt("users", [
+    ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", key: "1yyitq" }],
+    ["path", { d: "M16 3.128a4 4 0 0 1 0 7.744", key: "16gr8j" }],
+    ["path", { d: "M22 21v-2a4 4 0 0 0-3-3.87", key: "kshegd" }],
+    ["circle", { cx: "9", cy: "7", r: "4", key: "nufk8" }],
+  ]);
+  const hre = Vt("panels-top-left", [
+    [
+      "rect",
+      { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" },
+    ],
+    ["path", { d: "M3 9h18", key: "1pudct" }],
+    ["path", { d: "M9 21V9", key: "1oto5p" }],
+  ]);
+  const iv = Vt("refresh-cw", [
+    [
+      "path",
+      {
+        d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
+        key: "v9h5vc",
+      },
+    ],
+    ["path", { d: "M21 3v5h-5", key: "1q7to0" }],
+    [
+      "path",
+      {
+        d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
+        key: "3uifl3",
+      },
+    ],
+    ["path", { d: "M8 16H3v5", key: "1cv678" }],
+  ]);
+  const j_ = Vt("calendar", [
+    ["path", { d: "M8 2v4", key: "1cmpym" }],
+    ["path", { d: "M16 2v4", key: "4m81vk" }],
+    [
+      "rect",
+      { width: "18", height: "18", x: "3", y: "4", rx: "2", key: "1hopcy" },
+    ],
+    ["path", { d: "M3 10h18", key: "8toen8" }],
+  ]);
+  const kM = Vt("eye", [
+    [
+      "path",
+      {
+        d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
+        key: "1nclc0",
+      },
+    ],
+    ["circle", { cx: "12", cy: "12", r: "3", key: "1v7zrd" }],
+  ]);
+  const lre = Vt("layout-dashboard", [
+    [
+      "rect",
+      { width: "7", height: "9", x: "3", y: "3", rx: "1", key: "10lvy0" },
+    ],
+    [
+      "rect",
+      { width: "7", height: "5", x: "14", y: "3", rx: "1", key: "16une8" },
+    ],
+    [
+      "rect",
+      { width: "7", height: "9", x: "14", y: "12", rx: "1", key: "1hutg5" },
+    ],
+    [
+      "rect",
+      { width: "7", height: "5", x: "3", y: "16", rx: "1", key: "ldoo1y" },
+    ],
+  ]);
+  const nv = Vt("file-text", [
+    [
+      "path",
+      {
+        d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+        key: "1oefj6",
+      },
+    ],
+    ["path", { d: "M14 2v5a1 1 0 0 0 1 1h5", key: "wfsgrz" }],
+    ["path", { d: "M10 9H8", key: "b1mrlr" }],
+    ["path", { d: "M16 13H8", key: "t4e002" }],
+    ["path", { d: "M16 17H8", key: "z1uh3a" }],
+  ]);
+  const q_ = Vt("loader-circle", [
+    ["path", { d: "M21 12a9 9 0 1 1-6.219-8.56", key: "13zald" }],
+  ]);
+  const rre = Vt("cloud", [
+    [
+      "path",
+      {
+        d: "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z",
+        key: "p7xjir",
+      },
+    ],
+  ]);
+  const rv = Vt("info", [
+    ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+    ["path", { d: "M12 16v-4", key: "1dtifu" }],
+    ["path", { d: "M12 8h.01", key: "e9boi3" }],
+  ]);
+  const sv = Vt("volume-x", [
+    [
+      "path",
+      {
+        d: "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z",
+        key: "uqj9uw",
+      },
+    ],
+    ["line", { x1: "22", x2: "16", y1: "9", y2: "15", key: "1ewh16" }],
+    ["line", { x1: "16", x2: "22", y1: "9", y2: "15", key: "5ykzw1" }],
+  ]);
+  const wp = Vt("rotate-ccw", [
+    [
+      "path",
+      { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", key: "1357e3" },
+    ],
+    ["path", { d: "M3 3v5h5", key: "1xhq8a" }],
+  ]);
+  const wre = Vt("triangle-alert", [
+    [
+      "path",
+      {
+        d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
+        key: "wmoenq",
+      },
+    ],
+    ["path", { d: "M12 9v4", key: "juzpu7" }],
+    ["path", { d: "M12 17h.01", key: "p32p05" }],
+  ]);
+  const zM = Vt("trash-2", [
+    ["path", { d: "M10 11v6", key: "nco0om" }],
+    ["path", { d: "M14 11v6", key: "outv1u" }],
+    ["path", { d: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", key: "miytrc" }],
+    ["path", { d: "M3 6h18", key: "d0wm0j" }],
+    ["path", { d: "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", key: "e791ji" }],
+  ]);
+
+  const ps = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+    NM = [],
+    Wf = [
+      {
+        id: "arrival",
+        name: "Arrival Duty",
+        color: "bg-yellow-400 border-yellow-600",
+      },
+      {
+        id: "playtime",
+        name: "Play Time Duty",
+        color: "bg-purple-100 border-purple-300",
+      },
+      {
+        id: "breakfast",
+        name: "Breakfast Duty",
+        color: "bg-blue-100 border-blue-300",
+      },
+      {
+        id: "lunch",
+        name: "Lunch Duty",
+        color: "bg-indigo-100 border-indigo-300",
+      },
+      { id: "zuhur", name: "Zuhur Prayer", color: "bg-sky-100 border-sky-300" },
+      {
+        id: "dismissal",
+        name: "Dismissal Duty",
+        color: "bg-amber-100 border-amber-300",
+      },
+    ],
+    Qf = [],
+    Vne = (t, e, n, r, i) => {
+      const a = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5 },
+        s = {
+          Monday: "MO",
+          Tuesday: "TU",
+          Wednesday: "WE",
+          Thursday: "TH",
+          Friday: "FR",
+        },
+        l = n.match(/(\d+):(\d+)\s*(am|pm)/gi);
+      if (!l || l.length < 1) return "#";
+      const c = (q) => {
+          const M = q.split(":"),
+            P = M[0],
+            O = M[1].split(/\s+/),
+            U = O[0],
+            G = O[1];
+          let H = parseInt(P);
+          const $ = parseInt(U);
+          return (
+            G.toLowerCase() === "pm" && H < 12 && (H += 12),
+            G.toLowerCase() === "am" && H === 12 && (H = 0),
+            { h: H, m: $ }
+          );
+        },
+        f = c(l[0]),
+        h = l[1] ? c(l[1]) : { h: f.h, m: f.m + 30 },
+        p = new Date(),
+        g = p.getDay();
+      let b = a[e] - g;
+      b < 0 && (b += 7);
+      const w = new Date(p);
+      w.setDate(p.getDate() + b);
+      const T = (q, M, P) => {
+          const R = new Date(q);
+          R.setHours(M, P, 0, 0);
+          const O = (U) => U.toString().padStart(2, "0");
+          return `${R.getFullYear()}${O(R.getMonth() + 1)}${O(R.getDate())}T${O(R.getHours())}${O(R.getMinutes())}00`;
+        },
+        S = T(w, f.h, f.m),
+        k = T(w, h.h, h.m),
+        L = `RRULE:FREQ=WEEKLY;BYDAY=${s[e]};UNTIL=20260319T235959Z`;
+      return `https://www.google.com/calendar/render?${new URLSearchParams({
+        action: "TEMPLATE",
+        text: `DUTY: ${t} (${r})`,
+        dates: `${S}/${k}`,
+        details: `Tugasan Guru: ${t}
+Lokasi: ${r}
+
+⚠️ PENTING: Sila tetapkan peringatan (NOTIFICATIONS) secara manual kepada 5 MINIT & 10 MINIT sebelum tugasan bermula.
+
+✅ Pengulangan: Setiap minggu sehingga JUN 2026.`,
+        location: `${r}`,
+        recur: L,
+      }).toString()}`;
+    },
+    Une = ({
+      enabled: t = !0,
+      duration: e = 10,
+      type: n = "dots",
+      emoji: r = "✨",
+      imageUrl: i = "",
+      onComplete: a,
+    }) => {
+      const s = D.useRef(null);
+      return (
+        D.useEffect(() => {
+          if (!t || e <= 0) {
+            a && a();
+            return;
+          }
+          const l = s.current;
+          if (!l) return;
+          const c = l.getContext("2d");
+          if (!c) return;
+          let f,
+            h = !0;
+          const p = Date.now(),
+            g = () => {
+              l &&
+                ((l.width = window.innerWidth),
+                (l.height = window.innerHeight));
+            };
+          (window.addEventListener("resize", g), g());
+          const E = new Image();
+          let b = !1;
+          n === "image" &&
+            i &&
+            ((E.src = i),
+            (E.onload = () => {
+              b = !0;
+            }),
+            (E.onerror = () => {
+              console.warn(
+                "Failed to load custom fireworks image, falling back to dots.",
+              );
+            }));
+          class w {
+            constructor() {
+              ((this.x = Math.random() * (l.width - 100) + 50),
+                (this.y = l.height),
+                (this.targetY =
+                  Math.random() * (l.height * 0.55) + l.height * 0.1),
+                (this.speed = Math.random() * 4 + 6),
+                (this.angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.15),
+                (this.vx = Math.cos(this.angle) * this.speed),
+                (this.vy = Math.sin(this.angle) * this.speed),
+                (this.color = `hsl(${Math.random() * 360}, 100%, 70%)`));
+            }
+            update() {
+              ((this.x += this.vx), (this.y += this.vy), (this.vy += 0.05));
+            }
+            draw() {
+              c &&
+                (c.beginPath(),
+                c.arc(this.x, this.y, 3, 0, Math.PI * 2),
+                (c.fillStyle = this.color),
+                (c.shadowBlur = 15),
+                (c.shadowColor = this.color),
+                c.fill(),
+                (c.shadowBlur = 0));
+            }
+            isExploded() {
+              return this.vy >= 0 || this.y <= this.targetY;
+            }
+          }
+          class T {
+            constructor(q, M, P) {
+              ((this.x = q), (this.y = M));
+              const R = Math.random() * 5 + 2,
+                O = Math.random() * Math.PI * 2;
+              ((this.vx = Math.cos(O) * R),
+                (this.vy = Math.sin(O) * R),
+                (this.alpha = 1),
+                (this.decay = Math.random() * 0.012 + 0.01),
+                (this.color = P),
+                (this.size =
+                  n === "dots"
+                    ? Math.random() * 3 + 1.5
+                    : Math.random() * 12 + 14),
+                (this.angle = Math.random() * Math.PI * 2),
+                (this.spin = (Math.random() - 0.5) * 0.1));
+            }
+            update() {
+              ((this.vx *= 0.97),
+                (this.vy *= 0.97),
+                (this.vy += 0.08),
+                (this.x += this.vx),
+                (this.y += this.vy),
+                (this.angle += this.spin),
+                (this.alpha -= this.decay));
+            }
+            draw() {
+              !c ||
+                this.alpha <= 0 ||
+                (c.save(),
+                (c.globalAlpha = this.alpha),
+                n === "image" && b
+                  ? (c.translate(this.x, this.y),
+                    c.rotate(this.angle),
+                    c.drawImage(
+                      E,
+                      -this.size / 2,
+                      -this.size / 2,
+                      this.size,
+                      this.size,
+                    ))
+                  : n === "emojis"
+                    ? (c.translate(this.x, this.y),
+                      c.rotate(this.angle),
+                      (c.font = `${this.size}px Arial`),
+                      (c.textAlign = "center"),
+                      (c.textBaseline = "middle"),
+                      (c.shadowBlur = 5),
+                      (c.shadowColor = this.color),
+                      c.fillText(r, 0, 0))
+                    : (c.beginPath(),
+                      c.arc(this.x, this.y, this.size, 0, Math.PI * 2),
+                      (c.fillStyle = this.color),
+                      (c.shadowBlur = 10),
+                      (c.shadowColor = this.color),
+                      c.fill()),
+                c.restore());
+            }
+          }
+          const S = [],
+            k = [],
+            L = () => {
+              ((c.globalCompositeOperation = "destination-out"),
+                (c.fillStyle = "rgba(0, 0, 0, 0.15)"),
+                c.fillRect(0, 0, l.width, l.height),
+                (c.globalCompositeOperation = "source-over"),
+                (Date.now() - p) / 1e3 >= e && (h = !1),
+                h && Math.random() < 0.05 && S.length < 5 && S.push(new w()));
+              for (let q = S.length - 1; q >= 0; q--) {
+                const M = S[q];
+                if ((M.update(), M.draw(), M.isExploded())) {
+                  const P = n === "dots" ? 60 : 25;
+                  for (let R = 0; R < P; R++) k.push(new T(M.x, M.y, M.color));
+                  S.splice(q, 1);
+                }
+              }
+              for (let q = k.length - 1; q >= 0; q--) {
+                const M = k[q];
+                (M.update(), M.draw(), M.alpha <= 0 && k.splice(q, 1));
+              }
+              if (!h && S.length === 0 && k.length === 0) {
+                a && a();
+                return;
+              }
+              f = requestAnimationFrame(L);
+            };
+          return (
+            L(),
+            () => {
+              (window.removeEventListener("resize", g),
+                cancelAnimationFrame(f));
+            }
+          );
+        }, [t, e, n, r, i, a]),
+        t
+          ? x.jsx("canvas", {
+              id: "fireworks-canvas",
+              ref: s,
+              className:
+                "fixed inset-0 w-full h-full z-[120] pointer-events-none",
+            })
+          : null
+      );
+    };
+  const Jl = MASTER,
+    QEe = () => {
+      var ss, ml, Ht, Ms;
+      const now = useClock(),
+        [t, e] = D.useState("ALL"),
+        [n, r] = D.useState("dashboard"),
+        [i, a] = D.useState(NM),
+        [s, l] = D.useState(Qf),
+        [c, f] = D.useState(() => {
+          try {
+            const j = LS.getItem("cached_settings_hakim");
+            if (j) return JSON.parse(j);
+          } catch (j) {
+            console.warn("Failed to parse cached settings:", j);
+          }
+          return { ...DEFAULTS };
+        }),
+        [h, p] = D.useState(!0),
+        [g, E] = D.useState("pending"),
+        [b, w] = D.useState(!1),
+        [T, S] = D.useState(!1),
+        [k, L] = D.useState(""),
+        [V, q] = D.useState(!1),
+        [M, P] = D.useState("slots"),
+        [R, O] = D.useState(!1),
+        [U, G] = D.useState(30),
+        [H, $] = D.useState(!1),
+        Ae = D.useRef(null),
+        Ne = (j) => {
+          try {
+            Ae.current &&
+              Ae.current.contentWindow &&
+              (Ae.current.contentWindow.postMessage(
+                JSON.stringify({
+                  event: "command",
+                  func: "setVolume",
+                  args: [j],
+                }),
+                "*",
+              ),
+              j === 0
+                ? Ae.current.contentWindow.postMessage(
+                    JSON.stringify({
+                      event: "command",
+                      func: "mute",
+                      args: [],
+                    }),
+                    "*",
+                  )
+                : Ae.current.contentWindow.postMessage(
+                    JSON.stringify({
+                      event: "command",
+                      func: "unMute",
+                      args: [],
+                    }),
+                    "*",
+                  ));
+          } catch (Y) {
+            console.warn("Error setting volume:", Y);
+          }
+        };
+      D.useEffect(() => {
+        if (R) {
+          Ne(U);
+          const j = setTimeout(() => Ne(U), 800),
+            Y = setTimeout(() => Ne(U), 2e3);
+          return () => {
+            (clearTimeout(j), clearTimeout(Y));
+          };
+        }
+      }, [U, R]);
+      const [ne, ve] = D.useState(!1),
+        [xe, Ve] = D.useState(!1),
+        [He, Q] = D.useState(!1),
+        [he, Ie] = D.useState(!1),
+        [Pe, We] = D.useState(null),
+        [it, pt] = D.useState(!1),
+        [Qt, De] = D.useState(!1),
+        [ft, at] = D.useState(() =>
+          typeof window > "u"
+            ? !1
+            : window.matchMedia("(display-mode: standalone)").matches ||
+              window.navigator.standalone === !0 ||
+              document.referrer.includes("android-app://") ||
+              LS.getItem("pwa_app_installed") === "true",
+        ),
+        [me, Cn] = D.useState(null),
+        [Ye, nt] = D.useState(null),
+        Ut =
+          ((ss = me == null ? void 0 : me.settings) == null
+            ? void 0
+            : ss.isActive) !== !1 &&
+          ((ml = me == null ? void 0 : me.settings) == null
+            ? void 0
+            : ml.groupAActive) !== !1,
+        Nn =
+          ((Ht = Ye == null ? void 0 : Ye.settings) == null
+            ? void 0
+            : Ht.isActive) !== !1 &&
+          ((Ms = Ye == null ? void 0 : Ye.settings) == null
+            ? void 0
+            : Ms.groupBActive) !== !1,
+        [Ta, Ln] = D.useState(!1),
+        [zn, Aa] = D.useState([
+          {
+            role: "ai",
+            text: "Assalamualaikum! Saya pembantu duty. Ada apa-apa yang boleh saya bantu tentang jadual tugasan hari ini?",
+          },
+        ]),
+        [cl, Du] = D.useState(""),
+        [vr, Is] = D.useState(!1),
+        [Gt, yr] = D.useState([]),
+        [Xt, yi] = D.useState([]),
+        [rt, fn] = D.useState(c),
+        [qr, Rr] = D.useState(null),
+        [Zt, rr] = D.useState(null),
+        [Kt, Ss] = D.useState(null),
+        [fl, Ia] = D.useState(null),
+        [Sa, as] = D.useState(null),
+        [En, ki] = D.useState(!1),
+        _n = En ? (Gt && Gt.length > 0 ? Gt : qr && qr.length > 0 ? qr : s) : s,
+        jn = En ? (Xt && Xt.length > 0 ? Xt : Zt && Zt.length > 0 ? Zt : i) : i,
+        Cr = En ? (Kt ? { ...c, ...Kt, ...(rt || {}) } : rt || c) : c,
+        Li = () => {
+          try {
+            const ee = new Intl.DateTimeFormat("en-US", {
+              timeZone: "Asia/Kuala_Lumpur",
+              weekday: "long",
+            }).format(new Date());
+            if (ps.includes(ee)) return ee;
+          } catch (ee) {
+            console.warn("Timezone calculation error:", ee);
+          }
+          const j = new Date().getDay();
+          return (
+            {
+              1: "Monday",
+              2: "Tuesday",
+              3: "Wednesday",
+              4: "Thursday",
+              5: "Friday",
+            }[j] || "Monday"
+          );
+        },
+        ta = {
+          Monday: { bm: "Isnin", en: "Monday" },
+          Tuesday: { bm: "Selasa", en: "Tuesday" },
+          Wednesday: { bm: "Rabu", en: "Wednesday" },
+          Thursday: { bm: "Khamis", en: "Thursday" },
+          Friday: { bm: "Jumaat", en: "Friday" },
+        },
+        [ir, wh] = D.useState(""),
+        [ar, oi] = D.useState(Li),
+        [Ds, Ns] = D.useState(""),
+        $r = (j) => {
+          if (!j) return "";
+          const Y = j.split("-");
+          if (Y.length === 3) {
+            const ee = Y[0],
+              Ce = parseInt(Y[1]),
+              de = parseInt(Y[2]),
+              Te = [
+                "Januari",
+                "Februari",
+                "Mac",
+                "April",
+                "Mei",
+                "Jun",
+                "Julai",
+                "Ogos",
+                "September",
+                "Oktober",
+                "November",
+                "Disember",
+              ];
+            return Te[Ce - 1] ? `${de} ${Te[Ce - 1]} ${ee}` : j;
+          }
+          return j;
+        },
+        Nu = (j, Y) => {
+          const ee = new Date(),
+            de = j
+              .filter((je) => je.categoryId === "arrival" && je.date)
+              .map((je) => je.date)
+              .filter(Boolean)
+              .sort(),
+            Te = new Intl.DateTimeFormat("en-CA", {
+              timeZone: "Asia/Kuala_Lumpur",
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).format(ee);
+          let ke = de.length > 0 && Te >= de[0] && Te <= de[de.length - 1];
+          Y.statusMode === "bertugas"
+            ? (ke = !0)
+            : Y.statusMode === "rehat" && (ke = !1);
+          const Le = de.length > 0 ? $r(de[0]) : "Tiada Data",
+            ze = de.length > 0 ? $r(de[de.length - 1]) : "Tiada Data";
+          return {
+            isWorkingThisWeek: ke,
+            startDate: Le,
+            endDate: ze,
+            hasArrivalData: de.length > 0,
+          };
+        },
+        na = (j) => {
+          const Y = new Date(j);
+          return (
+            [
+              "Sunday",
+              "Monday",
+              "Tuesday",
+              "Wednesday",
+              "Thursday",
+              "Friday",
+              "Saturday",
+            ][Y.getDay()] || "Monday"
+          );
+        },
+        qn = D.useMemo(() => {
+          const j = new Date(),
+            ee = _n
+              .filter((Le) => Le.categoryId === "arrival" && Le.date)
+              .map((Le) => Le.date)
+              .filter(Boolean)
+              .sort(),
+            Ce = new Intl.DateTimeFormat("en-CA", {
+              timeZone: "Asia/Kuala_Lumpur",
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).format(j);
+          let de = ee.length > 0 && Ce >= ee[0] && Ce <= ee[ee.length - 1];
+          Cr.statusMode === "bertugas"
+            ? (de = !0)
+            : Cr.statusMode === "rehat" && (de = !1);
+          const Te = ee.length > 0 ? $r(ee[0]) : "Tiada Data",
+            ke = ee.length > 0 ? $r(ee[ee.length - 1]) : "Tiada Data";
+          return {
+            isWorkingThisWeek: de,
+            startDate: Te,
+            endDate: ke,
+            hasArrivalData: ee.length > 0,
+          };
+        }, [_n, Cr]);
+      (D.useEffect(() => {
+        const j = () => {
+          (O(!0),
+            document.removeEventListener("click", j),
+            document.removeEventListener("touchstart", j));
+        };
+        return (
+          document.addEventListener("click", j),
+          document.addEventListener("touchstart", j),
+          () => {
+            (document.removeEventListener("click", j),
+              document.removeEventListener("touchstart", j));
+          }
+        );
+      }, []),
+        D.useEffect(
+          () =>
+            watchRoster((d) => {
+              (a(d.teachers),
+                l(d.slots),
+                f(d.settings),
+                as(d.publishedAt),
+                E("synced"),
+                p(!1));
+            }),
+          [],
+        ),
+        D.useEffect(() => {
+          (link === "offline" && E("error"), link !== "loading" && p(!1));
+        }, [link]),
+        D.useEffect(() => {
+          if (t && c.fireworksEnabled) {
+            Q(!0);
+            const j = (c.fireworksDuration ?? 10) * 1e3,
+              Y = setTimeout(() => {
+                Q(!1);
+              }, j);
+            return () => clearTimeout(Y);
+          } else Q(!1);
+        }, [t, c.fireworksEnabled, c.fireworksDuration]),
+        D.useEffect(() => {
+          t && (oi(Li()), G(30));
+        }, [t]),
+        D.useEffect(() => {
+          window.scrollTo(0, 0);
+        }, [t, n, b]),
+        D.useEffect(() => {
+          const j = () => {
+            window.scrollY > 300 ? Ie(!0) : Ie(!1);
+          };
+          return (
+            window.addEventListener("scroll", j),
+            () => window.removeEventListener("scroll", j)
+          );
+        }, []));
+      const $n = () => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      };
+      (D.useEffect(() => {
+        var de;
+        const j = () => {
+          const Te =
+            window.matchMedia("(display-mode: standalone)").matches ||
+            window.navigator.standalone === !0 ||
+            document.referrer.includes("android-app://") ||
+            LS.getItem("pwa_app_installed") === "true";
+          (at(Te), Te && We(null));
+        };
+        j();
+        const Y = (Te) => {
+            (Te.preventDefault(), We(Te));
+          },
+          ee = () => {
+            (LS.setItem("pwa_app_installed", "true"),
+              at(!0),
+              We(null),
+              console.log("App installed successfully"));
+          };
+        (window.addEventListener("beforeinstallprompt", Y),
+          window.addEventListener("appinstalled", ee),
+          window.addEventListener("focus", j));
+        const Ce = window.matchMedia("(display-mode: standalone)");
+        return (
+          (de = Ce.addEventListener) == null || de.call(Ce, "change", j),
+          () => {
+            var Te;
+            (window.removeEventListener("beforeinstallprompt", Y),
+              window.removeEventListener("appinstalled", ee),
+              window.removeEventListener("focus", j),
+              (Te = Ce.removeEventListener) == null ||
+                Te.call(Ce, "change", j));
+          }
+        );
+      }, []),
+        D.useEffect(() => {
+          null &&
+            c.logoUrl &&
+            caches
+              .open("pwa-dynamic-assets-v9")
+              .then(async (j) => {
+                try {
+                  if (c.logoUrl.startsWith("http")) {
+                    const Y = await fetch(c.logoUrl, { mode: "cors" });
+                    if (Y.ok) {
+                      const ee = await Y.blob();
+                      (j.put(
+                        "logo.png",
+                        new Response(ee, {
+                          headers: { "Content-Type": "image/png" },
+                        }),
+                      ),
+                        j.put(
+                          "/duty-sekolah-tinta-192.png?v=2",
+                          new Response(ee, {
+                            headers: { "Content-Type": "image/png" },
+                          }),
+                        ),
+                        j.put(
+                          "logo.png",
+                          new Response(ee, {
+                            headers: { "Content-Type": "image/png" },
+                          }),
+                        ),
+                        j.put(
+                          "/duty-sekolah-tinta-192.png",
+                          new Response(ee, {
+                            headers: { "Content-Type": "image/png" },
+                          }),
+                        ),
+                        j.put(
+                          "logo.png",
+                          new Response(ee, {
+                            headers: { "Content-Type": "image/png" },
+                          }),
+                        ),
+                        j.put(
+                          "/logo.png",
+                          new Response(ee, {
+                            headers: { "Content-Type": "image/png" },
+                          }),
+                        ));
+                    }
+                  } else if (c.logoUrl.startsWith("data:image")) {
+                    const ee = await (await fetch(c.logoUrl)).blob();
+                    (j.put(
+                      "logo.png",
+                      new Response(ee, {
+                        headers: { "Content-Type": "image/png" },
+                      }),
+                    ),
+                      j.put(
+                        "/duty-sekolah-tinta-192.png?v=2",
+                        new Response(ee, {
+                          headers: { "Content-Type": "image/png" },
+                        }),
+                      ),
+                      j.put(
+                        "logo.png",
+                        new Response(ee, {
+                          headers: { "Content-Type": "image/png" },
+                        }),
+                      ),
+                      j.put(
+                        "/duty-sekolah-tinta-192.png",
+                        new Response(ee, {
+                          headers: { "Content-Type": "image/png" },
+                        }),
+                      ),
+                      j.put(
+                        "logo.png",
+                        new Response(ee, {
+                          headers: { "Content-Type": "image/png" },
+                        }),
+                      ),
+                      j.put(
+                        "/logo.png",
+                        new Response(ee, {
+                          headers: { "Content-Type": "image/png" },
+                        }),
+                      ));
+                  }
+                } catch (Y) {
+                  console.warn("Failed to cache dynamic logo blob:", Y);
+                }
+                (j.put(
+                  "/pwa-name.txt",
+                  new Response(c.schoolName || "Duty Master"),
+                ),
+                  j.put(
+                    "/pwa-color.txt",
+                    new Response(c.primaryColor || "#2563eb"),
+                  ));
+              })
+              .catch((j) => console.warn("Cache put failed", j));
+        }, [c]),
+        D.useEffect(() => {
+          false &&
+            navigator.serviceWorker.ready.then((j) => {
+              j.addEventListener("updatefound", () => {
+                const Y = j.installing;
+                Y &&
+                  Y.addEventListener("statechange", () => {
+                    Y.state === "installed" &&
+                      navigator.serviceWorker.controller &&
+                      void 0;
+                  });
+              });
+            });
+        }, []),
+        D.useEffect(() => {
+          if (c.logoUrl)
+            try {
+              const j = LS.getItem("cached_logo_val"),
+                Y = LS.getItem("app_pwa_version");
+              (j && (j !== c.logoUrl || j.includes("flaticon"))) ||
+              (Y && Y !== "v9")
+                ? void 0
+                : j ||
+                  (LS.setItem("cached_logo_val", c.logoUrl),
+                  LS.setItem("app_pwa_version", "v9"));
+            } catch {}
+        }, [c.logoUrl]));
+      const Fn = async () => {
+          var j;
+          if ((LS.setItem("app_pwa_version", "v9"), false))
+            try {
+              const Y = await navigator.serviceWorker.getRegistration();
+              ((j = Y == null ? void 0 : Y.waiting) == null ||
+                j.postMessage({ type: "SKIP_WAITING" }),
+                await (Y == null ? void 0 : Y.update()));
+            } catch {}
+          if (null)
+            try {
+              const Y = await caches.keys();
+              for (const Ce of Y)
+                Ce !== "duty-master-cache-v9" &&
+                  Ce !== "pwa-dynamic-assets-v9" &&
+                  (await caches.delete(Ce));
+              const ee = await caches.open("pwa-dynamic-assets-v9");
+              if (c.logoUrl) {
+                const de = await (await fetch(c.logoUrl)).blob();
+                (await ee.put(
+                  "logo.png",
+                  new Response(de, {
+                    headers: { "Content-Type": "image/png" },
+                  }),
+                ),
+                  await ee.put(
+                    "/duty-sekolah-tinta-192.png?v=2",
+                    new Response(de, {
+                      headers: { "Content-Type": "image/png" },
+                    }),
+                  ),
+                  await ee.put(
+                    "logo.png",
+                    new Response(de, {
+                      headers: { "Content-Type": "image/png" },
+                    }),
+                  ),
+                  await ee.put(
+                    "/duty-sekolah-tinta-192.png",
+                    new Response(de, {
+                      headers: { "Content-Type": "image/png" },
+                    }),
+                  ),
+                  await ee.put(
+                    "logo.png",
+                    new Response(de, {
+                      headers: { "Content-Type": "image/png" },
+                    }),
+                  ),
+                  await ee.put(
+                    "/logo.png",
+                    new Response(de, {
+                      headers: { "Content-Type": "image/png" },
+                    }),
+                  ));
+              }
+            } catch {}
+          if (c.logoUrl)
+            try {
+              LS.setItem("cached_logo_val", c.logoUrl);
+            } catch {}
+          (De(!1), remount());
+        },
+        Da = async () => {
+          if (!Pe) return;
+          Pe.prompt();
+          const { outcome: j } = await Pe.userChoice;
+          j === "accepted" && We(null);
+        },
+        dl = async () => {
+          if (Pe) {
+            Pe.prompt();
+            const { outcome: j } = await Pe.userChoice;
+            j === "accepted" && We(null);
+          } else pt(!0);
+        };
+      D.useEffect(() => {
+        document.title = c.schoolName
+          ? `Duty Master - ${c.schoolName}`
+          : "Duty Master";
+        try {
+          LS.setItem("cached_settings_hakim", JSON.stringify(c));
+        } catch (ze) {
+          console.warn("Failed to write to LS:", ze);
+        }
+        document
+          .querySelectorAll(
+            'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]',
+          )
+          .forEach((ze) => {
+            var je;
+            return (je = ze.parentNode) == null ? void 0 : je.removeChild(ze);
+          });
+        const Y = c.logoUrl || "logo.png",
+          ee = document.createElement("link");
+        ((ee.rel = "icon"),
+          (ee.type = "image/png"),
+          (ee.href = Y),
+          document.head.appendChild(ee));
+        const Ce = document.createElement("link");
+        ((Ce.id = "apple-touch-icon"),
+          (Ce.rel = "apple-touch-icon"),
+          (Ce.href = Y),
+          document.head.appendChild(Ce));
+        const de = document.createElement("link");
+        ((de.id = "shortcut-icon"),
+          (de.rel = "shortcut icon"),
+          (de.href = Y),
+          document.head.appendChild(de));
+        const Te = document.querySelector('meta[name="theme-color"]');
+        Te && Te.setAttribute("content", c.primaryColor);
+        const ke = document.querySelector('meta[property="og:image"]'),
+          Le = document.querySelector('meta[property="twitter:image"]');
+        (ke && ke.setAttribute("content", c.logoUrl),
+          Le && Le.setAttribute("content", c.logoUrl));
+      }, [c]);
+      const hl = D.useMemo(
+          () =>
+            canon(Gt) !== canon(s) ||
+            canon(Xt) !== canon(i) ||
+            canon(rt) !== canon(c),
+          [Gt, Xt, rt, s, i, c],
+        ),
+        lf = D.useMemo(
+          () =>
+            !qr && !Zt && !Kt
+              ? hl
+              : canon(Gt) !== canon(qr || s) ||
+                canon(Xt) !== canon(Zt || i) ||
+                canon(rt) !== canon(Kt || c),
+          [Gt, Xt, rt, qr, Zt, Kt, s, i, c, hl],
+        ),
+        Ru = (j) => {
+          if (!j) return "Tiada Rekod";
+          try {
+            const Y = new Date(j);
+            return new Intl.DateTimeFormat("ms-MY", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: !0,
+            }).format(Y);
+          } catch {
+            return j;
+          }
+        },
+        Na = async (j) => {
+          j.preventDefault();
+          p(!0);
+          try {
+            const Y = await signIn(k);
+            if (!Y.peranan) return void q(!0);
+            const ee = Y.draf,
+              Ce = { ...DEFAULTS, ...ee.settings };
+            (Rr(ee.slots),
+              rr(ee.teachers),
+              Ss(Ce),
+              Ia(ee.masa),
+              yr(copy(ee.slots)),
+              yi(copy(ee.teachers)),
+              fn(Ce),
+              q(!1),
+              L(""),
+              S(Y.peranan === "master"),
+              w(!0));
+          } catch (Y) {
+            uiAlert(Y.message);
+          } finally {
+            p(!1);
+          }
+        },
+        arrangeAll = async () => {
+          if (
+            !(await uiConfirm(
+              "Susun semula semua duty?\n\nSistem isi setiap slot ikut bilangan guru yang ditetapkan, dan paling banyak satu duty sehari untuk setiap guru. Nama dalam draf akan diganti.\n\nCikgu lain belum nampak perubahan ini.",
+            ))
+          )
+            return;
+          const j = susunDuty(Gt, Xt);
+          if (!j)
+            return void uiAlert(
+              "Guru tidak cukup untuk susunan ini. Tambah guru atau kurangkan slot.",
+            );
+          (yr(j.slots), yi(j.teachers), p(!0));
+          try {
+            const Y = new Date().toISOString();
+            (await saveDraft({
+              draftSlots: j.slots,
+              draftTeachers: j.teachers,
+              draftSettings: rt,
+              draftLastSaved: Y,
+            }),
+              Rr(j.slots),
+              rr(j.teachers),
+              Ss(rt),
+              Ia(Y),
+              E("synced"),
+              uiAlert(
+                `Siap. Setiap guru dapat ${j.min} hingga ${j.max} duty seminggu.\n\nSeterusnya, tekan Pratonton Draf untuk semak.`,
+              ));
+          } catch (ee) {
+            (E("error"),
+              uiAlert(
+                "Susunan siap tetapi tidak dapat disimpan. Tekan Simpan Draf sekali lagi.",
+              ));
+          } finally {
+            p(!1);
+          }
+        },
+        ho = async () => {
+          p(!0);
+          try {
+            const Y = `${"state"}_draft`,
+              ee = new Date().toISOString(),
+              Ce = JSON.parse(JSON.stringify(Gt)),
+              de = JSON.parse(JSON.stringify(Xt)),
+              Te = JSON.parse(JSON.stringify(rt));
+            (await saveDraft({
+              draftSlots: Ce,
+              draftTeachers: de,
+              draftSettings: Te,
+              draftLastSaved: ee,
+            }),
+              Rr(Gt),
+              rr(Xt),
+              Ss(rt),
+              Ia(ee),
+              E("synced"),
+              uiAlert(`DRAF BERJAYA DISIMPAN!
+
+Jadual pengguna awam TIDAK terjejas dan kekal dalam versi terbitan sebelum ini. Anda boleh terus menyemak draf ini dan menekan 'Terbitkan Jadual' apabila sedia.`));
+          } catch (j) {
+            (console.error("Save Draft Error:", j),
+              E("error"),
+              uiAlert(
+                `Gagal menyimpan draf ke Google Sheet: ${(j == null ? void 0 : j.message) || "Ralat tidak diketahui"}`,
+              ));
+          } finally {
+            p(!1);
+          }
+        },
+        Fi = async () => {
+          if (
+            await uiConfirm(`Adakah anda pasti mahu MENTERBITKAN jadual baru ini secara rasmi kepada pengguna awam?
+
+Pengguna awam & guru akan melihat jadual baru ini serta-merta pada peranti masing-masing.`)
+          ) {
+            p(!0);
+            try {
+              const j = "state",
+                Y = `${j}_draft`,
+                ee = new Date().toISOString(),
+                Ce = JSON.parse(JSON.stringify(Gt)),
+                de = JSON.parse(JSON.stringify(Xt)),
+                Te = JSON.parse(JSON.stringify(rt));
+              await publish({
+                teachers: de,
+                slots: Ce,
+                settings: Te,
+                publishedAt: ee,
+              });
+              (Rr(Gt),
+                rr(Xt),
+                Ss(rt),
+                Ia(ee),
+                as(ee),
+                ki(!1),
+                E("synced"),
+                uiAlert(`BERJAYA DITERBITKAN!
+
+Jadual baru kini dilancarkan secara rasmi. Semua pengguna awam dan guru boleh melihat jadual terbaru ini.`));
+            } catch (j) {
+              (console.error("Publish Error:", j),
+                E("error"),
+                uiAlert(
+                  `Gagal menerbitkan jadual ke Google Sheet: ${(j == null ? void 0 : j.message) || "Ralat tidak diketahui"}`,
+                ));
+            } finally {
+              p(!1);
+            }
+          }
+        },
+        Ei = async () => {
+          if (
+            await uiConfirm(
+              "Adakah anda pasti mahu memadam draf semasa dan mengembalikan draf ke versi jadual awam yang sedang diterbitkan?",
+            )
+          ) {
+            const j = JSON.parse(JSON.stringify(s)),
+              Y = JSON.parse(JSON.stringify(i)),
+              ee = JSON.parse(JSON.stringify(c));
+            (yr(j), yi(Y), fn(ee), p(!0));
+            try {
+              const de = `${"state"}_draft`,
+                Te = new Date().toISOString();
+              (await saveDraft({
+                draftSlots: j,
+                draftTeachers: Y,
+                draftSettings: ee,
+                draftLastSaved: Te,
+              }),
+                Rr(s),
+                rr(i),
+                Ss(c),
+                Ia(Te),
+                E("synced"),
+                uiAlert(
+                  "Draf telah di-reset mengikut jadual awam terbitan terkini.",
+                ));
+            } catch (Ce) {
+              console.error("Discard draft error:", Ce);
+            } finally {
+              p(!1);
+            }
+          }
+        },
+        ra = async () => {
+          if (
+            await uiConfirm(
+              "Adakah anda pasti mahu set semula (reset) semua pembilang giliran guru kepada 0? Pembilang akan dikemaskini dalam DRAF.",
+            )
+          ) {
+            const j = Xt.map((Y) => ({ ...Y, arrivalCount: 0 }));
+            (yi(j), p(!0));
+            try {
+              const ee = `${"state"}_draft`,
+                Ce = new Date().toISOString(),
+                de = JSON.parse(JSON.stringify(j));
+              (await saveDraft({
+                draftTeachers: de,
+                draftSlots: JSON.parse(JSON.stringify(Gt)),
+                draftSettings: JSON.parse(JSON.stringify(rt)),
+                draftLastSaved: Ce,
+              }),
+                rr(j),
+                Ia(Ce),
+                E("synced"),
+                uiAlert(
+                  "Pembilang giliran berjaya diletakkan ke 0 dan disimpan dalam DRAF. Sila tekan 'Terbitkan Jadual' untuk mengemas kini pengguna awam.",
+                ));
+            } catch (Y) {
+              (console.error("Auto-save draft failed", Y),
+                E("error"),
+                uiAlert(
+                  `Gagal menyimpan ke Google Sheet: ${(Y == null ? void 0 : Y.message) || "Ralat tidak diketahui"}`,
+                ));
+            } finally {
+              p(!1);
+            }
+          }
+        },
+        Vn = async () => {
+          if (!Ds) {
+            uiAlert("Sila pilih tarikh mula (Isnin) terlebih dahulu.");
+            return;
+          }
+          const [j, Y, ee] = Ds.split("-").map(Number),
+            Ce = new Date(Date.UTC(j, Y - 1, ee));
+          if (Ce.getUTCDay() !== 1) {
+            uiAlert(
+              "Tarikh yang dipilih bukan hari Isnin. Sila pilih tarikh hari Isnin.",
+            );
+            return;
+          }
+          const de = (ct) => {
+              const dn = ct.getUTCFullYear(),
+                xt = String(ct.getUTCMonth() + 1).padStart(2, "0"),
+                Kr = String(ct.getUTCDate()).padStart(2, "0");
+              return `${dn}-${xt}-${Kr}`;
+            },
+            Te = {};
+          ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].forEach(
+            (ct, dn) => {
+              const xt = new Date(Ce);
+              (xt.setUTCDate(Ce.getUTCDate() + dn), (Te[ct] = de(xt)));
+            },
+          );
+          let Le = [...Xt].map((ct) => ({
+            ...ct,
+            arrivalCount:
+              typeof ct.arrivalCount == "number" ? ct.arrivalCount : 0,
+            arrivalCompleted: !!ct.arrivalCompleted,
+          }));
+          if (Le.length === 0) {
+            uiAlert("Tiada guru berdaftar. Sila tambah guru terlebih dahulu.");
+            return;
+          }
+          let ze = Gt.map((ct) => {
+            if (ct.categoryId !== "arrival") return ct;
+            const dn = ct.day,
+              xt = Te[dn] || "";
+            return { ...ct, date: xt, teacherIds: [] };
+          });
+          const je = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+            yt = new Set();
+          (je.forEach((ct) => {
+            const dn = ze.filter(
+              (xt) => xt.categoryId === "arrival" && xt.day === ct,
+            );
+            dn.length !== 0 &&
+              dn.forEach((xt) => {
+                const Kr = Gt.find((or) => or.id === xt.id),
+                  Vi =
+                    Kr && Kr.teacherIds && Kr.teacherIds.length > 0
+                      ? Kr.teacherIds.length
+                      : 2,
+                  aa = [];
+                for (let or = 0; or < Vi; or++) {
+                  let bn = Le.filter((Zn) => !yt.has(Zn.id));
+                  if (
+                    (bn.length === 0 &&
+                      (yt.clear(),
+                      (bn = Le.filter((Zn) => !aa.includes(Zn.id)))),
+                    bn.length === 0)
+                  )
+                    continue;
+                  let Pr = bn.filter((Zn) => !Zn.arrivalCompleted);
+                  Pr.length === 0 &&
+                    (Le.forEach((Zn) => (Zn.arrivalCompleted = !1)),
+                    (Pr = bn.filter((Zn) => !Zn.arrivalCompleted)));
+                  const Un = pickArrival(Pr, Gt, ct);
+                  (aa.push(Un.id),
+                    yt.add(Un.id),
+                    (Un.arrivalCompleted = !0),
+                    (Un.arrivalCount = (Un.arrivalCount || 0) + 1));
+                }
+                const Rn = ze.findIndex((or) => or.id === xt.id);
+                Rn !== -1 && (ze[Rn].teacherIds = aa);
+              });
+          }),
+            yr(ze),
+            yi(Le),
+            p(!0));
+          try {
+            const dn = `${"state"}_draft`,
+              xt = new Date().toISOString(),
+              Kr = JSON.parse(JSON.stringify(ze)),
+              Vi = JSON.parse(JSON.stringify(Le));
+            (await saveDraft({
+              draftSlots: Kr,
+              draftTeachers: Vi,
+              draftSettings: JSON.parse(JSON.stringify(rt)),
+              draftLastSaved: xt,
+            }),
+              Rr(ze),
+              rr(Le),
+              Ia(xt),
+              E("synced"),
+              uiAlert(`BERJAYA DIJANA DALAM DRAF!
+
+Tarikh & giliran guru bertugas Sesi Pagi (Arrival Duty) telah disusun secara rawak dan adil.
+
+Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehingga anda menekan 'Terbitkan Jadual'.`));
+          } catch (ct) {
+            (console.error("Auto-save draft failed", ct),
+              E("error"),
+              uiAlert(
+                `Berjaya disusun secara draf lokal, tetapi gagal menyimpan draf ke Google Sheet: ${(ct == null ? void 0 : ct.message) || "Ralat tidak diketahui"}`,
+              ));
+          } finally {
+            p(!1);
+          }
+        },
+        Pu = async () => {
+          if (!ir) return;
+          ve(!0);
+          let j =
+            "Lelahmu adalah ibadah, sabarmu kunci syurga. Teruskan menyemai cahaya buat anak bangsa.";
+          try {
+          } catch {
+            console.warn("AI Quote generation failed.");
+          }
+          const Y = document.createElement("div");
+          ((Y.style.position = "fixed"),
+            (Y.style.left = "-9999px"),
+            (Y.style.top = "0"),
+            (Y.style.width = "800px"),
+            (Y.style.backgroundColor = "white"),
+            document.body.appendChild(Y));
+          const ee = jn.find((de) => de.id === ir),
+            Ce = _n
+              .filter((de) => de.teacherIds.includes(ir))
+              .sort((de, Te) => ps.indexOf(de.day) - ps.indexOf(Te.day));
+          Y.innerHTML = `
+      <div style="padding: 60px; display: flex; flex-direction: column; background: white; font-family: 'Inter', sans-serif;">
+        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 5px solid #2563eb; padding-bottom: 25px; margin-bottom: 40px;">
+          <div style="display: flex; align-items: center; gap: 20px;">
+            <img src="${Cr.logoUrl}" style="width: 100px; height: 100px; object-fit: contain;">
+            <div>
+              <h1 style="font-size: 32px; font-weight: 900; color: #111827; margin: 0; text-transform: uppercase;">${Cr.schoolName}</h1>
+              <p style="font-size: 14px; font-weight: 800; color: #2563eb; margin: 4px 0 0 0; text-transform: uppercase;">Jadual Tugasan Rasmi</p>
+            </div>
+          </div>
+        </div>
+        <div style="background: #eff6ff; padding: 35px; border-radius: 30px; border: 2px solid #dbeafe; margin-bottom: 40px;">
+          <h2 style="font-size: 26px; font-weight: 900; color: #1e40af; margin: 0; text-transform: uppercase;">${ee == null ? void 0 : ee.name}</h2>
+          <p style="font-size: 14px; font-weight: 700; color: #60a5fa; margin: 5px 0 0 0; text-transform: uppercase;">SENARAI TUGASAN</p>
+        </div>
+        <div style="flex: 1;">
+          <div style="display: grid; grid-template-columns: 1fr; gap: 15px;">
+            ${Ce.map((de) => {
+              var ke;
+              const Te = de.teacherIds
+                .filter((Le) => Le !== ir)
+                .map((Le) => {
+                  var ze;
+                  return (ze = jn.find((je) => je.id === Le)) == null
+                    ? void 0
+                    : ze.name;
+                })
+                .filter(Boolean);
+              return `
+              <div style="background: white; padding: 25px; border-radius: 20px; border: 1px solid #f3f4f6; display: flex; justify-content: space-between; align-items: center; break-inside: avoid;">
+                <div>
+                  <span style="font-size: 16px; font-weight: 900; color: #2563eb; text-transform: uppercase;">${de.day}</span><br/>
+                  <span style="font-size: 15px; font-weight: 900; color: #111827;">${de.time}</span><br/>
+                  <span style="font-size: 11px; font-weight: 700; color: #9ca3af; text-transform: uppercase;">LOKASI: ${de.location}</span>
+                  ${de.date ? `<br/><span style="font-size: 10px; font-weight: 800; color: #3b82f6;">TARIKH: ${$r(de.date)}</span>` : ""}
+                  ${Te.length > 0 ? `<br/><span style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase;">PAIR: ${Te.join(", ")}</span>` : ""}
+                </div>
+                <span style="font-size: 10px; font-weight: 900; padding: 8px 15px; border-radius: 12px; background: #2563eb; color: white; text-transform: uppercase;">
+                  ${(ke = Wf.find((Le) => Le.id === de.categoryId)) == null ? void 0 : ke.name}
+                </span>
+              </div>
+            `;
+            }).join("")}
+          </div>
+        </div>
+        <div style="margin-top: 60px; padding: 40px; border-radius: 40px; border: 1px dashed #cbd5e1; text-align: center; background: #f8fafc;">
+          <p style="font-size: 18px; font-weight: 700; color: #334155; line-height: 1.8; font-style: italic; margin-bottom: 25px;">"${j}"</p>
+          <div style="width: 80px; height: 3px; background: #2563eb; margin: 0 auto 20px auto;"></div>
+          <p style="font-size: 14px; font-weight: 900; color: #2563eb; text-transform: uppercase; letter-spacing: 0.2em; margin: 0;">IKHLAS DARIPADA SIR AKMAL</p>
+        </div>
+      </div>
+    `;
+          try {
+            await new Promise((Kr) => setTimeout(Kr, 1e3));
+            const Te = (
+                await html2canvas(Y, { scale: 2, useCORS: !0 })
+              ).toDataURL("image/png"),
+              { jsPDF: ke } = jspdf,
+              Le = new ke("p", "mm", "a4"),
+              ze = Le.internal.pageSize.getWidth(),
+              je = Le.internal.pageSize.getHeight(),
+              yt = Le.getImageProperties(Te),
+              ct = (yt.height * ze) / yt.width;
+            let dn = ct,
+              xt = 0;
+            for (Le.addImage(Te, "PNG", 0, xt, ze, ct), dn -= je; dn >= 0; )
+              ((xt = dn - ct),
+                Le.addPage(),
+                Le.addImage(Te, "PNG", 0, xt, ze, ct),
+                (dn -= je));
+            savePdf(Le, `Jadual_${ee == null ? void 0 : ee.name}.pdf`);
+          } catch (de) {
+            (console.error(de), uiAlert("Gagal muat turun PDF."));
+          } finally {
+            (document.body.removeChild(Y), ve(!1));
+          }
+        },
+        pl = async () => {
+          ve(!0);
+          const { jsPDF: j } = jspdf,
+            Y = new j("p", "mm", "a4"),
+            ee = Y.internal.pageSize.getWidth(),
+            Ce = Y.internal.pageSize.getHeight(),
+            de = 10,
+            Te = 20,
+            ke = ["breakfast", "playtime", "zuhur", "lunch", "dismissal"],
+            Le = ps.filter((je) => _n.some((yt) => yt.day === je)),
+            ze = async (je, yt = 800) => {
+              const ct = document.createElement("div");
+              ((ct.style.position = "fixed"),
+                (ct.style.left = "-9999px"),
+                (ct.style.top = "0"),
+                (ct.style.width = `${yt}px`),
+                (ct.style.backgroundColor = "white"),
+                (ct.style.padding = "0"),
+                (ct.innerHTML = je),
+                document.body.appendChild(ct));
+              const dn = await html2canvas(ct, { scale: 2, useCORS: !0 });
+              return (document.body.removeChild(ct), dn);
+            };
+          try {
+            for (let yt = 0; yt < Le.length; yt++) {
+              const ct = Le[yt],
+                dn = _n.filter((Rn) => Rn.day === ct);
+              yt > 0 && Y.addPage();
+              let xt = de;
+              const Kr = `
+          <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 4px solid #2563eb; padding-bottom: 20px; margin-bottom: 30px; font-family: 'Inter', sans-serif; width: 100%; box-sizing: border-box; padding: 20px; background: white;">
+            <div style="display: flex; align-items: center; gap: 20px;">
+              <img src="${Cr.logoUrl}" style="width: 80px; height: 80px; object-fit: contain;">
+              <div>
+                <h1 style="font-size: 24px; font-weight: 900; color: #111827; margin: 0; text-transform: uppercase;">${Cr.schoolName}</h1>
+                <p style="font-size: 14px; font-weight: 800; color: #2563eb; margin: 4px 0 0 0; text-transform: uppercase;">${Cr.masterTitle} - ${Cr.masterSubtitle}</p>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <p style="font-size: 10px; font-weight: 700; color: #64748b; margin: 0;">TARIKH JANAAN:</p>
+              <p style="font-size: 12px; font-weight: 900; color: #1e293b; margin: 0;">${new Date().toLocaleDateString("ms-MY", { day: "numeric", month: "long", year: "numeric" })}</p>
+            </div>
+          </div>
+        `,
+                Vi = (Rn = !1) => `
+          <div style="background: #2563eb; padding: 15px 25px; border-radius: 15px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; color: white; font-family: 'Inter', sans-serif; width: calc(100% - 40px); box-sizing: border-box; margin: 10px 20px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);">
+            <h3 style="font-size: 24px; font-weight: 900; margin: 0; text-transform: uppercase;">${ct}${Rn ? " (SAMBUNGAN)" : ""}</h3>
+          </div>
+        `,
+                aa = async (Rn = !1) => {
+                  const or = await ze(Kr),
+                    bn = await ze(Vi(Rn)),
+                    Pr = (or.height * ee) / or.width;
+                  (Y.addImage(or.toDataURL("image/png"), "PNG", 0, xt, ee, Pr),
+                    (xt += Pr));
+                  const Un = (bn.height * ee) / bn.width;
+                  (Y.addImage(bn.toDataURL("image/png"), "PNG", 0, xt, ee, Un),
+                    (xt += Un + 5));
+                };
+              await aa();
+              for (const Rn of ke) {
+                const or = Wf.find((bi) => bi.id === Rn),
+                  bn = dn.filter((bi) => bi.categoryId === Rn);
+                if (bn.length === 0) continue;
+                const Pr = `
+            <div style="font-family: 'Inter', sans-serif; padding: 0 20px; width: 100%; box-sizing: border-box; background: white;">
+              <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 10px;">
+                <thead>
+                  <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0;">
+                    <th style="padding: 15px; text-align: left; width: 130px; font-weight: 900; color: #64748b; text-transform: uppercase;">KATEGORI</th>
+                    <th style="padding: 15px; text-align: left; width: 110px; font-weight: 900; color: #64748b; text-transform: uppercase;">MASA</th>
+                    <th style="padding: 15px; text-align: left; width: 130px; font-weight: 900; color: #64748b; text-transform: uppercase;">LOKASI</th>
+                    <th style="padding: 15px; text-align: left; font-weight: 900; color: #64748b; text-transform: uppercase;">GURU BERTUGAS</th>
+                    <th style="padding: 15px; text-align: right; width: 150px; font-weight: 900; color: #64748b; text-transform: uppercase;">LEVEL</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${bn
+                    .map(
+                      (bi) => `
+                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                      <td style="padding: 15px; font-weight: 900; color: #2563eb; text-transform: uppercase;">${(or == null ? void 0 : or.name) || Rn}</td>
+                      <td style="padding: 15px; font-weight: 700; color: #1e293b;">${bi.time}</td>
+                      <td style="padding: 15px; font-weight: 700; color: #64748b;">${bi.location}</td>
+                      <td style="padding: 15px;">
+                        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                          ${bi.teacherIds
+                            .map((Os) => {
+                              const xi = jn.find((Ui) => Ui.id === Os);
+                              return `<span style="display: inline-block; background: #eff6ff; color: #1e40af; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 12px; border: 1px solid #dbeafe;">${(xi == null ? void 0 : xi.name) || "N/A"}</span>`;
+                            })
+                            .join("")}
+                        </div>
+                      </td>
+                      <td style="padding: 15px; text-align: right;">
+                        <span style="display: inline-block; text-align: center; line-height: 1.35; background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 6px; font-weight: 800; font-size: 11px; text-transform: uppercase;">${bi.level || "-"}</span>
+                      </td>
+                    </tr>
+                  `,
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `,
+                  Un = await ze(Pr),
+                  Zn = (Un.height * ee) / Un.width;
+                (xt + Zn > Ce - Te && (Y.addPage(), (xt = de), await aa(!0)),
+                  Y.addImage(Un.toDataURL("image/png"), "PNG", 0, xt, ee, Zn),
+                  (xt += Zn));
+              }
+            }
+            const je = Y.internal.getNumberOfPages();
+            for (let yt = 1; yt <= je; yt++) {
+              (Y.setPage(yt), Y.setFontSize(8), Y.setTextColor(150));
+              const ct = `Jadual Tugasan Rasmi ${Cr.schoolName} © ${new Date().getFullYear()}`;
+              (Y.text(ct, ee / 2, Ce - 10, { align: "center" }),
+                Y.text(`Muka Surat ${yt} daripada ${je}`, ee / 2, Ce - 5, {
+                  align: "center",
+                }));
+            }
+            savePdf(Y, `Jadual_Harian_${Cr.schoolName}.pdf`);
+          } catch (je) {
+            (console.error(je), uiAlert("Gagal muat turun PDF."));
+          } finally {
+            ve(!1);
+          }
+        },
+        Ra = async (j) => {
+          if ((j && j.preventDefault(), !cl.trim() || vr)) return;
+          const Y = cl;
+          (Du(""), Aa((ee) => [...ee, { role: "user", text: Y }]), Is(!0));
+          try {
+            const Ce = { text: helper(Y) };
+            Aa((de) => [...de, { role: "ai", text: Ce.text }]);
+          } catch {
+            Aa((Ce) => [...Ce, { role: "ai", text: "Gagal connect AI." }]);
+          } finally {
+            Is(!1);
+          }
+        },
+        ia = (j, Y) =>
+          new Promise((ee) => {
+            const Ce = new FileReader();
+            ((Ce.onload = (de) => {
+              var ke;
+              const Te = new Image();
+              ((Te.onload = () => {
+                const Le = document.createElement("canvas");
+                ((Le.width = Y), (Le.height = Y));
+                const ze = Le.getContext("2d");
+                if (ze) {
+                  ze.clearRect(0, 0, Y, Y);
+                  const je = Math.min(Y / Te.width, Y / Te.height),
+                    yt = Te.width * je,
+                    ct = Te.height * je,
+                    dn = (Y - yt) / 2,
+                    xt = (Y - ct) / 2;
+                  ze.drawImage(Te, dn, xt, yt, ct);
+                }
+                ee(Le.toDataURL("image/png"));
+              }),
+                (Te.src = (ke = de.target) == null ? void 0 : ke.result));
+            }),
+              Ce.readAsDataURL(j));
+          }),
+        Mu = (j) =>
+          (j == null ? void 0 : j.startsWith("data:video/")) ||
+          (j == null ? void 0 : j.match(/\.(mp4|webm|ogg)$/i)),
+        Ou = (j) => {
+          if (!j) return null;
+          const Y = j.match(
+            /^.*(?:youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=|shorts\/)([^#\&\?]*).*/,
+          );
+          return Y && Y[1].length === 11 ? Y[1] : null;
+        },
+        Rs = D.useMemo(() => Ou(Cr.musicUrl), [Cr.musicUrl]),
+        Bl = D.useMemo(
+          () =>
+            jn
+              .map((j) => ({
+                name: j.name,
+                duties: _n.filter(
+                  (Y) =>
+                    Y.teacherIds.includes(j.id) && Y.categoryId !== "arrival",
+                ).length,
+              }))
+              .sort((j, Y) => Y.duties - j.duties),
+          [jn, _n],
+        );
+      D.useMemo(() => {
+        const j = JSON.stringify(s),
+          Y = JSON.stringify(Gt),
+          ee = JSON.stringify(i),
+          Ce = JSON.stringify(Xt),
+          de = JSON.stringify(c),
+          Te = JSON.stringify(rt);
+        return j !== Y || ee !== Ce || de !== Te;
+      }, [s, Gt, i, Xt, c, rt]);
+      const Ps = D.useMemo(
+          () =>
+            ir
+              ? _n.filter(
+                  (j) =>
+                    j.teacherIds.includes(ir) && j.categoryId !== "arrival",
+                ).length
+              : 0,
+          [ir, _n],
+        ),
+        _i = (j) => {
+          const Y = _n.find(
+            (de) => de.categoryId === "arrival" && de.teacherIds.includes(j),
+          );
+          return Y
+            ? `${{ Monday: "Isnin", Tuesday: "Selasa", Wednesday: "Rabu", Thursday: "Khamis", Friday: "Jumaat" }[Y.day] || Y.day} (${Y.location})`
+            : null;
+        },
+        Kn = async (j) => {
+          let Y = T;
+          if (!Y) {
+            const ee = await askMaster(
+              "Hanya Admin Master sahaja dibenarkan menanda status giliran secara manual. Sila masukkan Kata Laluan Admin Master:",
+            );
+            if (ee === Jl) (S(!0), (Y = !0));
+            else if (ee !== null) {
+              uiAlert("Kata Laluan Salah!");
+              return;
+            } else return;
+          }
+          if (Y) {
+            const ee = i.map((Ce) => {
+              if (Ce.id === j) {
+                const de = !!Ce.arrivalCompleted;
+                return { ...Ce, arrivalCompleted: !de };
+              }
+              return Ce;
+            });
+            p(!0);
+            try {
+              await saveTurns({ teachers: ee });
+              const o = new Map(ee.map((m) => [m.id, m])),
+                u = (m) =>
+                  m.map((z) =>
+                    o.has(z.id)
+                      ? {
+                          ...z,
+                          arrivalCompleted: o.get(z.id).arrivalCompleted,
+                          arrivalCount: o.get(z.id).arrivalCount,
+                        }
+                      : z,
+                  );
+              (yi(u), rr((m) => m && u(m)));
+              E("synced");
+            } catch (Ce) {
+              (console.error("Auto-save failed", Ce), E("error"));
+            } finally {
+              p(!1);
+            }
+          }
+        },
+        sr = async () => {
+          let j = T;
+          if (!j) {
+            const Y = await askMaster(
+              "Hanya Admin Master sahaja dibenarkan set semula semua status giliran. Sila masukkan Kata Laluan Admin Master:",
+            );
+            if (Y === Jl) (S(!0), (j = !0));
+            else if (Y !== null) {
+              uiAlert("Kata Laluan Salah!");
+              return;
+            } else return;
+          }
+          if (j) {
+            if (
+              !(await uiConfirm(
+                "Adakah anda pasti mahu set semula semua guru kepada 'Belum Bertugas' (un-tick semua)? Tindakan ini juga akan menetapkan pembilang bertugas kepada 0.",
+              ))
+            )
+              return;
+            const Y = i.map((ee) => ({
+              ...ee,
+              arrivalCompleted: !1,
+              arrivalCount: 0,
+            }));
+            p(!0);
+            try {
+              await saveTurns({ teachers: Y });
+              const o = new Map(Y.map((m) => [m.id, m])),
+                u = (m) =>
+                  m.map((z) =>
+                    o.has(z.id)
+                      ? {
+                          ...z,
+                          arrivalCompleted: o.get(z.id).arrivalCompleted,
+                          arrivalCount: o.get(z.id).arrivalCount,
+                        }
+                      : z,
+                  );
+              (yi(u), rr((m) => m && u(m)));
+              (E("synced"),
+                uiAlert(
+                  "Semua guru berjaya di-set semula kepada 'Belum Bertugas' dan disimpan ke Google Sheet.",
+                ));
+            } catch (ee) {
+              (console.error("Auto-save failed", ee),
+                E("error"),
+                uiAlert(
+                  "Gagal menyimpan ke Google Sheet. Sila semak sambungan internet.",
+                ));
+            } finally {
+              p(!1);
+            }
+          }
+        };
+      return x.jsxs("div", {
+        className: "min-h-screen flex flex-col relative overflow-x-hidden",
+        children: [
+          x.jsxs("div", {
+            className: "fixed inset-0 z-0",
+            children: [
+              Mu(c.backgroundUrl)
+                ? x.jsx("video", {
+                    src: c.backgroundUrl,
+                    className: "w-full h-full object-cover",
+                    autoPlay: !0,
+                    loop: !0,
+                    muted: !0,
+                    playsInline: !0,
+                  })
+                : x.jsx("div", {
+                    className: "w-full h-full bg-cover bg-center",
+                    style: c.backgroundUrl
+                      ? { backgroundImage: `url(${c.backgroundUrl})` }
+                      : {
+                          backgroundImage:
+                            "linear-gradient(135deg,#dbeafe,#f4f4f5 60%,#fef3c7)",
+                        },
+                  }),
+              x.jsx("div", {
+                className: "absolute inset-0 bg-white/5 backdrop-blur-[0.5px]",
+              }),
+            ],
+          }),
+          Qt &&
+            x.jsxs("div", {
+              className:
+                "fixed top-4 left-1/2 -translate-x-1/2 z-[200] max-w-md w-[92%] bg-zinc-900/95 backdrop-blur-md text-white p-3.5 sm:p-4 rounded-2xl shadow-2xl border border-blue-500/50 flex items-center justify-between gap-3 animate-fadeIn",
+              children: [
+                x.jsxs("div", {
+                  className: "flex items-center gap-3",
+                  children: [
+                    x.jsx("div", {
+                      className:
+                        "w-10 h-10 rounded-xl bg-blue-600/30 border border-blue-500/40 flex items-center justify-center shrink-0",
+                      children: x.jsx(Ha, {
+                        size: 20,
+                        className: "text-blue-400 animate-spin",
+                      }),
+                    }),
+                    x.jsxs("div", {
+                      className: "text-left",
+                      children: [
+                        x.jsx("p", {
+                          className:
+                            "text-[11px] font-black uppercase tracking-wider text-blue-400",
+                          children: "Kemas Kini Tersedia",
+                        }),
+                        x.jsx("p", {
+                          className: "text-[10px] text-zinc-300 font-medium",
+                          children: "Logo & jadual terkini sedia dikemas kini.",
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+                x.jsx("button", {
+                  onClick: Fn,
+                  className:
+                    "bg-blue-600 hover:bg-blue-500 text-white font-black text-[10px] uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all cursor-pointer shrink-0 shadow-lg",
+                  children: "Kemas Kini",
+                }),
+              ],
+            }),
+          He &&
+            x.jsx(Une, {
+              type: c.fireworksType ?? "dots",
+              emoji: c.fireworksEmoji ?? "✨",
+              imageUrl: c.fireworksImageUrl ?? "",
+            }),
+          R &&
+            Rs &&
+            x.jsx("div", {
+              className: "fixed pointer-events-none",
+              style: {
+                left: "-9999px",
+                top: "-9999px",
+                width: "200px",
+                height: "200px",
+                opacity: 0.01,
+                zIndex: -9999,
+              },
+              children: x.jsx("iframe", {
+                ref: Ae,
+                width: "200",
+                height: "200",
+                src: `https://www.youtube.com/embed/${Rs}?autoplay=1&mute=0&loop=1&playlist=${Rs}&controls=0&showinfo=0&rel=0&enablejsapi=1`,
+                allow: "autoplay; encrypted-media",
+                title: "School Ambient Music Player",
+                style: { border: "none" },
+                onLoad: () => {
+                  (Ne(U), setTimeout(() => Ne(U), 1e3));
+                },
+              }),
+            }),
+          En &&
+            x.jsxs("div", {
+              className:
+                "dm-prev bg-amber-500 text-slate-900 px-4 sm:px-6 py-2.5 font-bold text-xs flex flex-col sm:flex-row items-center justify-between shadow-lg sticky top-0 z-[100] gap-2 border-b border-amber-600",
+              children: [
+                x.jsxs("div", {
+                  className: "flex items-center gap-2 text-center sm:text-left",
+                  children: [
+                    x.jsx(kM, {
+                      size: 18,
+                      className: "animate-bounce shrink-0",
+                    }),
+                    x.jsx("span", {
+                      children:
+                        "Ini pratonton draf. Cikgu lain belum nampak jadual ini.",
+                    }),
+                  ],
+                }),
+                x.jsxs("div", {
+                  className: "flex items-center gap-2 shrink-0",
+                  children: [
+                    x.jsx("button", {
+                      onClick: () => {
+                        ki(!1);
+                        r("admin");
+                      },
+                      className:
+                        "bg-zinc-900 hover:bg-zinc-800 text-white px-3.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer",
+                      children: "Kembali ke admin",
+                    }),
+                    x.jsx("button", {
+                      onClick: Fi,
+                      className:
+                        "bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md cursor-pointer",
+                      children: "Terbitkan Jadual",
+                    }),
+                    null,
+                  ],
+                }),
+              ],
+            }),
+          x.jsxs("header", {
+            className:
+              "sticky top-0 z-50 glass h-16 sm:h-20 flex items-center px-2 sm:px-6 justify-between no-print transition-all duration-300 gap-1",
+            children: [
+              x.jsxs("div", {
+                className:
+                  "flex items-center space-x-1 sm:space-x-3 cursor-pointer group shrink-0",
+                onClick: () => {
+                  (r("dashboard"),
+                    window.scrollTo({ top: 0, behavior: "smooth" }));
+                },
+                children: [
+                  x.jsx("div", {
+                    className:
+                      "p-1 sm:p-1.5 group-hover:scale-110 transition-transform shrink-0",
+                    children: x.jsx("img", {
+                      src: Cr.logoUrl,
+                      className: "w-8 h-8 sm:w-10 sm:h-10 object-contain",
+                      alt: "Logo",
+                    }),
+                  }),
+                  x.jsxs("div", {
+                    className: "hidden min-[420px]:flex flex-col",
+                    children: [
+                      x.jsx("h1", {
+                        className:
+                          "text-[9px] sm:text-xs font-black uppercase text-zinc-900 tracking-widest font-display leading-tight line-clamp-1",
+                        children: Cr.schoolName,
+                      }),
+                      null,
+                    ],
+                  }),
+                  null,
+                ],
+              }),
+              x.jsxs("nav", {
+                className:
+                  "flex items-center space-x-0.5 sm:space-x-1 bg-zinc-100/50 p-0.5 sm:p-1 rounded-xl sm:rounded-2xl border border-zinc-200/50 shrink-0",
+                children: [
+                  x.jsx("button", {
+                    onClick: () => {
+                      (r("dashboard"), oi(Li()));
+                    },
+                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "dashboard" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    title: "Dashboard",
+                    children: x.jsx(lre, {
+                      size: 15,
+                      className: "sm:w-5 sm:h-5",
+                    }),
+                  }),
+                  x.jsx("button", {
+                    onClick: () => {
+                      (r("arrival-duty"), oi(Li()));
+                    },
+                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "arrival-duty" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    title: "Arrival Duty",
+                    children: x.jsx(Zf, {
+                      size: 15,
+                      className: "sm:w-5 sm:h-5",
+                    }),
+                  }),
+                  x.jsx("button", {
+                    onClick: () => r("teacher-view"),
+                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "teacher-view" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    title: "Search",
+                    children: x.jsx(UM, {
+                      size: 15,
+                      className: "sm:w-5 sm:h-5",
+                    }),
+                  }),
+                  x.jsx("button", {
+                    onClick: () => r("tracker"),
+                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "tracker" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    title: "Workload",
+                    children: x.jsx(MM, {
+                      size: 15,
+                      className: "sm:w-5 sm:h-5",
+                    }),
+                  }),
+                  x.jsx("button", {
+                    onClick: () => r("admin"),
+                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "admin" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    title: "Settings",
+                    children: x.jsx(GM, {
+                      size: 15,
+                      className: "sm:w-5 sm:h-5",
+                    }),
+                  }),
+                ],
+              }),
+              x.jsxs("div", {
+                className:
+                  "flex items-center space-x-0.5 sm:space-x-1.5 shrink-0",
+                children: [
+                  null,
+                  Rs &&
+                    x.jsxs("div", {
+                      className: "relative shrink-0",
+                      children: [
+                        x.jsxs("button", {
+                          onClick: () => $(!H),
+                          className: `p-1.5 sm:p-2 rounded-lg sm:rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border ${R && U > 0 ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-500 shadow-sm shadow-blue-500/30" : "bg-zinc-100 hover:bg-zinc-200 text-zinc-500 border-zinc-200"}`,
+                          title: R
+                            ? `Muzik Berbunyi (${U}%) - Klik untuk kawal aras suara`
+                            : "Muzik Ditutup - Klik untuk buka kawalan",
+                          children: [
+                            R && U > 0
+                              ? x.jsx(Tp, {
+                                  size: 13,
+                                  className: "sm:w-4 sm:h-4 animate-pulse",
+                                })
+                              : x.jsx(sv, {
+                                  size: 13,
+                                  className: "sm:w-4 sm:h-4 text-zinc-400",
+                                }),
+                            x.jsx("span", {
+                              className:
+                                "text-[8px] sm:text-[9px] font-black uppercase tracking-tight",
+                              children: R && U > 0 ? `${U}%` : "Off",
+                            }),
+                          ],
+                        }),
+                        H &&
+                          x.jsxs(x.Fragment, {
+                            children: [
+                              x.jsx("div", {
+                                className: "fixed inset-0 z-40",
+                                onClick: () => $(!1),
+                              }),
+                              x.jsxs("div", {
+                                className:
+                                  "dm-popup absolute right-0 top-full mt-2 w-72 sm:w-80 bg-white/95 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-2xl border border-zinc-200/90 z-50 animate-slide-up text-zinc-900",
+                                children: [
+                                  x.jsxs("div", {
+                                    className:
+                                      "flex items-center justify-between pb-3 border-b border-zinc-100 mb-3",
+                                    children: [
+                                      x.jsxs("div", {
+                                        className: "flex items-center gap-2",
+                                        children: [
+                                          x.jsx("div", {
+                                            className: `p-2 rounded-xl ${R && U > 0 ? "bg-blue-50 text-blue-600" : "bg-zinc-100 text-zinc-400"}`,
+                                            children:
+                                              R && U > 0
+                                                ? x.jsx(Tp, { size: 16 })
+                                                : x.jsx(sv, { size: 16 }),
+                                          }),
+                                          x.jsxs("div", {
+                                            children: [
+                                              x.jsx("h4", {
+                                                className:
+                                                  "text-xs font-black uppercase tracking-wider text-zinc-900 leading-tight",
+                                                children: "Kawalan Muzik",
+                                              }),
+                                              x.jsx("p", {
+                                                className:
+                                                  "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                children:
+                                                  R && U > 0
+                                                    ? `Status: Berbunyi (${U}%)`
+                                                    : "Status: Ditutup",
+                                              }),
+                                            ],
+                                          }),
+                                        ],
+                                      }),
+                                      x.jsx("button", {
+                                        onClick: () => $(!1),
+                                        className:
+                                          "p-1 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors cursor-pointer",
+                                        children: x.jsx(Ap, { size: 14 }),
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsxs("div", {
+                                    className: "space-y-3 py-1",
+                                    children: [
+                                      x.jsxs("div", {
+                                        className:
+                                          "flex items-center justify-between text-[10px] font-black uppercase text-zinc-500",
+                                        children: [
+                                          x.jsx("span", {
+                                            children: "Aras Suara (Volume)",
+                                          }),
+                                          x.jsxs("span", {
+                                            className:
+                                              "text-blue-600 font-extrabold bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100",
+                                            children: [U, "%"],
+                                          }),
+                                        ],
+                                      }),
+                                      x.jsxs("div", {
+                                        className: "flex items-center gap-3",
+                                        children: [
+                                          x.jsx("button", {
+                                            onClick: () => {
+                                              (G(0), Ne(0));
+                                            },
+                                            className:
+                                              "text-zinc-400 hover:text-zinc-700 p-1 cursor-pointer",
+                                            title: "Senyap (0%)",
+                                            children: x.jsx(sv, { size: 15 }),
+                                          }),
+                                          x.jsx("input", {
+                                            type: "range",
+                                            min: "0",
+                                            max: "100",
+                                            step: "5",
+                                            value: U,
+                                            onChange: (j) => {
+                                              const Y = parseInt(
+                                                j.target.value,
+                                              );
+                                              (G(Y),
+                                                Ne(Y),
+                                                !R && Y > 0 && O(!0));
+                                            },
+                                            className:
+                                              "w-full accent-blue-600 cursor-pointer h-2 bg-zinc-200 rounded-lg appearance-none",
+                                          }),
+                                          x.jsx("button", {
+                                            onClick: () => {
+                                              (G(100), Ne(100), R || O(!0));
+                                            },
+                                            className:
+                                              "text-zinc-400 hover:text-zinc-700 p-1 cursor-pointer",
+                                            title: "Maksimum (100%)",
+                                            children: x.jsx(Tp, { size: 15 }),
+                                          }),
+                                        ],
+                                      }),
+                                      x.jsx("div", {
+                                        className:
+                                          "grid grid-cols-4 gap-1.5 pt-1",
+                                        children: [
+                                          { label: "Senyap", val: 0 },
+                                          { label: "30% (Asal)", val: 30 },
+                                          { label: "60%", val: 60 },
+                                          { label: "100%", val: 100 },
+                                        ].map((j) =>
+                                          x.jsx(
+                                            "button",
+                                            {
+                                              onClick: () => {
+                                                (G(j.val),
+                                                  Ne(j.val),
+                                                  !R && j.val > 0 && O(!0));
+                                              },
+                                              className: `py-1.5 px-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border cursor-pointer ${U === j.val ? "bg-blue-600 text-white border-blue-600 shadow-sm" : "bg-zinc-50 hover:bg-zinc-100 text-zinc-600 border-zinc-200"}`,
+                                              children: j.label,
+                                            },
+                                            j.val,
+                                          ),
+                                        ),
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsxs("div", {
+                                    className:
+                                      "pt-4 border-t border-zinc-100 mt-3 flex gap-2",
+                                    children: [
+                                      R && U > 0
+                                        ? x.jsxs("button", {
+                                            onClick: () => {
+                                              (O(!1), Ne(0));
+                                            },
+                                            className:
+                                              "flex-1 py-2.5 px-3 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200/80 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
+                                            children: [
+                                              x.jsx(sv, { size: 14 }),
+                                              x.jsx("span", {
+                                                children: "Tutup Terus",
+                                              }),
+                                            ],
+                                          })
+                                        : x.jsxs("button", {
+                                            onClick: () => {
+                                              O(!0);
+                                              const j = U === 0 ? 30 : U;
+                                              (G(j),
+                                                setTimeout(() => Ne(j), 300));
+                                            },
+                                            className:
+                                              "flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer",
+                                            children: [
+                                              x.jsx(Tp, { size: 14 }),
+                                              x.jsx("span", {
+                                                children: "Pasang Muzik",
+                                              }),
+                                            ],
+                                          }),
+                                      x.jsx("button", {
+                                        onClick: () => $(!1),
+                                        className:
+                                          "py-2.5 px-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-xl text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer",
+                                        children: "Tutup",
+                                      }),
+                                    ],
+                                  }),
+                                ],
+                              }),
+                            ],
+                          }),
+                      ],
+                    }),
+                  x.jsx("div", {
+                    className: "p-1 sm:p-1.5 text-green-600 shrink-0",
+                    children: h
+                      ? x.jsx(iv, {
+                          size: 13,
+                          className: "animate-spin sm:w-4.5 sm:h-4.5",
+                        })
+                      : g === "synced"
+                        ? x.jsx(rre, {
+                            size: 13,
+                            className: "sm:w-4.5 sm:h-4.5",
+                          })
+                        : x.jsx(OM, {
+                            size: 13,
+                            className: "text-red-500 sm:w-4.5 sm:h-4.5",
+                          }),
+                  }),
+                ],
+              }),
+            ],
+          }),
+          x.jsxs("main", {
+            className:
+              "relative z-10 flex-1 max-w-7xl mx-auto w-full px-3 sm:px-4 py-4 sm:py-6",
+            children: [
+              n === "dashboard" &&
+                x.jsxs(x.Fragment, {
+                  children: [
+                    Qt
+                      ? x.jsxs("div", {
+                          className:
+                            "bg-gradient-to-r from-amber-950 via-zinc-900 to-zinc-950 p-4 sm:p-5 rounded-[2rem] shadow-2xl text-white flex flex-col sm:flex-row justify-between items-center gap-4 animate-fadeIn border border-amber-500/50 mb-6 relative overflow-hidden group",
+                          children: [
+                            x.jsx("div", {
+                              className:
+                                "absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-amber-500 to-transparent opacity-75",
+                            }),
+                            x.jsxs("div", {
+                              className:
+                                "flex items-center gap-3 sm:gap-4 relative z-10 w-full sm:w-auto",
+                              children: [
+                                x.jsx("div", {
+                                  className:
+                                    "p-3 bg-amber-500/20 text-amber-400 rounded-2xl border border-amber-500/30 shrink-0",
+                                  children: x.jsx(Ha, {
+                                    size: 22,
+                                    className: "animate-spin text-amber-400",
+                                  }),
+                                }),
+                                x.jsxs("div", {
+                                  className: "text-left",
+                                  children: [
+                                    x.jsx("h3", {
+                                      className:
+                                        "text-sm sm:text-base font-black tracking-tight font-display uppercase text-amber-300",
+                                      children:
+                                        "Kemas Kini Tersedia: Logo & Aplikasi Baharu",
+                                    }),
+                                    x.jsx("p", {
+                                      className:
+                                        "text-[10px] sm:text-xs text-zinc-300 font-medium",
+                                      children:
+                                        "Logo Sekolah Tinta & jadual terkini dikesan. Sila kemas kini aplikasi anda.",
+                                    }),
+                                  ],
+                                }),
+                              ],
+                            }),
+                            x.jsx("div", {
+                              className:
+                                "flex items-center gap-3 w-full sm:w-auto relative z-10",
+                              children: x.jsx("button", {
+                                onClick: Fn,
+                                className:
+                                  "flex-1 sm:flex-none bg-amber-500 hover:bg-amber-400 text-zinc-950 px-6 py-3 rounded-2xl font-black text-[10px] sm:text-xs uppercase tracking-widest shadow-xl active:scale-95 transition-all border border-amber-300 cursor-pointer",
+                                children: "KEMASKINI SEKARANG",
+                              }),
+                            }),
+                          ],
+                        })
+                      : !ft && Pe
+                        ? x.jsxs("div", {
+                            className:
+                              "bg-gradient-to-r from-zinc-950 to-zinc-900 p-5 sm:p-6 rounded-[2rem] shadow-2xl text-white flex flex-col sm:flex-row justify-between items-center gap-4 animate-fadeIn border border-zinc-800 mb-6 relative overflow-hidden group",
+                            children: [
+                              x.jsx("div", {
+                                className:
+                                  "absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-600 to-transparent opacity-50",
+                              }),
+                              x.jsx("div", {
+                                className:
+                                  "absolute -right-16 -bottom-16 w-36 h-36 bg-blue-500/10 blur-3xl rounded-full group-hover:scale-150 transition-transform duration-500",
+                              }),
+                              x.jsxs("div", {
+                                className:
+                                  "flex items-center gap-4 relative z-10 w-full sm:w-auto",
+                                children: [
+                                  x.jsx("div", {
+                                    className:
+                                      "p-3 bg-blue-600/20 text-blue-400 rounded-2xl border border-blue-500/20 shrink-0",
+                                    children: x.jsx("img", {
+                                      src: c.logoUrl || "logo.png",
+                                      className:
+                                        "w-8 h-8 object-contain rounded-lg shadow-md",
+                                      alt: "App Icon",
+                                    }),
+                                  }),
+                                  x.jsxs("div", {
+                                    className: "text-left",
+                                    children: [
+                                      x.jsx("h3", {
+                                        className:
+                                          "text-sm sm:text-lg font-black tracking-tight font-display uppercase italic",
+                                        children: "Simpan Sebagai App",
+                                      }),
+                                      x.jsx("p", {
+                                        className:
+                                          "text-[10px] sm:text-xs text-zinc-400 font-bold uppercase tracking-wider",
+                                        children:
+                                          "Akses Pantas Tanpa Pelayar Web",
+                                      }),
+                                    ],
+                                  }),
+                                ],
+                              }),
+                              x.jsxs("div", {
+                                className:
+                                  "flex items-center gap-3 w-full sm:w-auto relative z-10",
+                                children: [
+                                  x.jsx("button", {
+                                    onClick: Da,
+                                    className:
+                                      "flex-1 sm:flex-none bg-blue-600 text-white px-8 py-3.5 sm:py-4 rounded-2xl font-black text-[10px] sm:text-xs uppercase tracking-widest shadow-xl hover:bg-blue-500 active:scale-95 transition-all border border-blue-400/30 cursor-pointer",
+                                    children: "PASANG JADUAL BERTUGAS",
+                                  }),
+                                  x.jsx("button", {
+                                    onClick: () => We(null),
+                                    className:
+                                      "p-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 rounded-2xl border border-zinc-700 hover:text-white transition-colors cursor-pointer",
+                                    title: "Abaikan",
+                                    children: x.jsx(Ap, { size: 16 }),
+                                  }),
+                                ],
+                              }),
+                            ],
+                          })
+                        : null,
+                    x.jsxs("div", {
+                      className:
+                        "dm-hero bg-zinc-900 p-6 sm:p-10 rounded-[2rem] sm:rounded-3xl shadow-xl text-white flex flex-col sm:flex-row justify-between items-center group overflow-hidden relative border border-zinc-800 gap-6 sm:gap-0",
+                      children: [
+                        x.jsx("div", {
+                          className:
+                            "absolute top-0 right-0 w-64 h-64 bg-blue-600/10 blur-[100px] -mr-32 -mt-32 rounded-full",
+                        }),
+                        x.jsxs("div", {
+                          className: "relative z-10 text-center sm:text-left",
+                          children: [
+                            x.jsx("h2", {
+                              className:
+                                "text-2xl sm:text-4xl font-black uppercase tracking-tighter font-display leading-tight",
+                              children: c.masterTitle,
+                            }),
+                            x.jsx("p", {
+                              className:
+                                "text-[8px] sm:text-[10px] font-bold text-zinc-500 uppercase tracking-[0.2em] mt-1 sm:mt-2",
+                              children: c.masterSubtitle,
+                            }),
+                            D.createElement(NowLine, {
+                              slots: _n,
+                              cats: Wf,
+                              now,
+                            }),
+                          ],
+                        }),
+                        x.jsxs("div", {
+                          className:
+                            "dm-btns flex flex-col items-center sm:items-end gap-2 relative z-10 w-full sm:w-auto",
+                          children: [
+                            x.jsxs("div", {
+                              className:
+                                "flex items-center gap-4 w-full sm:w-auto justify-center",
+                              children: [
+                                x.jsxs("button", {
+                                  onClick: pl,
+                                  disabled: ne,
+                                  className:
+                                    "bg-zinc-800 hover:bg-zinc-700 p-3 sm:p-4 rounded-xl sm:rounded-2xl transition-all flex items-center gap-2 text-[10px] sm:text-xs font-bold no-print border border-zinc-700 w-full sm:w-auto justify-center cursor-pointer",
+                                  title: "Muat Turun PDF A4",
+                                  children: [
+                                    ne
+                                      ? x.jsx(q_, {
+                                          className: "animate-spin",
+                                          size: 16,
+                                        })
+                                      : x.jsx(nv, { size: 16 }),
+                                    x.jsx("span", { children: "CETAK PDF" }),
+                                  ],
+                                }),
+                                x.jsx("div", {
+                                  className:
+                                    "p-3 sm:p-4 bg-blue-600/10 rounded-xl sm:rounded-2xl border border-blue-500/20 hidden sm:block",
+                                  children: x.jsx(j_, {
+                                    size: 32,
+                                    className: "text-blue-500 sm:w-10 sm:h-10",
+                                  }),
+                                }),
+                              ],
+                            }),
+                            Qt
+                              ? x.jsxs("button", {
+                                  onClick: Fn,
+                                  className:
+                                    "bg-amber-500 hover:bg-amber-400 text-zinc-950 px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 text-[9px] font-black uppercase tracking-widest no-print border border-amber-300 cursor-pointer text-center justify-center w-full sm:w-auto shadow-lg animate-bounce",
+                                  title: "Kemas kini aplikasi dan logo baharu",
+                                  children: [
+                                    x.jsx(Ha, {
+                                      size: 12,
+                                      className: "text-zinc-950",
+                                    }),
+                                    x.jsx("span", {
+                                      children: "KEMASKINI APP",
+                                    }),
+                                  ],
+                                })
+                              : ft
+                                ? x.jsxs("div", {
+                                    className:
+                                      "bg-emerald-950/70 border border-emerald-500/30 text-emerald-400 px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider no-print",
+                                    children: [
+                                      x.jsx(Xf, {
+                                        size: 12,
+                                        className: "text-emerald-400",
+                                      }),
+                                      x.jsx("span", {
+                                        children: "APLIKASI TERKINI",
+                                      }),
+                                    ],
+                                  })
+                                : x.jsxs("button", {
+                                    onClick: dl,
+                                    className:
+                                      "bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl transition-all flex items-center gap-1.5 text-[9px] font-black uppercase tracking-widest no-print border border-blue-400/40 cursor-pointer text-center justify-center w-full sm:w-auto shadow-md",
+                                    title: "Pasang Aplikasi Jadual Bertugas",
+                                    children: [
+                                      x.jsx(HM, {
+                                        size: 12,
+                                        className: "text-white animate-pulse",
+                                      }),
+                                      x.jsx("span", { children: "PASANG APP" }),
+                                    ],
+                                  }),
+                          ],
+                        }),
+                      ],
+                    }),
+                    x.jsxs("div", {
+                      className:
+                        "dm-days flex flex-wrap gap-2 justify-center sm:justify-start bg-zinc-100/60 p-1.5 rounded-2xl w-fit border border-zinc-200/60",
+                      children: [
+                        x.jsx("button", {
+                          onClick: () => oi("All"),
+                          className: `px-4 sm:px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${ar === "All" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                          children: "Semua Hari",
+                        }),
+                        ps.map((j) => {
+                          const Y = j === Li(),
+                            ee = ar === j,
+                            Ce = ta[j];
+                          return x.jsxs(
+                            "button",
+                            {
+                              onClick: () => oi(j),
+                              className: `px-3.5 sm:px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${ee ? "bg-blue-600 text-white shadow-md shadow-blue-500/20 border border-blue-600" : "text-zinc-600 hover:text-zinc-900 hover:bg-white bg-white/60 border border-zinc-200/50"}`,
+                              children: [
+                                x.jsx("span", { children: Ce.bm }),
+                                x.jsxs("span", {
+                                  className: `text-[8px] opacity-75 ${ee ? "text-blue-100" : "text-zinc-400"}`,
+                                  children: ["(", Ce.en, ")"],
+                                }),
+                                Y &&
+                                  x.jsx("span", {
+                                    className: `text-[7px] font-black px-1.5 py-0.5 rounded-full uppercase ml-0.5 ${ee ? "bg-white text-blue-700 font-extrabold" : "bg-blue-100 text-blue-700"}`,
+                                    children: "Hari Ini",
+                                  }),
+                              ],
+                            },
+                            j,
+                          );
+                        }),
+                      ],
+                    }),
+                    x.jsx("div", {
+                      className: "space-y-6",
+                      children: dutyOrder(_n, ar, now).map(
+                        ({ id: j, state: st }) => {
+                          const Y = Wf.find((de) => de.id === j);
+                          if (!Y) return null;
+                          const ee = ar === "All" ? ps : [ar];
+                          return !ee.some((de) =>
+                            _n.some(
+                              (Te) => Te.categoryId === Y.id && Te.day === de,
+                            ),
+                          ) && ar !== "All"
+                            ? null
+                            : x.jsxs(
+                                "div",
+                                {
+                                  className:
+                                    "dm-sec " +
+                                    st +
+                                    " bg-white rounded-3xl border border-zinc-200 shadow-sm overflow-hidden group hover:shadow-md transition-shadow",
+                                  children: [
+                                    x.jsxs("div", {
+                                      className: `px-6 py-4 ${Y.color.replace("blue-600", "zinc-900").replace("yellow-400", "amber-400")} border-b border-zinc-100 font-bold uppercase text-[10px] tracking-[0.2em] flex justify-between items-center`,
+                                      children: [
+                                        x.jsxs("div", {
+                                          className: "flex items-center gap-2",
+                                          children: [
+                                            x.jsx("div", {
+                                              className:
+                                                "w-2 h-2 rounded-full bg-blue-500 animate-pulse",
+                                            }),
+                                            x.jsx("span", {
+                                              className: "font-display",
+                                              children: Y.name,
+                                            }),
+                                          ],
+                                        }),
+                                        D.createElement(StateChip, { s: st }),
+                                      ],
+                                    }),
+                                    x.jsx("div", {
+                                      className:
+                                        "dm-tbl overflow-x-auto scrollbar-hide -mx-3 sm:mx-0",
+                                      children: x.jsxs("table", {
+                                        className:
+                                          "w-full text-left min-w-[340px]",
+                                        children: [
+                                          x.jsx("thead", {
+                                            className:
+                                              "bg-zinc-50 text-[8px] sm:text-[9px] font-bold text-zinc-500 uppercase tracking-widest border-b border-zinc-100 font-display",
+                                            children: x.jsxs("tr", {
+                                              children: [
+                                                x.jsx("th", {
+                                                  className:
+                                                    "px-4 sm:px-6 py-3 sm:py-4 w-14 sm:w-24 text-center sm:text-left",
+                                                  children: "Hari",
+                                                }),
+                                                x.jsx("th", {
+                                                  className:
+                                                    "px-3 sm:px-6 py-3 sm:py-4",
+                                                  children: "Slot & Guru",
+                                                }),
+                                                x.jsx("th", {
+                                                  className:
+                                                    "px-3 sm:px-6 py-3 sm:py-4 w-24 sm:w-32",
+                                                  children: "Level",
+                                                }),
+                                              ],
+                                            }),
+                                          }),
+                                          x.jsx("tbody", {
+                                            className:
+                                              "divide-y divide-zinc-100 font-medium",
+                                            children: ee.map((de) =>
+                                              rowsFor(_n, Y.id, de, now).map(
+                                                (Te) =>
+                                                  x.jsxs(
+                                                    "tr",
+                                                    {
+                                                      className:
+                                                        slotState(Te, now) +
+                                                        " hover:bg-zinc-50 transition-colors",
+                                                      children: [
+                                                        x.jsx("td", {
+                                                          className:
+                                                            "px-3 sm:px-6 py-4 sm:py-5 align-top",
+                                                          children: x.jsx(
+                                                            "span",
+                                                            {
+                                                              className:
+                                                                "font-black text-zinc-900 text-[10px] sm:text-[11px] uppercase tracking-widest leading-none block text-center sm:text-left",
+                                                              children:
+                                                                de.substring(
+                                                                  0,
+                                                                  3,
+                                                                ),
+                                                            },
+                                                          ),
+                                                        }),
+                                                        x.jsxs("td", {
+                                                          className:
+                                                            "px-3 sm:px-6 py-4 sm:py-5",
+                                                          children: [
+                                                            x.jsxs("div", {
+                                                              className:
+                                                                "font-bold text-zinc-900 text-[10px] sm:text-[11px] mb-1.5 flex items-center gap-1.5",
+                                                              children: [
+                                                                x.jsx(Zf, {
+                                                                  size: 11,
+                                                                  className:
+                                                                    "text-zinc-400 shrink-0",
+                                                                }),
+                                                                Te.time,
+                                                              ],
+                                                            }),
+                                                            x.jsxs("div", {
+                                                              className:
+                                                                "text-[9px] sm:text-[10px] font-semibold text-zinc-400 uppercase flex items-center gap-1 mb-3 bg-zinc-100 w-fit px-1.5 py-0.5 rounded-md",
+                                                              children: [
+                                                                x.jsx($_, {
+                                                                  size: 10,
+                                                                  className:
+                                                                    "shrink-0",
+                                                                }),
+                                                                " ",
+                                                                Te.location,
+                                                              ],
+                                                            }),
+                                                            x.jsx("div", {
+                                                              className:
+                                                                "dm-names flex flex-wrap gap-1.5",
+                                                              children:
+                                                                Te.teacherIds
+                                                                  .length === 0
+                                                                  ? D.createElement(
+                                                                      "span",
+                                                                      {
+                                                                        className:
+                                                                          "px-2 py-1 bg-white text-zinc-700 rounded-lg text-[10px] font-bold border border-zinc-200",
+                                                                      },
+                                                                      emptyLabel(
+                                                                        Te,
+                                                                      ),
+                                                                    )
+                                                                  : Te.teacherIds.map(
+                                                                      (ke) => {
+                                                                        const Le =
+                                                                          jn.find(
+                                                                            (
+                                                                              ze,
+                                                                            ) =>
+                                                                              ze.id ===
+                                                                              ke,
+                                                                          );
+                                                                        return x.jsxs(
+                                                                          "span",
+                                                                          {
+                                                                            className:
+                                                                              "px-2 py-1 bg-white text-zinc-700 rounded-lg text-[9px] sm:text-[10px] font-bold border border-zinc-200 shadow-sm flex items-center gap-1.5 shrink-0",
+                                                                            children:
+                                                                              [
+                                                                                x.jsx(
+                                                                                  "div",
+                                                                                  {
+                                                                                    className:
+                                                                                      "w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0",
+                                                                                  },
+                                                                                ),
+                                                                                (Le ==
+                                                                                null
+                                                                                  ? void 0
+                                                                                  : Le.name) ||
+                                                                                  "N/A",
+                                                                              ],
+                                                                          },
+                                                                          ke,
+                                                                        );
+                                                                      },
+                                                                    ),
+                                                            }),
+                                                          ],
+                                                        }),
+                                                        x.jsx("td", {
+                                                          className:
+                                                            "px-3 sm:px-6 py-4 sm:py-5 align-top",
+                                                          children: x.jsx(
+                                                            "span",
+                                                            {
+                                                              className:
+                                                                "px-2 py-1 bg-zinc-100 text-zinc-600 rounded-lg text-[7px] sm:text-[9px] font-black border border-zinc-200 uppercase tracking-tighter whitespace-normal break-words inline-block max-w-[80px] sm:max-w-none",
+                                                              children:
+                                                                Te.level ||
+                                                                "N/A",
+                                                            },
+                                                          ),
+                                                        }),
+                                                      ],
+                                                    },
+                                                    Te.id,
+                                                  ),
+                                              ),
+                                            ),
+                                          }),
+                                        ],
+                                      }),
+                                    }),
+                                  ],
+                                },
+                                Y.id,
+                              );
+                        },
+                      ),
+                    }),
+                  ],
+                }),
+              n === "arrival-duty" &&
+                x.jsxs("div", {
+                  className: "space-y-6 animate-fadeIn max-w-5xl mx-auto",
+                  children: [
+                    x.jsxs("div", {
+                      className:
+                        "dm-arr bg-amber-400 p-8 rounded-3xl shadow-xl text-zinc-900 flex justify-between items-center relative overflow-hidden group border border-amber-300",
+                      children: [
+                        x.jsx("div", {
+                          className:
+                            "absolute top-0 right-0 w-48 h-48 bg-white/20 blur-3xl -mr-24 -mt-24 rounded-full group-hover:scale-125 transition-transform duration-700",
+                        }),
+                        x.jsxs("div", {
+                          className: "relative z-10",
+                          children: [
+                            x.jsx("h2", {
+                              className:
+                                "text-3xl font-black uppercase tracking-tighter font-display leading-tight",
+                              children: "Arrival Duty",
+                            }),
+                            x.jsx("p", {
+                              className:
+                                "text-[10px] font-bold opacity-70 uppercase tracking-widest mt-1",
+                              children: "Sesi Pagi: 7.30 am – 8.00 am",
+                            }),
+                          ],
+                        }),
+                        x.jsxs("div", {
+                          className: "flex items-center gap-4 relative z-10",
+                          children: [
+                            x.jsxs("button", {
+                              onClick: pl,
+                              disabled: ne,
+                              className:
+                                "bg-black/10 hover:bg-black/20 p-4 rounded-2xl transition-all flex items-center gap-2 text-xs font-bold no-print border border-black/5",
+                              title: "Muat Turun",
+                              children: [
+                                ne
+                                  ? x.jsx(q_, {
+                                      className: "animate-spin",
+                                      size: 18,
+                                    })
+                                  : x.jsx(nv, { size: 18 }),
+                                x.jsx("span", {
+                                  className: "hidden sm:inline",
+                                  children: "CETAK PDF",
+                                }),
+                              ],
+                            }),
+                            x.jsx("div", {
+                              className:
+                                "p-4 bg-black/5 rounded-2xl border border-black/10",
+                              children: x.jsx(Zf, { size: 40 }),
+                            }),
+                          ],
+                        }),
+                      ],
+                    }),
+                    x.jsxs("div", {
+                      className:
+                        "dm-days flex flex-wrap gap-2 justify-center sm:justify-start bg-zinc-100/60 p-1.5 rounded-2xl w-fit border border-zinc-200/60 mx-auto sm:mx-0",
+                      children: [
+                        x.jsx("button", {
+                          onClick: () => oi("All"),
+                          className: `px-4 sm:px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${ar === "All" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                          children: "Semua Hari",
+                        }),
+                        ps.map((j) => {
+                          const Y = j === Li(),
+                            ee = ar === j,
+                            Ce = ta[j];
+                          return x.jsxs(
+                            "button",
+                            {
+                              onClick: () => oi(j),
+                              className: `px-3.5 sm:px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${ee ? "bg-blue-600 text-white shadow-md shadow-blue-500/20 border border-blue-600" : "text-zinc-600 hover:text-zinc-900 hover:bg-white bg-white/60 border border-zinc-200/50"}`,
+                              children: [
+                                x.jsx("span", { children: Ce.bm }),
+                                x.jsxs("span", {
+                                  className: `text-[8px] opacity-75 ${ee ? "text-blue-100" : "text-zinc-400"}`,
+                                  children: ["(", Ce.en, ")"],
+                                }),
+                                Y &&
+                                  x.jsx("span", {
+                                    className: `text-[7px] font-black px-1.5 py-0.5 rounded-full uppercase ml-0.5 ${ee ? "bg-white text-blue-700 font-extrabold" : "bg-blue-100 text-blue-700"}`,
+                                    children: "Hari Ini",
+                                  }),
+                              ],
+                            },
+                            j,
+                          );
+                        }),
+                      ],
+                    }),
+                    x.jsx("div", {
+                      className:
+                        "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6",
+                      children: (ar === "All" ? ps : [ar]).map((j, Y) => {
+                        var Ce;
+                        const ee = _n.filter(
+                          (de) => de.categoryId === "arrival" && de.day === j,
+                        );
+                        return ee.length === 0 && ar !== "All"
+                          ? null
+                          : x.jsxs(
+                              "div",
+                              {
+                                className:
+                                  "bg-white p-5 sm:p-6 rounded-2xl sm:rounded-3xl border border-zinc-200 shadow-sm min-h-[200px] sm:min-h-[250px] hover:shadow-md transition-shadow group",
+                                children: [
+                                  x.jsxs("div", {
+                                    className:
+                                      "flex justify-between items-center border-b border-zinc-100 pb-3 mb-4 sm:mb-5",
+                                    children: [
+                                      x.jsxs("div", {
+                                        className: "flex flex-col",
+                                        children: [
+                                          x.jsx("span", {
+                                            className:
+                                              "text-lg sm:text-xl font-bold uppercase tracking-tight text-zinc-900 font-display leading-none",
+                                            children: j,
+                                          }),
+                                          ((Ce = ee[0]) == null
+                                            ? void 0
+                                            : Ce.date) &&
+                                            x.jsx("span", {
+                                              className:
+                                                "text-[7px] sm:text-[9px] font-bold text-blue-600 uppercase bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100 w-fit mt-1 border-blue-100",
+                                              children: $r(ee[0].date),
+                                            }),
+                                        ],
+                                      }),
+                                      x.jsx("div", {
+                                        className:
+                                          "p-2 bg-zinc-50 rounded-lg group-hover:bg-blue-50 transition-colors",
+                                        children: x.jsx(Zf, {
+                                          size: 14,
+                                          className:
+                                            "text-zinc-400 group-hover:text-blue-500 sm:w-4 sm:h-4",
+                                        }),
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsx("div", {
+                                    className: "space-y-3 sm:space-y-4",
+                                    children: ee.map((de) =>
+                                      x.jsxs(
+                                        "div",
+                                        {
+                                          className:
+                                            "p-3 sm:p-4 bg-zinc-50/50 rounded-xl sm:rounded-2xl border border-zinc-100 hover:border-zinc-200 transition-all",
+                                          children: [
+                                            x.jsxs("div", {
+                                              className:
+                                                "flex justify-between items-center mb-2",
+                                              children: [
+                                                x.jsxs("span", {
+                                                  className:
+                                                    "text-[8px] sm:text-[10px] font-bold uppercase text-zinc-400 tracking-wider flex items-center gap-1",
+                                                  children: [
+                                                    x.jsx($_, { size: 10 }),
+                                                    " ",
+                                                    de.location,
+                                                  ],
+                                                }),
+                                                de.level &&
+                                                  x.jsx("span", {
+                                                    className:
+                                                      "text-[8px] sm:text-[9px] font-bold text-blue-600 bg-white px-1.5 py-0.5 rounded border border-blue-100 uppercase tracking-tighter shadow-sm",
+                                                    children: de.level,
+                                                  }),
+                                              ],
+                                            }),
+                                            x.jsx("div", {
+                                              className:
+                                                "flex flex-wrap gap-1 mt-1 sm:mt-2",
+                                              children: de.teacherIds.map(
+                                                (Te) => {
+                                                  var ke;
+                                                  return x.jsxs(
+                                                    "span",
+                                                    {
+                                                      className:
+                                                        "bg-white px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg text-[8px] sm:text-[9px] font-bold border border-zinc-200 text-zinc-700 shadow-sm flex items-center gap-1",
+                                                      children: [
+                                                        x.jsx("div", {
+                                                          className:
+                                                            "w-1 h-1 rounded-full bg-amber-400",
+                                                        }),
+                                                        " ",
+                                                        ((ke = jn.find(
+                                                          (Le) => Le.id === Te,
+                                                        )) == null
+                                                          ? void 0
+                                                          : ke.name) || "N/A",
+                                                      ],
+                                                    },
+                                                    Te,
+                                                  );
+                                                },
+                                              ),
+                                            }),
+                                          ],
+                                        },
+                                        de.id,
+                                      ),
+                                    ),
+                                  }),
+                                ],
+                              },
+                              Y,
+                            );
+                      }),
+                    }),
+                    b &&
+                      x.jsxs("div", {
+                        className: "space-y-8 mt-8",
+                        children: [
+                          x.jsxs("div", {
+                            className:
+                              "bg-amber-50 p-6 sm:p-10 rounded-3xl border border-amber-200 shadow-md space-y-6",
+                            children: [
+                              x.jsxs("div", {
+                                className: "border-b border-amber-200/50 pb-5",
+                                children: [
+                                  x.jsxs("h3", {
+                                    className:
+                                      "text-xl sm:text-2xl font-black uppercase tracking-tight text-amber-900 font-display flex items-center gap-2",
+                                    children: [
+                                      x.jsx(Ha, {
+                                        size: 24,
+                                        className: "text-amber-600",
+                                      }),
+                                      "Penjana Tarikh Seminggu & Rotasi Adil",
+                                    ],
+                                  }),
+                                  x.jsx("p", {
+                                    className:
+                                      "text-[10px] sm:text-xs font-bold text-amber-700/80 uppercase tracking-widest mt-1.5 leading-relaxed",
+                                    children:
+                                      "Masukkan tarikh Hari Isnin untuk minggu tersebut. Sistem akan mengira tarikh Isnin–Jumaat serta mengagihkan giliran guru secara rawak & adil (rotasi) kepada semua guru yang berdaftar.",
+                                  }),
+                                ],
+                              }),
+                              x.jsxs("div", {
+                                className:
+                                  "flex flex-wrap items-end gap-4 sm:gap-6",
+                                children: [
+                                  x.jsxs("div", {
+                                    className:
+                                      "flex flex-col gap-1.5 shrink-0 w-full sm:w-auto",
+                                    children: [
+                                      x.jsx("label", {
+                                        className:
+                                          "text-[10px] font-black uppercase text-amber-800 tracking-widest",
+                                        children: "Tarikh Isnin Mula",
+                                      }),
+                                      x.jsx("input", {
+                                        type: "date",
+                                        className:
+                                          "p-3 bg-white hover:bg-zinc-50 rounded-xl text-xs font-bold border border-amber-300 outline-none focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 transition-all cursor-pointer shadow-sm text-zinc-800 w-full sm:w-auto",
+                                        value: Ds,
+                                        onChange: (j) => Ns(j.target.value),
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsxs("button", {
+                                    onClick: Vn,
+                                    className:
+                                      "bg-amber-500 hover:bg-amber-600 text-white font-black uppercase text-[10px] tracking-wider px-6 py-3.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center gap-2 border border-amber-600 cursor-pointer w-full sm:w-auto justify-center",
+                                    children: [
+                                      x.jsx(Ha, { size: 14 }),
+                                      x.jsx("span", {
+                                        children: "JANA & ROTASI ADIL",
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsxs("button", {
+                                    onClick: ra,
+                                    className:
+                                      "text-amber-800 hover:text-amber-950 font-bold uppercase text-[9px] tracking-wider px-4 py-3.5 rounded-xl transition-all hover:bg-amber-100 flex items-center gap-1 border border-dashed border-amber-300 sm:ml-auto cursor-pointer w-full sm:w-auto justify-center",
+                                    title:
+                                      "Padam rekod giliran (mula semula dari 0)",
+                                    children: [
+                                      x.jsx(wp, { size: 12 }),
+                                      x.jsx("span", {
+                                        children: "RESET GILIRAN",
+                                      }),
+                                    ],
+                                  }),
+                                ],
+                              }),
+                            ],
+                          }),
+                          x.jsxs("div", {
+                            className:
+                              "bg-white p-6 sm:p-10 rounded-3xl border border-zinc-200 shadow-md space-y-6 sm:space-y-8",
+                            children: [
+                              x.jsxs("div", {
+                                className: "border-b border-zinc-100 pb-5",
+                                children: [
+                                  x.jsx("h3", {
+                                    className:
+                                      "text-xl sm:text-2xl font-black uppercase tracking-tight text-zinc-900 font-display",
+                                    children: "Status Giliran Guru (Sesi Pagi)",
+                                  }),
+                                  x.jsx("p", {
+                                    className:
+                                      "text-[10px] sm:text-xs font-bold text-zinc-400 uppercase tracking-widest mt-1.5 leading-relaxed",
+                                    children:
+                                      "Sistem mendahulukan guru belum bertugas untuk lantikan rawak (Sesi Pagi). Setelah semua guru selesai bertugas sekali, pusingan baru bermula. Admin Master boleh tick/untick secara manual di bawah.",
+                                  }),
+                                ],
+                              }),
+                              x.jsx("div", {
+                                className:
+                                  "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6",
+                                children: jn
+                                  .slice()
+                                  .sort((j, Y) => j.name.localeCompare(Y.name))
+                                  .map((j) => {
+                                    const Y = !!j.arrivalCompleted,
+                                      ee = _i(j.id);
+                                    return x.jsxs(
+                                      "div",
+                                      {
+                                        onClick: () => Kn(j.id),
+                                        className: `flex items-center justify-between p-4 rounded-2xl border transition-all cursor-pointer select-none ${Y ? "bg-emerald-50/50 border-emerald-100 hover:border-emerald-200 shadow-sm" : "bg-zinc-50/50 border-zinc-100 hover:border-zinc-200"}`,
+                                        children: [
+                                          x.jsxs("div", {
+                                            className:
+                                              "flex flex-col text-left space-y-1",
+                                            children: [
+                                              x.jsx("span", {
+                                                className:
+                                                  "text-xs sm:text-sm font-bold text-zinc-800 uppercase tracking-tight",
+                                                children: j.name,
+                                              }),
+                                              ee
+                                                ? x.jsxs("span", {
+                                                    className:
+                                                      "text-[7px] sm:text-[9px] font-black text-blue-600 uppercase bg-blue-50 px-2 py-0.5 rounded border border-blue-100 w-fit",
+                                                    children: ["Tugas: ", ee],
+                                                  })
+                                                : x.jsx("span", {
+                                                    className: `text-[7px] sm:text-[9px] font-black uppercase px-2 py-0.5 rounded border w-fit ${Y ? "bg-emerald-100 border-emerald-200 text-emerald-700" : "bg-zinc-100 border-zinc-200 text-zinc-500"}`,
+                                                    children: Y
+                                                      ? "Dah Bertugas"
+                                                      : "Belum Bertugas",
+                                                  }),
+                                            ],
+                                          }),
+                                          x.jsx("div", {
+                                            className: "flex items-center",
+                                            children: x.jsx("input", {
+                                              type: "checkbox",
+                                              checked: Y,
+                                              onChange: () => {},
+                                              className:
+                                                "w-5 h-5 text-emerald-600 bg-zinc-100 border-zinc-300 rounded focus:ring-emerald-500 cursor-pointer accent-emerald-600",
+                                            }),
+                                          }),
+                                        ],
+                                      },
+                                      j.id,
+                                    );
+                                  }),
+                              }),
+                              x.jsx("div", {
+                                className:
+                                  "pt-6 border-t border-zinc-100 flex justify-center",
+                                children: x.jsxs("button", {
+                                  onClick: sr,
+                                  className:
+                                    "bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 font-black uppercase text-[10px] tracking-wider px-8 py-4 rounded-2xl transition-all shadow-sm active:scale-95 flex items-center gap-2 border border-red-200 cursor-pointer",
+                                  children: [
+                                    x.jsx(wp, { size: 14 }),
+                                    x.jsx("span", {
+                                      children:
+                                        "SET SEMULA STATUS & GILIRAN SEMUA GURU",
+                                    }),
+                                  ],
+                                }),
+                              }),
+                            ],
+                          }),
+                        ],
+                      }),
+                  ],
+                }),
+              n === "teacher-view" &&
+                x.jsxs("div", {
+                  className: "max-w-md mx-auto space-y-6 animate-fadeIn",
+                  children: [
+                    x.jsxs("div", {
+                      className:
+                        "bg-white p-8 rounded-[2.5rem] shadow-xl border border-zinc-100 text-center relative overflow-hidden",
+                      children: [
+                        x.jsx("div", {
+                          className:
+                            "absolute top-0 left-0 w-full h-1.5 bg-blue-600",
+                        }),
+                        x.jsx("div", {
+                          className:
+                            "w-20 h-20 bg-zinc-900 text-white rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-xl border-4 border-white",
+                          children: x.jsx(UM, { size: 36 }),
+                        }),
+                        x.jsx("h2", {
+                          className:
+                            "text-2xl font-black mb-2 tracking-tight text-zinc-900 font-display",
+                          children: "SEMAK JADUAL",
+                        }),
+                        x.jsx("p", {
+                          className:
+                            "text-[10px] text-zinc-400 font-bold uppercase tracking-widest mb-8",
+                          children: "Masukkan nama untuk melihat tugasan anda",
+                        }),
+                        x.jsxs("div", {
+                          className: "space-y-6",
+                          children: [
+                            x.jsxs("div", {
+                              className: "relative",
+                              children: [
+                                x.jsxs("select", {
+                                  className:
+                                    "w-full p-5 bg-zinc-50 border border-zinc-200 rounded-2xl font-bold text-zinc-700 text-xs text-center outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/5 appearance-none transition-all shadow-inner",
+                                  value: ir,
+                                  onChange: (j) => wh(j.target.value),
+                                  children: [
+                                    x.jsx("option", {
+                                      value: "",
+                                      children: "-- PILIH NAMA GURU --",
+                                    }),
+                                    jn
+                                      .slice()
+                                      .sort((j, Y) =>
+                                        j.name.localeCompare(Y.name),
+                                      )
+                                      .map((j) =>
+                                        x.jsx(
+                                          "option",
+                                          { value: j.id, children: j.name },
+                                          j.id,
+                                        ),
+                                      ),
+                                  ],
+                                }),
+                                x.jsx("div", {
+                                  className:
+                                    "absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400",
+                                  children: x.jsx(av, { size: 16 }),
+                                }),
+                              ],
+                            }),
+                            ir &&
+                              x.jsxs("div", {
+                                className: "animate-fadeIn space-y-4",
+                                children: [
+                                  x.jsxs("div", {
+                                    className:
+                                      "dm-work bg-zinc-900 rounded-2xl p-6 flex items-center justify-between shadow-lg border border-zinc-800",
+                                    children: [
+                                      x.jsxs("div", {
+                                        className:
+                                          "flex items-center gap-4 text-left",
+                                        children: [
+                                          x.jsx("div", {
+                                            className:
+                                              "p-3 bg-blue-600 text-white rounded-xl shadow-lg",
+                                            children: x.jsx(Ha, { size: 20 }),
+                                          }),
+                                          x.jsxs("div", {
+                                            children: [
+                                              x.jsx("p", {
+                                                className:
+                                                  "text-[9px] font-bold uppercase text-zinc-500 leading-none mb-1.5 tracking-wider",
+                                                children: "BEBAN KERJA SEMASA:",
+                                              }),
+                                              x.jsxs("h4", {
+                                                className:
+                                                  "text-xl font-black text-white leading-none font-display",
+                                                children: [Ps, " TUGASAN"],
+                                              }),
+                                            ],
+                                          }),
+                                        ],
+                                      }),
+                                      x.jsx("div", {
+                                        className: `w-12 h-12 rounded-full border-4 flex items-center justify-center font-display font-black text-white ${Ps > 5 ? "border-red-500 text-red-400" : "border-blue-500 text-blue-400"}`,
+                                        children: Ps,
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsxs("button", {
+                                    onClick: Pu,
+                                    disabled: ne,
+                                    className:
+                                      "w-full flex items-center justify-center gap-3 bg-blue-600 text-white p-5 rounded-2xl font-bold text-xs uppercase shadow-xl hover:bg-blue-700 active:scale-95 transition-all",
+                                    children: [
+                                      ne
+                                        ? x.jsx(q_, {
+                                            className: "animate-spin",
+                                            size: 18,
+                                          })
+                                        : x.jsx(nv, { size: 18 }),
+                                      " ",
+                                      ne ? "Wait..." : "DOWNLOAD MY SCHEDULE",
+                                    ],
+                                  }),
+                                ],
+                              }),
+                          ],
+                        }),
+                      ],
+                    }),
+                    ir &&
+                      x.jsx("div", {
+                        className: "space-y-4",
+                        children: _n
+                          .filter((j) => j.teacherIds.includes(ir))
+                          .sort((j, Y) => ps.indexOf(j.day) - ps.indexOf(Y.day))
+                          .map((j) => {
+                            var ee, Ce;
+                            const Y = j.teacherIds
+                              .filter((de) => de !== ir)
+                              .map((de) => jn.find((Te) => Te.id === de))
+                              .filter((de) => !!de);
+                            return x.jsxs(
+                              "div",
+                              {
+                                className:
+                                  "bg-white p-5 sm:p-6 rounded-[2rem] sm:rounded-3xl border border-zinc-100 shadow-sm hover:border-blue-200 transition-all group animate-slide-up",
+                                children: [
+                                  x.jsxs("div", {
+                                    className:
+                                      "flex items-center justify-between mb-3 sm:mb-4",
+                                    children: [
+                                      x.jsx("span", {
+                                        className:
+                                          "text-xs sm:text-sm font-bold text-zinc-900 font-display uppercase tracking-tight",
+                                        children: j.day,
+                                      }),
+                                      x.jsx("span", {
+                                        className: `text-[8px] sm:text-[9px] font-bold px-2 sm:px-3 py-1 rounded-full uppercase text-white shadow-sm ${j.categoryId === "arrival" ? "bg-amber-400" : "bg-blue-600"}`,
+                                        children:
+                                          (ee = Wf.find(
+                                            (de) => de.id === j.categoryId,
+                                          )) == null
+                                            ? void 0
+                                            : ee.name,
+                                      }),
+                                    ],
+                                  }),
+                                  j.date &&
+                                    x.jsx("div", {
+                                      className:
+                                        "text-[9px] sm:text-[10px] font-bold text-blue-600 uppercase bg-blue-50 px-2 py-0.5 sm:py-1 rounded-lg w-fit mb-3 sm:mb-4 border border-blue-100",
+                                      children: $r(j.date),
+                                    }),
+                                  x.jsxs("div", {
+                                    className:
+                                      "flex items-center gap-2 sm:gap-3 mb-1",
+                                    children: [
+                                      x.jsx(Zf, {
+                                        size: 14,
+                                        className:
+                                          "text-zinc-400 sm:w-4 sm:h-4",
+                                      }),
+                                      x.jsx("div", {
+                                        className:
+                                          "text-xs sm:text-sm font-bold text-zinc-900",
+                                        children: j.time,
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsxs("div", {
+                                    className:
+                                      "flex items-center gap-2 sm:gap-3 pl-0.5 mb-3",
+                                    children: [
+                                      x.jsx($_, {
+                                        size: 14,
+                                        className:
+                                          "text-zinc-400 sm:w-4 sm:h-4",
+                                      }),
+                                      x.jsxs("div", {
+                                        className: "flex items-center gap-2",
+                                        children: [
+                                          x.jsxs("div", {
+                                            className:
+                                              "text-[10px] sm:text-[11px] font-semibold text-zinc-500 uppercase tracking-wide",
+                                            children: ["@", j.location],
+                                          }),
+                                          j.level &&
+                                            x.jsx("div", {
+                                              className:
+                                                "text-[8px] sm:text-[10px] font-bold text-blue-600 uppercase bg-blue-50 px-1.5 py-0.5 rounded-md border border-blue-100",
+                                              children: j.level,
+                                            }),
+                                        ],
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsxs("div", {
+                                    className:
+                                      "bg-zinc-50/80 p-3 rounded-2xl border border-zinc-100/80 flex items-start gap-2.5 my-2",
+                                    children: [
+                                      x.jsx(av, {
+                                        size: 14,
+                                        className:
+                                          "text-blue-600 mt-0.5 shrink-0",
+                                      }),
+                                      x.jsxs("div", {
+                                        className: "flex-1",
+                                        children: [
+                                          x.jsx("div", {
+                                            className:
+                                              "text-[9px] font-extrabold text-zinc-400 uppercase tracking-wider mb-1",
+                                            children: "RAKAN BERTUGAS (PAIR):",
+                                          }),
+                                          Y.length > 0
+                                            ? x.jsx("div", {
+                                                className:
+                                                  "flex flex-wrap gap-1.5",
+                                                children: Y.map((de) =>
+                                                  x.jsxs(
+                                                    "span",
+                                                    {
+                                                      className:
+                                                        "bg-white text-blue-900 px-2.5 py-1 rounded-xl text-[10px] font-black border border-blue-100 shadow-sm flex items-center gap-1.5",
+                                                      children: [
+                                                        x.jsx("div", {
+                                                          className:
+                                                            "w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0",
+                                                        }),
+                                                        de.name,
+                                                      ],
+                                                    },
+                                                    de.id,
+                                                  ),
+                                                ),
+                                              })
+                                            : x.jsx("span", {
+                                                className:
+                                                  "text-[10px] font-bold text-zinc-400 italic",
+                                                children:
+                                                  "Tugas Bersendirian (Solo Duty)",
+                                              }),
+                                        ],
+                                      }),
+                                    ],
+                                  }),
+                                  x.jsxs("a", {
+                                    href: Vne(
+                                      ((Ce = Wf.find(
+                                        (de) => de.id === j.categoryId,
+                                      )) == null
+                                        ? void 0
+                                        : Ce.name) || "Duty",
+                                      j.day,
+                                      j.time,
+                                      j.location,
+                                    ),
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    className:
+                                      "mt-4 sm:mt-6 flex items-center justify-center gap-2 w-full py-3 sm:py-3.5 bg-zinc-50 hover:bg-blue-600 hover:text-white text-zinc-600 rounded-xl text-[9px] sm:text-[10px] font-bold uppercase border border-zinc-100 hover:border-blue-600 transition-all shadow-sm",
+                                    children: [
+                                      x.jsx(j_, { size: 14 }),
+                                      " Sync to Google Calendar",
+                                    ],
+                                  }),
+                                ],
+                              },
+                              j.id,
+                            );
+                          }),
+                      }),
+                  ],
+                }),
+              n === "tracker" &&
+                x.jsxs("div", {
+                  className: "max-w-4xl mx-auto space-y-6 animate-fadeIn",
+                  children: [
+                    x.jsxs("div", {
+                      className:
+                        "bg-zinc-900 p-5 sm:p-8 rounded-3xl shadow-xl text-white flex justify-between items-center border border-zinc-800 relative overflow-hidden gap-4",
+                      children: [
+                        x.jsx("div", {
+                          className:
+                            "absolute bottom-0 right-0 w-32 h-32 bg-blue-600/20 blur-3xl -mr-16 -mb-16 rounded-full",
+                        }),
+                        x.jsxs("div", {
+                          className: "relative z-10",
+                          children: [
+                            x.jsx("h2", {
+                              className:
+                                "text-2xl sm:text-3xl font-black uppercase italic tracking-tighter font-display leading-tight",
+                              children: "Teacher Tracker",
+                            }),
+                            x.jsx("p", {
+                              className:
+                                "text-[9px] sm:text-[10px] font-bold text-zinc-500 uppercase tracking-widest mt-1",
+                              children: "Workload Analysis",
+                            }),
+                          ],
+                        }),
+                        x.jsx("div", {
+                          className:
+                            "p-2.5 sm:p-4 bg-zinc-800 rounded-2xl border border-zinc-700 shadow-xl shrink-0",
+                          children: x.jsx(MM, {
+                            size: 24,
+                            className: "text-blue-400 sm:w-10 sm:h-10",
+                          }),
+                        }),
+                      ],
+                    }),
+                    x.jsxs("div", {
+                      className:
+                        "bg-white p-3 sm:p-8 rounded-2xl sm:rounded-3xl shadow-sm border border-zinc-100 overflow-x-auto",
+                      children: [
+                        x.jsx("div", {
+                          style: {
+                            height: `${Math.max(350, Bl.length * 28 + 40)}px`,
+                          },
+                          className: "w-full min-w-[300px]",
+                          children: x.jsx(Ioe, {
+                            width: "100%",
+                            height: "100%",
+                            children: x.jsxs(JEe, {
+                              data: Bl,
+                              layout: "vertical",
+                              margin: {
+                                left: 5,
+                                right: 20,
+                                top: 10,
+                                bottom: 10,
+                              },
+                              children: [
+                                x.jsx(I3, { type: "number", hide: !0 }),
+                                x.jsx(S3, {
+                                  dataKey: "name",
+                                  type: "category",
+                                  width: 110,
+                                  tick: {
+                                    fontSize: 8,
+                                    fontWeight: "bold",
+                                    fill: "#71717a",
+                                  },
+                                }),
+                                x.jsx(wme, {
+                                  cursor: { fill: "rgba(244, 244, 245, 0.5)" },
+                                  contentStyle: {
+                                    borderRadius: "12px",
+                                    fontWeight: "bold",
+                                    fontSize: "11px",
+                                    border: "none",
+                                    boxShadow:
+                                      "0 10px 15px -3px rgba(0,0,0,0.1)",
+                                  },
+                                }),
+                                x.jsx(T3, {
+                                  dataKey: "duties",
+                                  radius: [0, 8, 8, 0],
+                                  barSize: 12,
+                                  children: Bl.map((j, Y) =>
+                                    x.jsx(
+                                      tI,
+                                      {
+                                        fill:
+                                          j.duties > 5 ? "#ef4444" : "#3b82f6",
+                                      },
+                                      `cell-${Y}`,
+                                    ),
+                                  ),
+                                }),
+                              ],
+                            }),
+                          }),
+                        }),
+                        x.jsxs("div", {
+                          className:
+                            "mt-6 p-4 bg-zinc-50 rounded-2xl flex items-center gap-3 border border-zinc-100",
+                          children: [
+                            x.jsx("div", {
+                              className:
+                                "w-3 h-3 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.5)]",
+                            }),
+                            x.jsx("p", {
+                              className:
+                                "text-[10px] font-bold uppercase text-zinc-500 tracking-wider",
+                              children:
+                                "Indicates 5 or more non-arrival duties",
+                            }),
+                          ],
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              n === "admin" &&
+                b &&
+                x.jsxs("div", {
+                  className: "max-w-5xl mx-auto space-y-6 animate-fadeIn pb-32",
+                  children: [
+                    x.jsxs("div", {
+                      className:
+                        "dm-tabs bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl shadow-xl border border-zinc-200 flex gap-2 sm:gap-3 overflow-x-auto no-scrollbar items-center",
+                      children: [
+                        x.jsxs("button", {
+                          onClick: () => P("slots"),
+                          className: `px-4 sm:px-6 py-3 sm:py-4 rounded-xl sm:rounded-2xl text-[9px] sm:text-[10px] font-black uppercase flex items-center gap-1.5 sm:gap-2 transition-all shrink-0 ${M === "slots" ? "bg-zinc-900 text-white shadow-lg" : "text-zinc-500 bg-zinc-50 hover:bg-zinc-100"}`,
+                          children: [
+                            x.jsx(j_, { size: 14, className: "sm:w-4 sm:h-4" }),
+                            " Slots",
+                          ],
+                        }),
+                        x.jsxs("button", {
+                          onClick: () => P("teachers"),
+                          className: `px-4 sm:px-6 py-3 sm:py-4 rounded-xl sm:rounded-2xl text-[9px] sm:text-[10px] font-black uppercase flex items-center gap-1.5 sm:gap-2 transition-all shrink-0 ${M === "teachers" ? "bg-zinc-900 text-white shadow-lg" : "text-zinc-500 bg-zinc-50 hover:bg-zinc-100"}`,
+                          children: [
+                            x.jsx(av, { size: 14, className: "sm:w-4 sm:h-4" }),
+                            " Teachers",
+                          ],
+                        }),
+                        x.jsxs("button", {
+                          onClick: async () => {
+                            if (T) P("settings");
+                            else {
+                              const j = await askMaster(
+                                "Sila masukkan Kata Laluan Admin Master untuk mengakses bahagian Settings:",
+                              );
+                              j === Jl
+                                ? (S(!0), P("settings"))
+                                : j !== null &&
+                                  uiAlert(
+                                    "Kata Laluan Salah! Hanya Admin Master sahaja yang dibenarkan mengakses bahagian ini.",
+                                  );
+                            }
+                          },
+                          className: `px-4 sm:px-6 py-3 sm:py-4 rounded-xl sm:rounded-2xl text-[9px] sm:text-[10px] font-black uppercase flex items-center gap-1.5 sm:gap-2 transition-all shrink-0 ${M === "settings" ? "bg-zinc-900 text-white shadow-lg" : "text-zinc-500 bg-zinc-50 hover:bg-zinc-100"}`,
+                          children: [
+                            x.jsx(hre, {
+                              size: 14,
+                              className: "sm:w-4 sm:h-4",
+                            }),
+                            " Settings",
+                          ],
+                        }),
+                        x.jsxs("div", {
+                          className: "ml-auto flex items-center gap-2 sm:gap-4",
+                          children: [
+                            x.jsx("div", {
+                              className:
+                                "hidden md:flex items-center gap-2 text-[9px] font-black uppercase text-zinc-400",
+                              children: lf
+                                ? x.jsxs("span", {
+                                    className:
+                                      "flex items-center gap-1 text-amber-500",
+                                    children: [
+                                      x.jsx(OM, { size: 12 }),
+                                      " Draf Unsaved",
+                                    ],
+                                  })
+                                : x.jsxs("span", {
+                                    className:
+                                      "flex items-center gap-1 text-green-500",
+                                    children: [
+                                      x.jsx(Xf, { size: 12 }),
+                                      " Draf Synced",
+                                    ],
+                                  }),
+                            }),
+                            x.jsx("button", {
+                              onClick: async () => {
+                                if (
+                                  lf &&
+                                  !(await uiConfirm(
+                                    "Ada perubahan yang belum disimpan. Kalau log keluar sekarang, perubahan itu hilang.\n\nLog keluar juga?",
+                                  ))
+                                )
+                                  return;
+                                (ki(!1), signOut(), w(!1), S(!1), P("slots"));
+                              },
+                              className:
+                                "px-4 sm:px-6 py-3 sm:py-4 text-red-500 font-bold uppercase text-[9px] sm:text-[10px] hover:bg-red-50 rounded-xl sm:rounded-2xl transition-colors shrink-0",
+                              children: "Logout",
+                            }),
+                          ],
+                        }),
+                      ],
+                    }),
+                    D.createElement(DraftPanel, {
+                      changed: hl,
+                      unsaved: lf,
+                      busy: h,
+                      published: Ru(Sa),
+                      onArrange: arrangeAll,
+                      onPreview: () => {
+                        ki(!0);
+                        r("dashboard");
+                      },
+                      onPublish: Fi,
+                      onSave: ho,
+                      onDiscard: Ei,
+                      I: { arrange: Ha, eye: kM, send: K_, save: VM, undo: wp },
+                    }),
+                    M === "slots" &&
+                      x.jsx("div", {
+                        className:
+                          "bg-white p-8 rounded-[3rem] border border-zinc-200 shadow-xl space-y-10 animate-slide-up",
+                        children: Wf.filter((j) => j.id !== "arrival").map(
+                          (j) =>
+                            x.jsxs(
+                              "div",
+                              {
+                                className:
+                                  "border border-zinc-100 rounded-3xl overflow-hidden shadow-sm",
+                                children: [
+                                  x.jsxs("div", {
+                                    className: `px-6 py-5 font-bold uppercase text-[10px] tracking-widest ${j.color.replace("blue-600", "zinc-900").replace("yellow-400", "amber-400")} flex justify-between items-center border-b border-zinc-100`,
+                                    children: [
+                                      x.jsx("span", {
+                                        className: "font-display",
+                                        children: j.name,
+                                      }),
+                                      x.jsx("button", {
+                                        onClick: () =>
+                                          yr([
+                                            ...Gt,
+                                            {
+                                              id: `s-${Date.now()}`,
+                                              categoryId: j.id,
+                                              day: "Monday",
+                                              time: "8:00 am",
+                                              location: "Gate",
+                                              group: "All",
+                                              teacherIds: [],
+                                            },
+                                          ]),
+                                        className:
+                                          "bg-white/20 p-2.5 rounded-xl hover:bg-white/30 transition-colors shadow-sm",
+                                        children: x.jsx(FM, { size: 20 }),
+                                      }),
+                                    ],
+                                  }),
+                                  j.id === "arrival" &&
+                                    x.jsxs("div", {
+                                      className:
+                                        "bg-amber-50 p-6 m-6 rounded-2xl border border-amber-100 space-y-4 shadow-sm",
+                                      children: [
+                                        x.jsxs("div", {
+                                          className: "flex flex-col gap-1",
+                                          children: [
+                                            x.jsx("h4", {
+                                              className:
+                                                "text-xs font-black uppercase text-amber-800 tracking-wider",
+                                              children:
+                                                "PENJANA TARIKH SEMINGGU & ROTASI ADIL",
+                                            }),
+                                            x.jsx("p", {
+                                              className:
+                                                "text-[10px] text-amber-600 font-bold leading-normal",
+                                              children:
+                                                "Masukkan tarikh Hari Isnin untuk minggu tersebut. Sistem akan mengira tarikh Isnin–Jumaat serta mengagihkan giliran guru secara rawak & adil (rotasi) kepada semua guru yang berdaftar.",
+                                            }),
+                                          ],
+                                        }),
+                                        x.jsxs("div", {
+                                          className:
+                                            "flex flex-wrap items-end gap-4",
+                                          children: [
+                                            x.jsxs("div", {
+                                              className:
+                                                "flex flex-col gap-1.5 shrink-0",
+                                              children: [
+                                                x.jsx("label", {
+                                                  className:
+                                                    "text-[9px] font-black uppercase text-amber-700 tracking-widest",
+                                                  children: "Tarikh Isnin Mula",
+                                                }),
+                                                x.jsx("input", {
+                                                  type: "date",
+                                                  className:
+                                                    "p-3 bg-white hover:bg-zinc-50 rounded-xl text-xs font-bold border border-amber-300 outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all cursor-pointer shadow-sm",
+                                                  value: Ds,
+                                                  onChange: (Y) =>
+                                                    Ns(Y.target.value),
+                                                }),
+                                              ],
+                                            }),
+                                            x.jsxs("button", {
+                                              onClick: Vn,
+                                              className:
+                                                "bg-amber-500 hover:bg-amber-600 text-white font-black uppercase text-[10px] tracking-wider px-6 py-3.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center gap-2 border border-amber-600",
+                                              children: [
+                                                x.jsx(Ha, { size: 14 }),
+                                                x.jsx("span", {
+                                                  children:
+                                                    "JANA & ROTASI ADIL",
+                                                }),
+                                              ],
+                                            }),
+                                            x.jsxs("button", {
+                                              onClick: ra,
+                                              className:
+                                                "text-amber-700 hover:text-amber-950 font-bold uppercase text-[9px] tracking-wider px-4 py-3.5 rounded-xl transition-all hover:bg-amber-100 flex items-center gap-1 border border-dashed border-amber-200 ml-auto",
+                                              title:
+                                                "Padam rekod giliran (mula semula dari 0)",
+                                              children: [
+                                                x.jsx(wp, { size: 12 }),
+                                                x.jsx("span", {
+                                                  children: "RESET GILIRAN",
+                                                }),
+                                              ],
+                                            }),
+                                          ],
+                                        }),
+                                      ],
+                                    }),
+                                  x.jsx("div", {
+                                    className: "divide-y divide-zinc-50",
+                                    children: Gt.filter(
+                                      (Y) => Y.categoryId === j.id,
+                                    ).map((Y) =>
+                                      x.jsxs(
+                                        "div",
+                                        {
+                                          className:
+                                            "p-8 hover:bg-zinc-50/50 transition-colors",
+                                          children: [
+                                            x.jsxs("div", {
+                                              className:
+                                                "grid grid-cols-1 md:grid-cols-5 gap-6 mb-6",
+                                              children: [
+                                                j.id === "arrival"
+                                                  ? x.jsxs("div", {
+                                                      className:
+                                                        "flex flex-col gap-2",
+                                                      children: [
+                                                        x.jsx("label", {
+                                                          className:
+                                                            "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                          children:
+                                                            "Tarikh Tugasan",
+                                                        }),
+                                                        x.jsx("input", {
+                                                          type: "date",
+                                                          className:
+                                                            "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                          value: Y.date || "",
+                                                          onChange: (ee) => {
+                                                            const Ce =
+                                                                ee.target.value,
+                                                              de = na(Ce);
+                                                            yr(
+                                                              Gt.map((Te) =>
+                                                                Te.id === Y.id
+                                                                  ? {
+                                                                      ...Te,
+                                                                      date: Ce,
+                                                                      day: de,
+                                                                    }
+                                                                  : Te,
+                                                              ),
+                                                            );
+                                                          },
+                                                        }),
+                                                      ],
+                                                    })
+                                                  : x.jsxs("div", {
+                                                      className:
+                                                        "flex flex-col gap-2",
+                                                      children: [
+                                                        x.jsx("label", {
+                                                          className:
+                                                            "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                          children: "Hari",
+                                                        }),
+                                                        x.jsxs("select", {
+                                                          className:
+                                                            "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                          value: Y.day,
+                                                          onChange: (ee) =>
+                                                            yr(
+                                                              Gt.map((Ce) =>
+                                                                Ce.id === Y.id
+                                                                  ? {
+                                                                      ...Ce,
+                                                                      day: ee
+                                                                        .target
+                                                                        .value,
+                                                                    }
+                                                                  : Ce,
+                                                              ),
+                                                            ),
+                                                          children: [
+                                                            " ",
+                                                            ps.map((ee) =>
+                                                              x.jsx(
+                                                                "option",
+                                                                {
+                                                                  value: ee,
+                                                                  children: ee,
+                                                                },
+                                                                ee,
+                                                              ),
+                                                            ),
+                                                            " ",
+                                                          ],
+                                                        }),
+                                                      ],
+                                                    }),
+                                                x.jsxs("div", {
+                                                  className:
+                                                    "flex flex-col gap-2",
+                                                  children: [
+                                                    x.jsx("label", {
+                                                      className:
+                                                        "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                      children: "Masa",
+                                                    }),
+                                                    x.jsx("input", {
+                                                      className:
+                                                        "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                      value: Y.time,
+                                                      onChange: (ee) =>
+                                                        yr(
+                                                          Gt.map((Ce) =>
+                                                            Ce.id === Y.id
+                                                              ? {
+                                                                  ...Ce,
+                                                                  time: ee
+                                                                    .target
+                                                                    .value,
+                                                                }
+                                                              : Ce,
+                                                          ),
+                                                        ),
+                                                    }),
+                                                  ],
+                                                }),
+                                                x.jsxs("div", {
+                                                  className:
+                                                    "flex flex-col gap-2",
+                                                  children: [
+                                                    x.jsx("label", {
+                                                      className:
+                                                        "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                      children: "Lokasi",
+                                                    }),
+                                                    x.jsx("input", {
+                                                      className:
+                                                        "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                      value: Y.location,
+                                                      onChange: (ee) =>
+                                                        yr(
+                                                          Gt.map((Ce) =>
+                                                            Ce.id === Y.id
+                                                              ? {
+                                                                  ...Ce,
+                                                                  location:
+                                                                    ee.target
+                                                                      .value,
+                                                                }
+                                                              : Ce,
+                                                          ),
+                                                        ),
+                                                    }),
+                                                  ],
+                                                }),
+                                                x.jsxs("div", {
+                                                  className:
+                                                    "flex flex-col gap-2",
+                                                  children: [
+                                                    x.jsx("label", {
+                                                      className:
+                                                        "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                      children: "Level",
+                                                    }),
+                                                    x.jsx("input", {
+                                                      className:
+                                                        "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                      value: Y.level || "",
+                                                      onChange: (ee) =>
+                                                        yr(
+                                                          Gt.map((Ce) =>
+                                                            Ce.id === Y.id
+                                                              ? {
+                                                                  ...Ce,
+                                                                  level:
+                                                                    ee.target
+                                                                      .value,
+                                                                }
+                                                              : Ce,
+                                                          ),
+                                                        ),
+                                                      placeholder:
+                                                        "e.g. Level 1",
+                                                    }),
+                                                  ],
+                                                }),
+                                                x.jsx("div", {
+                                                  className:
+                                                    "md:col-span-1 flex items-end justify-between gap-4",
+                                                  children: x.jsx("button", {
+                                                    onClick: () =>
+                                                      yr(
+                                                        Gt.filter(
+                                                          (ee) =>
+                                                            ee.id !== Y.id,
+                                                        ),
+                                                      ),
+                                                    className:
+                                                      "text-red-500 p-3.5 hover:bg-red-50 rounded-2xl transition-colors border border-transparent hover:border-red-100 shadow-sm bg-white",
+                                                    children: x.jsx(zM, {
+                                                      size: 20,
+                                                    }),
+                                                  }),
+                                                }),
+                                              ],
+                                            }),
+                                            x.jsxs("div", {
+                                              className: "flex flex-col gap-3",
+                                              children: [
+                                                x.jsx("label", {
+                                                  className:
+                                                    "text-[9px] font-bold text-zinc-400 uppercase tracking-widest ml-1",
+                                                  children:
+                                                    "Pilih Guru Bertugas",
+                                                }),
+                                                x.jsx("div", {
+                                                  className:
+                                                    "flex flex-wrap gap-2 p-4 bg-zinc-50/50 rounded-2xl border border-zinc-100",
+                                                  children: Xt.sort((ee, Ce) =>
+                                                    ee.name.localeCompare(
+                                                      Ce.name,
+                                                    ),
+                                                  ).map((ee) =>
+                                                    x.jsx(
+                                                      "button",
+                                                      {
+                                                        onClick: () => {
+                                                          const Ce =
+                                                            Y.teacherIds.includes(
+                                                              ee.id,
+                                                            )
+                                                              ? Y.teacherIds.filter(
+                                                                  (de) =>
+                                                                    de !==
+                                                                    ee.id,
+                                                                )
+                                                              : [
+                                                                  ...Y.teacherIds,
+                                                                  ee.id,
+                                                                ];
+                                                          yr(
+                                                            Gt.map((de) =>
+                                                              de.id === Y.id
+                                                                ? {
+                                                                    ...de,
+                                                                    teacherIds:
+                                                                      Ce,
+                                                                  }
+                                                                : de,
+                                                            ),
+                                                          );
+                                                        },
+                                                        className: `px-3 py-1.5 rounded-xl text-[9px] font-bold border transition-all ${Y.teacherIds.includes(ee.id) ? "bg-zinc-900 text-white shadow-md border-zinc-900" : "bg-white text-zinc-400 hover:text-zinc-600 border-zinc-200 hover:border-zinc-300 shadow-sm"}`,
+                                                        children: ee.name,
+                                                      },
+                                                      ee.id,
+                                                    ),
+                                                  ),
+                                                }),
+                                              ],
+                                            }),
+                                            j.id === "arrival" &&
+                                              Y.date &&
+                                              x.jsxs("div", {
+                                                className:
+                                                  "text-[9px] font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-xl w-fit uppercase mt-4 border border-blue-100 shadow-sm",
+                                                children: [
+                                                  "Auto-Generated Day: ",
+                                                  Y.day,
+                                                ],
+                                              }),
+                                          ],
+                                        },
+                                        Y.id,
+                                      ),
+                                    ),
+                                  }),
+                                ],
+                              },
+                              j.id,
+                            ),
+                        ),
+                      }),
+                    M === "teachers" &&
+                      x.jsxs("div", {
+                        className:
+                          "bg-white p-8 rounded-[3rem] border border-zinc-200 shadow-xl space-y-8 animate-slide-up",
+                        children: [
+                          x.jsxs("div", {
+                            className: "flex items-center justify-between",
+                            children: [
+                              x.jsx("h3", {
+                                className:
+                                  "text-xl font-bold font-display uppercase tracking-tight text-zinc-900",
+                                children: "Manage Teachers",
+                              }),
+                              x.jsxs("button", {
+                                onClick: async () => {
+                                  const j = await uiPrompt("Nama Guru:");
+                                  j &&
+                                    yi([
+                                      ...Xt,
+                                      {
+                                        id: `t-${Date.now()}`,
+                                        name: j.toUpperCase(),
+                                        role: "Teacher",
+                                      },
+                                    ]);
+                                },
+                                className:
+                                  "bg-zinc-900 text-white px-8 py-4 rounded-2xl text-[10px] font-bold uppercase shadow-lg hover:bg-zinc-800 transition-all flex items-center gap-2",
+                                children: [
+                                  x.jsx(FM, { size: 16 }),
+                                  " New Teacher",
+                                ],
+                              }),
+                            ],
+                          }),
+                          x.jsx("div", {
+                            className:
+                              "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6",
+                            children: Xt.sort((j, Y) =>
+                              j.name.localeCompare(Y.name),
+                            ).map((j) =>
+                              x.jsxs(
+                                "div",
+                                {
+                                  className:
+                                    "p-4 sm:p-5 bg-zinc-50 rounded-2xl sm:rounded-3xl flex justify-between items-center border border-zinc-200 hover:border-blue-500 hover:bg-white hover:shadow-lg transition-all group",
+                                  children: [
+                                    x.jsxs("div", {
+                                      className:
+                                        "flex items-center gap-3 flex-1 overflow-hidden",
+                                      children: [
+                                        x.jsx("div", {
+                                          className:
+                                            "w-8 h-8 sm:w-10 sm:h-10 bg-white rounded-xl sm:rounded-2xl flex items-center justify-center border border-zinc-200 group-hover:bg-blue-50 group-hover:border-blue-100 transition-colors shrink-0",
+                                          children: x.jsx(Are, {
+                                            size: 18,
+                                            className:
+                                              "text-zinc-400 group-hover:text-blue-500",
+                                          }),
+                                        }),
+                                        x.jsx("div", {
+                                          className: "flex flex-col min-w-0",
+                                          children: x.jsxs("div", {
+                                            className:
+                                              "flex items-center gap-2",
+                                            children: [
+                                              x.jsx("span", {
+                                                className:
+                                                  "text-[10px] sm:text-xs font-bold uppercase text-zinc-700 tracking-tight truncate",
+                                                children: j.name,
+                                              }),
+                                              x.jsx("button", {
+                                                onClick: async () => {
+                                                  const Y = await uiPrompt(
+                                                    "Rename Guru:",
+                                                    j.name,
+                                                  );
+                                                  Y &&
+                                                    Y.trim() !== "" &&
+                                                    yi(
+                                                      Xt.map((ee) =>
+                                                        ee.id === j.id
+                                                          ? {
+                                                              ...ee,
+                                                              name: Y.toUpperCase().trim(),
+                                                            }
+                                                          : ee,
+                                                      ),
+                                                    );
+                                                },
+                                                className:
+                                                  "p-1 text-zinc-300 hover:text-blue-600 transition-colors opacity-0 group-hover:opacity-100 shrink-0",
+                                                title: "Rename",
+                                                children: x.jsx(GM, {
+                                                  size: 12,
+                                                }),
+                                              }),
+                                            ],
+                                          }),
+                                        }),
+                                      ],
+                                    }),
+                                    x.jsx("button", {
+                                      onClick: async () => {
+                                        (await uiConfirm(`Hapus ${j.name}?`)) &&
+                                          (yi(Xt.filter((Y) => Y.id !== j.id)),
+                                          yr(
+                                            Gt.map((Y) => ({
+                                              ...Y,
+                                              teacherIds: Y.teacherIds.filter(
+                                                (ee) => ee !== j.id,
+                                              ),
+                                            })),
+                                          ));
+                                      },
+                                      className:
+                                        "text-zinc-300 hover:text-red-500 p-2 sm:p-2.5 transition-colors bg-white rounded-lg sm:rounded-xl border border-zinc-100 group-hover:border-red-100 shrink-0 ml-2",
+                                      children: x.jsx(zM, { size: 16 }),
+                                    }),
+                                  ],
+                                },
+                                j.id,
+                              ),
+                            ),
+                          }),
+                        ],
+                      }),
+                    M === "settings" &&
+                      x.jsx("div", {
+                        className:
+                          "bg-white p-10 rounded-[3.5rem] border border-zinc-200 shadow-xl space-y-12 animate-slide-up",
+                        children: x.jsxs("div", {
+                          className: "grid grid-cols-1 md:grid-cols-2 gap-10",
+                          children: [
+                            null,
+                            x.jsxs("div", {
+                              className: "space-y-6",
+                              children: [
+                                x.jsx("h4", {
+                                  className:
+                                    "text-[10px] font-black uppercase text-zinc-900 tracking-widest border-l-4 border-blue-600 pl-4",
+                                  children: "Base Configuration",
+                                }),
+                                x.jsxs("div", {
+                                  className: "space-y-4",
+                                  children: [
+                                    x.jsxs("div", {
+                                      children: [
+                                        x.jsx("label", {
+                                          className:
+                                            "text-[8px] sm:text-[10px] font-bold uppercase text-zinc-400 block mb-1 sm:mb-2 ml-1 tracking-wider",
+                                          children: "School Name",
+                                        }),
+                                        x.jsx("input", {
+                                          className:
+                                            "w-full p-4 sm:p-5 bg-zinc-50 rounded-xl sm:rounded-2xl font-bold text-[11px] sm:text-xs border border-zinc-200 focus:ring-4 ring-blue-500/5 focus:border-blue-500 outline-none transition-all shadow-inner",
+                                          value: rt.schoolName,
+                                          onChange: (j) =>
+                                            fn({
+                                              ...rt,
+                                              schoolName: j.target.value,
+                                            }),
+                                        }),
+                                      ],
+                                    }),
+                                    x.jsxs("div", {
+                                      children: [
+                                        x.jsx("label", {
+                                          className:
+                                            "text-[8px] sm:text-[10px] font-bold uppercase text-zinc-400 block mb-1 sm:mb-2 ml-1 tracking-wider",
+                                          children: "Admin Password",
+                                        }),
+                                        x.jsx("input", {
+                                          className:
+                                            "w-full p-4 sm:p-5 bg-zinc-50 rounded-xl sm:rounded-2xl font-bold text-[11px] sm:text-xs border border-zinc-200 focus:ring-4 ring-blue-500/5 focus:border-blue-500 outline-none transition-all shadow-inner",
+                                          value: rt.adminPassword,
+                                          onChange: (j) =>
+                                            fn({
+                                              ...rt,
+                                              adminPassword: j.target.value,
+                                            }),
+                                        }),
+                                      ],
+                                    }),
+                                    null,
+                                    null,
+                                  ],
+                                }),
+                              ],
+                            }),
+                            x.jsxs("div", {
+                              className: "space-y-6",
+                              children: [
+                                x.jsx("h4", {
+                                  className:
+                                    "text-[10px] font-black uppercase text-zinc-900 tracking-widest border-l-4 border-blue-600 pl-4",
+                                  children: "Dashboard Appearance",
+                                }),
+                                x.jsxs("div", {
+                                  className: "space-y-4",
+                                  children: [
+                                    x.jsxs("div", {
+                                      children: [
+                                        x.jsx("label", {
+                                          className:
+                                            "text-[10px] font-bold uppercase text-zinc-400 block mb-2 ml-1 tracking-wider",
+                                          children: "Master Title",
+                                        }),
+                                        x.jsx("input", {
+                                          className:
+                                            "w-full p-5 bg-zinc-50 rounded-2xl font-bold text-xs border border-zinc-200 focus:ring-4 ring-blue-500/5 focus:border-blue-500 outline-none transition-all shadow-inner font-display",
+                                          value: rt.masterTitle,
+                                          onChange: (j) =>
+                                            fn({
+                                              ...rt,
+                                              masterTitle: j.target.value,
+                                            }),
+                                          placeholder: "e.g. DUTY MASTER",
+                                        }),
+                                      ],
+                                    }),
+                                    x.jsxs("div", {
+                                      children: [
+                                        x.jsx("label", {
+                                          className:
+                                            "text-[10px] font-bold uppercase text-zinc-400 block mb-2 ml-1 tracking-wider",
+                                          children: "Master Subtitle",
+                                        }),
+                                        x.jsx("input", {
+                                          className:
+                                            "w-full p-5 bg-zinc-50 rounded-2xl font-bold text-xs border border-zinc-200 focus:ring-4 ring-blue-500/5 focus:border-blue-500 outline-none transition-all shadow-inner font-display",
+                                          value: rt.masterSubtitle,
+                                          onChange: (j) =>
+                                            fn({
+                                              ...rt,
+                                              masterSubtitle: j.target.value,
+                                            }),
+                                          placeholder: "e.g. SEMUA GURU",
+                                        }),
+                                      ],
+                                    }),
+                                  ],
+                                }),
+                              ],
+                            }),
+                            x.jsxs("div", {
+                              className: "space-y-6",
+                              children: [
+                                x.jsx("h4", {
+                                  className:
+                                    "text-[10px] font-black uppercase text-zinc-900 tracking-widest border-l-4 border-blue-600 pl-4",
+                                  children: "Media Assets",
+                                }),
+                                x.jsxs("div", {
+                                  className: "space-y-4",
+                                  children: [
+                                    x.jsxs("div", {
+                                      className: "relative",
+                                      children: [
+                                        x.jsx("label", {
+                                          className:
+                                            "text-[10px] font-bold uppercase text-zinc-400 block mb-2 ml-1 tracking-wider",
+                                          children: "Music (YouTube URL)",
+                                        }),
+                                        x.jsxs("div", {
+                                          className: "dm-music flex gap-2",
+                                          children: [
+                                            x.jsx("input", {
+                                              className:
+                                                "flex-1 p-5 bg-zinc-50 rounded-2xl font-bold text-xs border border-zinc-200 focus:ring-4 ring-blue-500/5 focus:border-blue-500 outline-none transition-all shadow-inner",
+                                              value: rt.musicUrl,
+                                              onChange: (j) =>
+                                                fn({
+                                                  ...rt,
+                                                  musicUrl: j.target.value,
+                                                }),
+                                              placeholder:
+                                                "https://youtube.com/...",
+                                            }),
+                                            x.jsx("button", {
+                                              onClick: () => {
+                                                (O(!0),
+                                                  uiAlert(
+                                                    "Mencuba memainkan musik...",
+                                                  ));
+                                              },
+                                              className:
+                                                "p-5 bg-white text-zinc-900 rounded-2xl border border-zinc-200 hover:bg-zinc-50 transition-all shadow-sm",
+                                              title: "Test Audio",
+                                              children: x.jsx(Tp, { size: 24 }),
+                                            }),
+                                          ],
+                                        }),
+                                      ],
+                                    }),
+                                    x.jsxs("div", {
+                                      children: [
+                                        x.jsx("label", {
+                                          className:
+                                            "text-[10px] font-bold uppercase text-zinc-400 block mb-2 ml-1 tracking-wider",
+                                          children:
+                                            "Background URL (Image/Video)",
+                                        }),
+                                        x.jsx("input", {
+                                          className:
+                                            "w-full p-5 bg-zinc-50 rounded-2xl font-bold text-xs border border-zinc-200 focus:ring-4 ring-blue-500/5 focus:border-blue-500 outline-none transition-all shadow-inner",
+                                          value: rt.backgroundUrl,
+                                          onChange: (j) =>
+                                            fn({
+                                              ...rt,
+                                              backgroundUrl: j.target.value,
+                                            }),
+                                        }),
+                                      ],
+                                    }),
+                                  ],
+                                }),
+                              ],
+                            }),
+                            x.jsxs("div", {
+                              className: "space-y-6",
+                              children: [
+                                x.jsx("h4", {
+                                  className:
+                                    "text-[10px] font-black uppercase text-zinc-900 tracking-widest border-l-4 border-blue-600 pl-4",
+                                  children: "Brand Identity",
+                                }),
+                                x.jsxs("div", {
+                                  className:
+                                    "p-8 bg-zinc-50 rounded-3xl border border-zinc-200 space-y-6",
+                                  children: [
+                                    x.jsx("label", {
+                                      className:
+                                        "text-[10px] font-bold uppercase text-zinc-400 block mb-2 ml-1",
+                                      children: "App Logo",
+                                    }),
+                                    x.jsxs("div", {
+                                      className:
+                                        "dm-logo flex items-center gap-8",
+                                      children: [
+                                        x.jsx("div", {
+                                          className: "p-2",
+                                          children: x.jsx("img", {
+                                            src: rt.logoUrl,
+                                            className:
+                                              "w-24 h-24 object-contain",
+                                            alt: "Logo Preview",
+                                          }),
+                                        }),
+                                        x.jsxs("div", {
+                                          className: "space-y-4",
+                                          children: [
+                                            x.jsx("p", {
+                                              className:
+                                                "text-[10px] text-zinc-400 leading-relaxed font-medium",
+                                              children:
+                                                "Upload a square logo (e.g. 512x512). This will be used as the PWA icon and welcome logo.",
+                                            }),
+                                            x.jsx("input", {
+                                              type: "file",
+                                              className:
+                                                "text-[10px] file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-[10px] file:font-black file:bg-zinc-900 file:text-white hover:file:bg-zinc-800 cursor-pointer",
+                                              onChange: async (j) => {
+                                                var ee;
+                                                const Y =
+                                                  (ee = j.target.files) == null
+                                                    ? void 0
+                                                    : ee[0];
+                                                if (Y)
+                                                  if (
+                                                    (await askMaster(
+                                                      "Sila masukkan Kata Laluan Admin Master untuk memuat naik logo baru:",
+                                                    )) === Jl
+                                                  ) {
+                                                    const de = await ia(Y, 400);
+                                                    (fn({ ...rt, logoUrl: de }),
+                                                      uiAlert(
+                                                        "Logo berjaya ditukar! Sila ketik butang 'Simpan Perubahan' di bahagian bawah untuk menyimpan ke Google Sheet.",
+                                                      ));
+                                                  } else
+                                                    (uiAlert(
+                                                      "Kata Laluan Salah! Hanya Admin Master sahaja yang dibenarkan menukar logo.",
+                                                    ),
+                                                      (j.target.value = ""));
+                                              },
+                                            }),
+                                          ],
+                                        }),
+                                      ],
+                                    }),
+                                  ],
+                                }),
+                              ],
+                            }),
+                            x.jsxs("div", {
+                              className:
+                                "space-y-6 md:col-span-2 bg-zinc-50/50 p-8 sm:p-10 rounded-[2.5rem] border border-zinc-200",
+                              children: [
+                                x.jsxs("h4", {
+                                  className:
+                                    "text-[10px] font-black uppercase text-zinc-900 tracking-widest border-l-4 border-amber-500 pl-4 flex items-center gap-2",
+                                  children: [
+                                    x.jsx(Ha, {
+                                      size: 16,
+                                      className: "text-amber-500",
+                                    }),
+                                    "Tetapan Bunga Api (Fireworks Celebration)",
+                                  ],
+                                }),
+                                x.jsxs("div", {
+                                  className:
+                                    "grid grid-cols-1 md:grid-cols-2 gap-8",
+                                  children: [
+                                    x.jsxs("div", {
+                                      className: "space-y-6",
+                                      children: [
+                                        x.jsxs("div", {
+                                          children: [
+                                            x.jsx("label", {
+                                              className:
+                                                "text-[10px] font-bold uppercase text-zinc-400 block mb-2.5 ml-1 tracking-wider",
+                                              children:
+                                                "Status Kesan Bunga Api",
+                                            }),
+                                            x.jsxs("div", {
+                                              className:
+                                                "flex flex-wrap items-center gap-3",
+                                              children: [
+                                                x.jsx("button", {
+                                                  type: "button",
+                                                  onClick: () =>
+                                                    fn({
+                                                      ...rt,
+                                                      fireworksEnabled:
+                                                        !rt.fireworksEnabled,
+                                                    }),
+                                                  className: `px-6 py-3.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border shadow-sm cursor-pointer ${rt.fireworksEnabled ? "bg-emerald-500 text-white border-emerald-600 shadow-emerald-500/10" : "bg-zinc-200 text-zinc-600 border-zinc-300"}`,
+                                                  children: rt.fireworksEnabled
+                                                    ? "AKTIF (ON)"
+                                                    : "TIDAK AKTIF (OFF)",
+                                                }),
+                                                x.jsx("span", {
+                                                  className:
+                                                    "text-[9px] font-bold text-zinc-400 uppercase tracking-wide",
+                                                  children: rt.fireworksEnabled
+                                                    ? "Bunga api aktif"
+                                                    : "Animasi dimatikan",
+                                                }),
+                                              ],
+                                            }),
+                                          ],
+                                        }),
+                                        x.jsxs("div", {
+                                          children: [
+                                            x.jsx("label", {
+                                              className:
+                                                "text-[10px] font-bold uppercase text-zinc-400 block mb-2.5 ml-1 tracking-wider",
+                                              children: "Tempoh Bermain (Saat)",
+                                            }),
+                                            x.jsxs("div", {
+                                              className:
+                                                "flex items-center gap-2",
+                                              children: [
+                                                x.jsx("input", {
+                                                  type: "number",
+                                                  min: "1",
+                                                  max: "60",
+                                                  className:
+                                                    "p-4 bg-white rounded-xl font-bold text-xs border border-zinc-200 focus:ring-4 ring-amber-500/5 focus:border-amber-500 outline-none transition-all shadow-inner w-32",
+                                                  value:
+                                                    rt.fireworksDuration ?? 10,
+                                                  onChange: (j) => {
+                                                    const Y =
+                                                      parseInt(
+                                                        j.target.value,
+                                                      ) || 10;
+                                                    fn({
+                                                      ...rt,
+                                                      fireworksDuration: Y,
+                                                    });
+                                                  },
+                                                }),
+                                                x.jsx("span", {
+                                                  className:
+                                                    "text-[10px] font-bold text-zinc-500 uppercase tracking-widest",
+                                                  children: "SAAT (MAX 60s)",
+                                                }),
+                                              ],
+                                            }),
+                                          ],
+                                        }),
+                                      ],
+                                    }),
+                                    x.jsxs("div", {
+                                      className: "space-y-6",
+                                      children: [
+                                        x.jsxs("div", {
+                                          children: [
+                                            x.jsx("label", {
+                                              className:
+                                                "text-[10px] font-bold uppercase text-zinc-400 block mb-2.5 ml-1 tracking-wider",
+                                              children:
+                                                "Jenis Letupan Bunga Api",
+                                            }),
+                                            x.jsxs("select", {
+                                              className:
+                                                "w-full p-4 bg-white rounded-xl font-bold text-xs border border-zinc-200 focus:ring-4 ring-amber-500/5 focus:border-amber-500 outline-none transition-all shadow-inner cursor-pointer",
+                                              value: rt.fireworksType ?? "dots",
+                                              onChange: (j) =>
+                                                fn({
+                                                  ...rt,
+                                                  fireworksType: j.target.value,
+                                                }),
+                                              children: [
+                                                x.jsx("option", {
+                                                  value: "dots",
+                                                  children:
+                                                    "BEBOLA RAINBOW (STANDARD DOTS)",
+                                                }),
+                                                x.jsx("option", {
+                                                  value: "emojis",
+                                                  children:
+                                                    "EMOJI / SYMBOL TEKS (CUSTOM TEXT)",
+                                                }),
+                                                x.jsx("option", {
+                                                  value: "image",
+                                                  children:
+                                                    "GAMBAR KUSTOM (UPLOADED IMAGE)",
+                                                }),
+                                              ],
+                                            }),
+                                          ],
+                                        }),
+                                        rt.fireworksType === "emojis" &&
+                                          x.jsxs("div", {
+                                            className:
+                                              "space-y-3 animate-fadeIn",
+                                            children: [
+                                              x.jsx("label", {
+                                                className:
+                                                  "text-[10px] font-bold uppercase text-zinc-400 block ml-1 tracking-wider",
+                                                children:
+                                                  "Emoji / Karakter Letupan",
+                                              }),
+                                              x.jsx("input", {
+                                                type: "text",
+                                                maxLength: 10,
+                                                className:
+                                                  "w-full p-4 bg-white rounded-xl font-bold text-xs border border-zinc-200 focus:ring-4 ring-amber-500/5 focus:border-amber-500 outline-none transition-all shadow-inner",
+                                                value:
+                                                  rt.fireworksEmoji ?? "✨",
+                                                onChange: (j) =>
+                                                  fn({
+                                                    ...rt,
+                                                    fireworksEmoji:
+                                                      j.target.value,
+                                                  }),
+                                                placeholder:
+                                                  "Contoh: ✨, ⭐, 🏆, ⚽, ❤️",
+                                              }),
+                                              x.jsx("div", {
+                                                className:
+                                                  "flex flex-wrap gap-2 pt-1.5",
+                                                children: [
+                                                  "✨",
+                                                  "⭐",
+                                                  "🏆",
+                                                  "⚽",
+                                                  "🥇",
+                                                  "⚡",
+                                                  "🇲🇾",
+                                                  "🎓",
+                                                ].map((j) =>
+                                                  x.jsx(
+                                                    "button",
+                                                    {
+                                                      type: "button",
+                                                      onClick: () =>
+                                                        fn({
+                                                          ...rt,
+                                                          fireworksEmoji: j,
+                                                        }),
+                                                      className:
+                                                        "p-2 bg-white hover:bg-zinc-100 rounded-lg border border-zinc-200 text-xs shadow-sm transition-all active:scale-95 cursor-pointer",
+                                                      children: j,
+                                                    },
+                                                    j,
+                                                  ),
+                                                ),
+                                              }),
+                                            ],
+                                          }),
+                                        rt.fireworksType === "image" &&
+                                          x.jsxs("div", {
+                                            className:
+                                              "space-y-4 animate-fadeIn",
+                                            children: [
+                                              x.jsx("label", {
+                                                className:
+                                                  "text-[10px] font-bold uppercase text-zinc-400 block ml-1 tracking-wider",
+                                                children:
+                                                  "Muat Naik Gambar Letupan (Upload Image)",
+                                              }),
+                                              x.jsxs("div", {
+                                                className:
+                                                  "p-4 bg-white rounded-2xl border border-zinc-200 space-y-4",
+                                                children: [
+                                                  rt.fireworksImageUrl
+                                                    ? x.jsxs("div", {
+                                                        className:
+                                                          "flex items-center gap-4",
+                                                        children: [
+                                                          x.jsx("img", {
+                                                            src: rt.fireworksImageUrl,
+                                                            className:
+                                                              "w-16 h-16 object-contain rounded-lg border border-zinc-100 bg-zinc-50 p-1",
+                                                            alt: "Custom Fireworks Shape",
+                                                          }),
+                                                          x.jsxs("div", {
+                                                            className:
+                                                              "space-y-1",
+                                                            children: [
+                                                              x.jsx("p", {
+                                                                className:
+                                                                  "text-[9px] font-bold text-emerald-600 uppercase",
+                                                                children:
+                                                                  "GAMBAR DI-UPLOAD",
+                                                              }),
+                                                              x.jsx("button", {
+                                                                type: "button",
+                                                                onClick: () =>
+                                                                  fn({
+                                                                    ...rt,
+                                                                    fireworksImageUrl:
+                                                                      "",
+                                                                  }),
+                                                                className:
+                                                                  "text-[9px] font-black text-red-500 uppercase hover:underline",
+                                                                children:
+                                                                  "Padam Gambar",
+                                                              }),
+                                                            ],
+                                                          }),
+                                                        ],
+                                                      })
+                                                    : x.jsx("p", {
+                                                        className:
+                                                          "text-[9px] text-zinc-400 font-medium",
+                                                        children:
+                                                          "Tiada gambar kustom. Sila muat naik imej lutsinar (transparent PNG/SVG) kecil di bawah untuk hasil terbaik.",
+                                                      }),
+                                                  x.jsx("input", {
+                                                    type: "file",
+                                                    className:
+                                                      "text-[10px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-[9px] file:font-black file:bg-zinc-950 file:text-white hover:file:bg-zinc-800 cursor-pointer w-full",
+                                                    onChange: async (j) => {
+                                                      var ee;
+                                                      const Y =
+                                                        (ee = j.target.files) ==
+                                                        null
+                                                          ? void 0
+                                                          : ee[0];
+                                                      if (Y) {
+                                                        const Ce = await ia(
+                                                          Y,
+                                                          120,
+                                                        );
+                                                        fn({
+                                                          ...rt,
+                                                          fireworksImageUrl: Ce,
+                                                        });
+                                                      }
+                                                    },
+                                                  }),
+                                                ],
+                                              }),
+                                            ],
+                                          }),
+                                      ],
+                                    }),
+                                  ],
+                                }),
+                              ],
+                            }),
+                            x.jsx("div", {
+                              className:
+                                "md:col-span-2 pt-10 border-t border-zinc-100",
+                              children: x.jsxs("div", {
+                                className:
+                                  "bg-red-50 p-10 rounded-[2.5rem] border border-red-100 relative overflow-hidden group",
+                                children: [
+                                  x.jsx("div", {
+                                    className:
+                                      "absolute top-0 right-0 w-32 h-32 bg-red-500/5 blur-3xl rounded-full",
+                                  }),
+                                  x.jsxs("div", {
+                                    className: "relative z-10",
+                                    children: [
+                                      x.jsxs("h4", {
+                                        className:
+                                          "text-sm font-black uppercase text-red-600 mb-2 tracking-widest flex items-center gap-2 font-display",
+                                        children: [
+                                          x.jsx(wre, { size: 18 }),
+                                          " Danger Zone",
+                                        ],
+                                      }),
+                                      x.jsx("p", {
+                                        className:
+                                          "text-[10px] text-zinc-500 font-bold uppercase tracking-wider mb-8",
+                                        children:
+                                          "System reset and maintenance tools",
+                                      }),
+                                      x.jsxs("div", {
+                                        className: "flex flex-wrap gap-4",
+                                        children: [
+                                          x.jsx("button", {
+                                            onClick: async () => {
+                                              (await uiConfirm(
+                                                "Reset semua tetapan reka bentuk ke asal?",
+                                              )) && fn({ ...DEFAULTS });
+                                            },
+                                            className:
+                                              "px-8 py-4 bg-red-600 text-white rounded-2xl text-[10px] font-black uppercase shadow-lg hover:bg-red-700 transition-all border-b-2 border-red-800",
+                                            children: "Reset Design Settings",
+                                          }),
+                                          x.jsx("button", {
+                                            onClick: async () => {
+                                              (await uiConfirm(
+                                                "Segarkan semula data? Perubahan tidak disimpan akan hilang.",
+                                              )) && remount();
+                                            },
+                                            className:
+                                              "px-8 py-4 bg-white text-zinc-900 rounded-2xl text-[10px] font-black uppercase border border-zinc-200 hover:bg-zinc-50 transition-all shadow-md active:translate-y-0.5",
+                                            children: "Refresh App Data",
+                                          }),
+                                        ],
+                                      }),
+                                    ],
+                                  }),
+                                ],
+                              }),
+                            }),
+                          ],
+                        }),
+                      }),
+                    x.jsxs("div", {
+                      className:
+                        "dm-bar fixed bottom-6 left-1/2 -translate-x-1/2 z-[110] animate-slide-up flex items-center gap-3 bg-zinc-950/90 backdrop-blur-md p-2.5 sm:p-3 rounded-[2.5rem] shadow-2xl border-2 border-zinc-800 max-w-[95vw]",
+                      children: [
+                        x.jsxs("button", {
+                          onClick: ho,
+                          disabled: h,
+                          className:
+                            "bg-zinc-800 hover:bg-zinc-700 text-amber-300 px-4 sm:px-6 py-3.5 sm:py-4 rounded-[2rem] shadow-lg transition-all text-[10px] sm:text-[11px] font-black uppercase tracking-widest flex items-center gap-2 border border-zinc-700 cursor-pointer active:scale-95 shrink-0",
+                          children: [
+                            h
+                              ? x.jsx(iv, {
+                                  className: "animate-spin",
+                                  size: 16,
+                                })
+                              : x.jsx(VM, { size: 16 }),
+                            x.jsx("span", { children: "Simpan Draf" }),
+                          ],
+                        }),
+                        x.jsxs("button", {
+                          onClick: Fi,
+                          disabled: h,
+                          className:
+                            "bg-emerald-600 hover:bg-emerald-500 text-white px-6 sm:px-8 py-3.5 sm:py-4 rounded-[2rem] shadow-2xl transition-all text-[10px] sm:text-[11px] font-black uppercase tracking-widest flex items-center gap-2 border-2 border-white/20 cursor-pointer active:scale-95 shrink-0",
+                          children: [
+                            h
+                              ? x.jsx(iv, {
+                                  className: "animate-spin",
+                                  size: 16,
+                                })
+                              : x.jsx(K_, { size: 16 }),
+                            x.jsx("span", { children: "Terbitkan Jadual" }),
+                          ],
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              n === "admin" &&
+                !b &&
+                x.jsxs("div", {
+                  className:
+                    "max-w-md mx-auto bg-white p-12 rounded-[3.5rem] shadow-2xl border border-zinc-200 text-center animate-fadeIn mt-12 relative overflow-hidden",
+                  children: [
+                    x.jsx("div", {
+                      className: "absolute top-0 left-0 w-full h-2 bg-zinc-900",
+                    }),
+                    x.jsx("div", {
+                      className:
+                        "w-20 h-20 bg-zinc-900 text-white rounded-[2.5rem] flex items-center justify-center mx-auto mb-8 shadow-xl border-4 border-white",
+                      children: x.jsx(LM, { size: 36 }),
+                    }),
+                    x.jsxs("div", {
+                      className: "space-y-2 mb-10",
+                      children: [
+                        x.jsx("h2", {
+                          className:
+                            "text-3xl font-black uppercase tracking-tight text-zinc-900 font-display",
+                          children: "ADMIN ACCESS",
+                        }),
+                        x.jsxs("p", {
+                          className:
+                            "text-[10px] font-bold text-zinc-400 uppercase tracking-widest leading-relaxed",
+                          children: [
+                            "Identity verification required ",
+                            x.jsx("br", {}),
+                            " to access armada controls.",
+                          ],
+                        }),
+                      ],
+                    }),
+                    x.jsxs("form", {
+                      onSubmit: Na,
+                      className: "space-y-4",
+                      children: [
+                        x.jsx("div", {
+                          className: "relative",
+                          children: x.jsx("input", {
+                            type: "password",
+                            className: `w-full p-6 bg-zinc-50 border-2 ${V ? "border-red-500" : "border-zinc-100"} rounded-[2rem] font-bold outline-none text-center focus:border-zinc-900 transition-all text-xs placeholder:text-zinc-300 shadow-inner`,
+                            placeholder: "ENTER ACCESS KEY",
+                            value: k,
+                            onChange: (j) => L(j.target.value),
+                          }),
+                        }),
+                        x.jsxs("button", {
+                          type: "submit",
+                          className:
+                            "w-full bg-zinc-900 text-white p-6 rounded-[2rem] font-bold uppercase tracking-widest shadow-xl hover:bg-zinc-800 active:scale-95 transition-all text-[11px] flex items-center justify-center gap-3",
+                          children: [
+                            "VERIFY IDENTITY ",
+                            x.jsx(Wne, { size: 18 }),
+                          ],
+                        }),
+                      ],
+                    }),
+                    V &&
+                      x.jsx("p", {
+                        className:
+                          "mt-6 text-[10px] font-bold text-red-500 uppercase tracking-widest animate-pulse",
+                        children: "Invalid access key provided",
+                      }),
+                  ],
+                }),
+              ne &&
+                x.jsx("div", {
+                  className:
+                    "fixed inset-0 z-[1000] bg-zinc-950/40 backdrop-blur-sm flex items-center justify-center animate-fadeIn",
+                  children: x.jsxs("div", {
+                    className:
+                      "bg-white p-12 rounded-[4rem] shadow-2xl flex flex-col items-center gap-8 border border-zinc-200",
+                    children: [
+                      x.jsxs("div", {
+                        className: "relative",
+                        children: [
+                          x.jsx("div", {
+                            className:
+                              "w-24 h-24 bg-blue-50 rounded-full animate-ping absolute inset-0 opacity-20",
+                          }),
+                          x.jsx("div", {
+                            className:
+                              "w-24 h-24 bg-white rounded-full flex items-center justify-center border-4 border-zinc-100 shadow-xl relative z-10",
+                            children: x.jsx(iv, {
+                              size: 40,
+                              className: "text-blue-600 animate-spin",
+                            }),
+                          }),
+                        ],
+                      }),
+                      x.jsxs("div", {
+                        className: "text-center space-y-2",
+                        children: [
+                          x.jsx("h3", {
+                            className:
+                              "text-2xl font-black uppercase tracking-tight text-zinc-900 font-display",
+                            children: "BISMILLAH",
+                          }),
+                          x.jsxs("p", {
+                            className:
+                              "text-[10px] font-bold text-zinc-400 uppercase tracking-widest leading-relaxed",
+                            children: [
+                              "Sabar itu indah, Sir Akmal sedang usahakan ",
+                              x.jsx("br", {}),
+                              " dokumen anda dengan teliti.",
+                            ],
+                          }),
+                        ],
+                      }),
+                    ],
+                  }),
+                }),
+              x.jsx("footer", {
+                className:
+                  "relative z-10 text-center py-20 opacity-30 no-print",
+                children: x.jsxs("p", {
+                  className:
+                    "text-[8px] font-black uppercase tracking-[0.5em] text-zinc-900 leading-loose",
+                  children: [
+                    "DUTY SEKOLAH TINTA V11 ",
+                    x.jsx("br", {}),
+                    x.jsx("span", {
+                      className: "opacity-50",
+                      children: "HAK MILIK TERPELIHARA SIR AKMAL",
+                    }),
+                  ],
+                }),
+              }),
+            ],
+          }),
+          xe &&
+            x.jsx("div", {
+              className:
+                "fixed inset-0 z-[300] bg-zinc-950/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6 animate-fadeIn",
+              children: x.jsxs("div", {
+                className:
+                  "bg-white max-w-xl w-full rounded-[2.5rem] sm:rounded-[3.5rem] shadow-2xl text-center relative overflow-hidden border border-zinc-200 animate-slide-up max-h-[90vh] overflow-y-auto",
+                children: [
+                  x.jsxs("div", {
+                    className:
+                      "bg-zinc-50 h-32 sm:h-44 flex flex-col items-center justify-center relative overflow-hidden shrink-0 border-b border-zinc-100",
+                    children: [
+                      x.jsx("div", {
+                        className:
+                          "absolute inset-0 bg-gradient-to-br from-blue-600/30 to-transparent opacity-50",
+                      }),
+                      x.jsx("div", {
+                        className:
+                          "absolute -top-10 -right-10 w-40 h-40 bg-white/5 rounded-full blur-3xl",
+                      }),
+                      x.jsx("div", {
+                        className: "relative z-10 scale-100 sm:scale-110",
+                        children: x.jsx("img", {
+                          src: c.logoUrl,
+                          className: "h-16 w-16 sm:h-24 sm:w-24 object-contain",
+                          alt: "Logo",
+                        }),
+                      }),
+                    ],
+                  }),
+                  x.jsxs("div", {
+                    className: "p-6 sm:p-12 space-y-6 sm:space-y-10",
+                    children: [
+                      x.jsxs("div", {
+                        className: "space-y-1.5 sm:space-y-3",
+                        children: [
+                          x.jsx("p", {
+                            className:
+                              "text-[7px] sm:text-[10px] font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] text-blue-600",
+                            children: "Terima Kasih Kerana Berkhidmat",
+                          }),
+                          x.jsxs("h2", {
+                            className:
+                              "text-lg sm:text-3xl font-black uppercase tracking-tighter text-zinc-900 leading-[0.9] sm:leading-tight font-display",
+                            children: [
+                              "DISMISSAL",
+                              x.jsx("br", {}),
+                              x.jsx("span", {
+                                className:
+                                  "text-zinc-400 text-[16px] sm:text-2xl",
+                                children: c.masterSubtitle,
+                              }),
+                            ],
+                          }),
+                        ],
+                      }),
+                      x.jsx("div", {
+                        className: "relative",
+                        children: x.jsxs("div", {
+                          className: `p-5 sm:p-8 rounded-[1.5rem] sm:rounded-[2.5rem] border flex flex-col gap-4 sm:gap-5 transition-all shadow-xl ${qn.isWorkingThisWeek ? "bg-emerald-600 text-white border-emerald-700" : "bg-red-600 text-white border-red-700"}`,
+                          children: [
+                            x.jsxs("div", {
+                              className: "flex items-center gap-4 sm:gap-6",
+                              children: [
+                                x.jsx("div", {
+                                  className:
+                                    "p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white/10 text-white shadow-inner border border-white/10 shrink-0",
+                                  children: qn.isWorkingThisWeek
+                                    ? x.jsx(Xf, {
+                                        size: 24,
+                                        className: "sm:w-8 sm:h-8",
+                                      })
+                                    : x.jsx(rv, {
+                                        size: 24,
+                                        className: "sm:w-8 sm:h-8",
+                                      }),
+                                }),
+                                x.jsxs("div", {
+                                  className: "text-left",
+                                  children: [
+                                    x.jsx("p", {
+                                      className:
+                                        "text-[7px] sm:text-[10px] font-black uppercase opacity-60 leading-none mb-1 sm:mb-2 tracking-widest",
+                                      children: "STATUS MINGGU INI:",
+                                    }),
+                                    x.jsx("h4", {
+                                      className:
+                                        "text-[17px] sm:text-2xl font-black uppercase tracking-tight font-display leading-tight",
+                                      children: qn.isWorkingThisWeek
+                                        ? `${c.masterSubtitle} BERTUGAS`
+                                        : `${c.masterSubtitle} REHAT`,
+                                    }),
+                                  ],
+                                }),
+                              ],
+                            }),
+                            qn.hasArrivalData &&
+                              x.jsxs("div", {
+                                className: `text-[8px] sm:text-[10px] font-bold uppercase py-1.5 sm:py-2 px-4 sm:px-5 rounded-full w-fit ${qn.isWorkingThisWeek ? "bg-emerald-800 text-white shadow-lg" : "bg-black/20 text-white"}`,
+                                children: [qn.startDate, " — ", qn.endDate],
+                              }),
+                          ],
+                        }),
+                      }),
+                      x.jsxs("button", {
+                        onClick: () => Ve(!1),
+                        className:
+                          "w-full bg-zinc-900 text-white py-4 sm:py-6 rounded-[1.5rem] sm:rounded-[2rem] font-bold uppercase tracking-[0.2em] shadow-xl hover:bg-zinc-800 active:scale-95 transition-all text-[9px] sm:text-[11px] flex items-center justify-center gap-2 sm:gap-3",
+                        children: [
+                          "MULA SEMAK JADUAL ",
+                          x.jsx(Ha, { size: 14, className: "sm:w-4 sm:h-4" }),
+                        ],
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+            }),
+          x.jsxs("button", {
+            onClick: () => Ln(!Ta),
+            className:
+              "dm-bot fixed bottom-8 right-8 z-[101] w-16 h-16 bg-zinc-900 text-white rounded-2xl flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all group no-print border-4 border-white ring-8 ring-zinc-900/5 overflow-hidden",
+            children: [
+              x.jsx("div", {
+                className:
+                  "absolute inset-0 bg-gradient-to-br from-blue-600/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity",
+              }),
+              Ta
+                ? x.jsx(Ap, { size: 28, className: "relative z-10" })
+                : x.jsx(PM, { size: 28, className: "relative z-10" }),
+            ],
+          }),
+          x.jsx("div", {
+            className: `dm-chat fixed bottom-28 right-8 z-[100] transition-all duration-500 transform ${Ta ? "translate-y-0 opacity-100 scale-100" : "translate-y-12 opacity-0 scale-95 pointer-events-none"}`,
+            children: x.jsxs("div", {
+              className:
+                "w-[340px] sm:w-[400px] h-[600px] bg-white/95 backdrop-blur-2xl rounded-[3rem] shadow-2xl border border-zinc-200 flex flex-col overflow-hidden relative",
+              children: [
+                x.jsx("div", {
+                  className:
+                    "absolute top-0 right-0 w-32 h-32 bg-blue-600/5 blur-3xl rounded-full",
+                }),
+                x.jsxs("div", {
+                  className:
+                    "bg-zinc-900 p-8 text-white flex items-center justify-between relative shadow-lg",
+                  children: [
+                    x.jsxs("div", {
+                      className: "flex items-center gap-4",
+                      children: [
+                        x.jsxs("div", {
+                          className:
+                            "w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center border border-white/10 relative",
+                          children: [
+                            x.jsx(PM, { size: 24 }),
+                            x.jsx("div", {
+                              className:
+                                "absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-zinc-900 animate-pulse",
+                            }),
+                          ],
+                        }),
+                        x.jsxs("div", {
+                          className: "space-y-1",
+                          children: [
+                            x.jsx("h4", {
+                              className:
+                                "text-xs font-black uppercase tracking-tight text-white font-display",
+                              children: "PEMBANTU DUTY",
+                            }),
+                            x.jsxs("p", {
+                              className:
+                                "text-[8px] font-bold text-zinc-500 uppercase tracking-widest flex items-center gap-1",
+                              children: [
+                                x.jsx("span", {
+                                  className:
+                                    "w-1.5 h-1.5 bg-green-500 rounded-full",
+                                }),
+                                " Online Assistant",
+                              ],
+                            }),
+                          ],
+                        }),
+                      ],
+                    }),
+                    x.jsx("button", {
+                      onClick: () => Ln(!1),
+                      className:
+                        "text-zinc-500 hover:text-white transition-colors",
+                      children: x.jsx(Ap, { size: 20 }),
+                    }),
+                  ],
+                }),
+                x.jsxs("div", {
+                  className:
+                    "flex-1 overflow-y-auto p-8 space-y-6 no-scrollbar bg-zinc-50/50 relative",
+                  children: [
+                    zn.length === 0 &&
+                      x.jsxs("div", {
+                        className:
+                          "h-full flex flex-col items-center justify-center text-center space-y-4 opacity-40",
+                        children: [
+                          x.jsx("div", {
+                            className: "p-4 bg-zinc-100 rounded-3xl",
+                            children: x.jsx(Ha, {
+                              size: 32,
+                              className: "text-zinc-600",
+                            }),
+                          }),
+                          x.jsxs("p", {
+                            className:
+                              "text-[10px] font-bold uppercase tracking-widest text-zinc-500",
+                            children: [
+                              "Tanya saya apa sahaja ",
+                              x.jsx("br", {}),
+                              "tentang jadual tugasan minggu ini.",
+                            ],
+                          }),
+                        ],
+                      }),
+                    zn.map((j, Y) =>
+                      x.jsx(
+                        "div",
+                        {
+                          className: `flex ${j.role === "user" ? "justify-end" : "justify-start"} animate-fadeIn`,
+                          children: x.jsx("div", {
+                            className: `max-w-[85%] p-5 text-[11px] leading-relaxed shadow-sm ${j.role === "user" ? "bg-zinc-900 text-white rounded-3xl rounded-br-none font-bold" : "bg-white text-zinc-700 border border-zinc-200 rounded-3xl rounded-bl-none font-bold"}`,
+                            children: j.text,
+                          }),
+                        },
+                        Y,
+                      ),
+                    ),
+                    vr &&
+                      x.jsx("div", {
+                        className: "flex justify-start animate-fadeIn",
+                        children: x.jsxs("div", {
+                          className:
+                            "bg-white p-4 rounded-2xl border border-zinc-200 shadow-sm flex gap-1.5",
+                          children: [
+                            x.jsx("span", {
+                              className:
+                                "w-1.5 h-1.5 bg-blue-600 rounded-full animate-bounce [animation-duration:0.6s]",
+                            }),
+                            x.jsx("span", {
+                              className:
+                                "w-1.5 h-1.5 bg-blue-600 rounded-full animate-bounce [animation-duration:0.6s] [animation-delay:0.2s]",
+                            }),
+                            x.jsx("span", {
+                              className:
+                                "w-1.5 h-1.5 bg-blue-600 rounded-full animate-bounce [animation-duration:0.6s] [animation-delay:0.4s]",
+                            }),
+                          ],
+                        }),
+                      }),
+                    x.jsx("div", {
+                      ref: (j) =>
+                        j == null
+                          ? void 0
+                          : j.scrollIntoView({ behavior: "smooth" }),
+                    }),
+                  ],
+                }),
+                x.jsxs("form", {
+                  onSubmit: Ra,
+                  className:
+                    "p-6 bg-white border-t border-zinc-100 flex gap-3 relative z-10",
+                  children: [
+                    x.jsx("input", {
+                      type: "text",
+                      placeholder: "Tanya tentang duty...",
+                      className:
+                        "flex-1 bg-zinc-50 p-5 rounded-2xl text-[11px] font-bold outline-none border border-zinc-200 focus:border-blue-500 transition-all placeholder:text-zinc-300",
+                      value: cl,
+                      onChange: (j) => Du(j.target.value),
+                    }),
+                    x.jsx("button", {
+                      type: "submit",
+                      className:
+                        "bg-zinc-900 text-white p-5 rounded-2xl shadow-xl hover:bg-zinc-800 disabled:opacity-50 active:scale-95 transition-all border border-zinc-800",
+                      disabled: vr || !cl.trim(),
+                      children: x.jsx(K_, { size: 20 }),
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          }),
+          it &&
+            x.jsx("div", {
+              className:
+                "fixed inset-0 bg-zinc-950/80 backdrop-blur-md z-[200] flex items-center justify-center p-4 animate-fadeIn no-print",
+              children: x.jsxs("div", {
+                className:
+                  "bg-white rounded-[2.5rem] w-full max-w-lg overflow-hidden shadow-2xl border border-zinc-100 flex flex-col relative animate-scaleUp",
+                children: [
+                  x.jsxs("div", {
+                    className:
+                      "bg-gradient-to-r from-zinc-900 to-zinc-950 p-6 sm:p-8 text-white relative",
+                    children: [
+                      x.jsx("div", {
+                        className:
+                          "absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-600 to-transparent opacity-50",
+                      }),
+                      x.jsxs("div", {
+                        className:
+                          "flex justify-between items-center relative z-10",
+                        children: [
+                          x.jsxs("div", {
+                            className: "flex items-center gap-3",
+                            children: [
+                              x.jsx("div", {
+                                className:
+                                  "p-2.5 bg-blue-600/20 text-blue-400 rounded-xl border border-blue-500/20 shrink-0",
+                                children: x.jsx(HM, {
+                                  size: 20,
+                                  className: "animate-pulse",
+                                }),
+                              }),
+                              x.jsxs("div", {
+                                className: "text-left",
+                                children: [
+                                  x.jsx("h3", {
+                                    className:
+                                      "font-black text-sm sm:text-base uppercase tracking-tight font-display italic",
+                                    children: "Panduan Pasang App",
+                                  }),
+                                  x.jsx("p", {
+                                    className:
+                                      "text-[9px] text-zinc-400 font-bold uppercase tracking-wider",
+                                    children:
+                                      "Alternatif Akses Terus Dari Telefon",
+                                  }),
+                                ],
+                              }),
+                            ],
+                          }),
+                          x.jsx("button", {
+                            onClick: () => pt(!1),
+                            className:
+                              "p-2 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-xl transition-all cursor-pointer border border-zinc-800",
+                            children: x.jsx(Ap, { size: 16 }),
+                          }),
+                        ],
+                      }),
+                    ],
+                  }),
+                  x.jsx("div", {
+                    className:
+                      "p-6 sm:p-8 space-y-6 overflow-y-auto max-h-[70vh] no-scrollbar",
+                    children: x.jsxs("div", {
+                      className: "space-y-4",
+                      children: [
+                        x.jsx("p", {
+                          className:
+                            "text-[11px] font-bold text-zinc-600 leading-relaxed text-left",
+                          children:
+                            "Jika butang pasang automatik tidak muncul pada peranti anda, anda boleh memasangnya secara manual menggunakan langkah mudah di bawah mengikut jenis pelayar/sistem operasi anda:",
+                        }),
+                        x.jsxs("div", {
+                          className:
+                            "p-4 bg-zinc-50 rounded-2xl border border-zinc-200/60 space-y-2.5 text-left",
+                          children: [
+                            x.jsxs("div", {
+                              className:
+                                "flex items-center gap-2 text-[10px] font-black uppercase text-zinc-900 tracking-wider",
+                              children: [
+                                x.jsx("span", {
+                                  className:
+                                    "w-2 h-2 rounded-full bg-emerald-500",
+                                }),
+                                "Android (Google Chrome / Brave / Edge)",
+                              ],
+                            }),
+                            x.jsxs("ol", {
+                              className:
+                                "list-decimal list-inside text-[11px] text-zinc-600 font-bold space-y-1.5 pl-1 leading-normal",
+                              children: [
+                                x.jsxs("li", {
+                                  children: [
+                                    "Ketik butang menu ",
+                                    x.jsx("span", {
+                                      className:
+                                        "bg-zinc-200 px-1.5 py-0.5 rounded text-zinc-800 font-black",
+                                      children: "⋮ (tiga titik)",
+                                    }),
+                                    " di penjuru atas kanan pelayar.",
+                                  ],
+                                }),
+                                x.jsxs("li", {
+                                  children: [
+                                    "Pilih ",
+                                    x.jsx("span", {
+                                      className: "text-blue-600 font-black",
+                                      children: '"Tambah ke Skrin Utama"',
+                                    }),
+                                    " (Add to Home screen) atau ",
+                                    x.jsx("span", {
+                                      className: "text-blue-600 font-black",
+                                      children: '"Pasang Aplikasi"',
+                                    }),
+                                    " (Install App).",
+                                  ],
+                                }),
+                                x.jsx("li", {
+                                  children:
+                                    "Sahkan pemasangan dan ikon aplikasi akan tertera pada skrin utama telefon anda!",
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                        x.jsxs("div", {
+                          className:
+                            "p-4 bg-zinc-50 rounded-2xl border border-zinc-200/60 space-y-2.5 text-left",
+                          children: [
+                            x.jsxs("div", {
+                              className:
+                                "flex items-center gap-2 text-[10px] font-black uppercase text-zinc-900 tracking-wider",
+                              children: [
+                                x.jsx("span", {
+                                  className: "w-2 h-2 rounded-full bg-blue-500",
+                                }),
+                                "iPhone / iPad (Safari)",
+                              ],
+                            }),
+                            x.jsxs("ol", {
+                              className:
+                                "list-decimal list-inside text-[11px] text-zinc-600 font-bold space-y-1.5 pl-1 leading-normal",
+                              children: [
+                                x.jsxs("li", {
+                                  children: [
+                                    "Ketik butang ",
+                                    x.jsx("span", {
+                                      className: "text-blue-600 font-black",
+                                      children: '"Kongsi" (Share)',
+                                    }),
+                                    " di bahagian bawah skrin (ikon petak dengan anak panah ke atas).",
+                                  ],
+                                }),
+                                x.jsxs("li", {
+                                  children: [
+                                    "Skrol ke bawah menu dan pilih ",
+                                    x.jsx("span", {
+                                      className: "text-blue-600 font-black",
+                                      children:
+                                        '"Tambah ke Skrin Utama" (Add to Home Screen)',
+                                    }),
+                                    ".",
+                                  ],
+                                }),
+                                x.jsxs("li", {
+                                  children: [
+                                    "Ketik ",
+                                    x.jsx("span", {
+                                      className: "text-blue-600 font-black",
+                                      children: '"Tambah" (Add)',
+                                    }),
+                                    " di penjuru atas kanan untuk mengesahkan.",
+                                  ],
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                        x.jsxs("div", {
+                          className:
+                            "p-4 bg-zinc-50 rounded-2xl border border-zinc-200/60 space-y-2.5 text-left",
+                          children: [
+                            x.jsxs("div", {
+                              className:
+                                "flex items-center gap-2 text-[10px] font-black uppercase text-zinc-900 tracking-wider",
+                              children: [
+                                x.jsx("span", {
+                                  className:
+                                    "w-2 h-2 rounded-full bg-indigo-500",
+                                }),
+                                "Komputer PC / Laptop",
+                              ],
+                            }),
+                            x.jsxs("ol", {
+                              className:
+                                "list-decimal list-inside text-[11px] text-zinc-600 font-bold space-y-1.5 pl-1 leading-normal",
+                              children: [
+                                x.jsxs("li", {
+                                  children: [
+                                    "Klik ikon ",
+                                    x.jsx("span", {
+                                      className: "text-blue-600 font-black",
+                                      children: '"Pasang"',
+                                    }),
+                                    " (ikon monitor dengan anak panah ke bawah) di bar alamat (address bar) di bahagian atas kanan.",
+                                  ],
+                                }),
+                                x.jsxs("li", {
+                                  children: [
+                                    "Sahkan dengan mengklik butang ",
+                                    x.jsx("span", {
+                                      className: "text-blue-600 font-black",
+                                      children: '"Pasang" (Install)',
+                                    }),
+                                    ".",
+                                  ],
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                      ],
+                    }),
+                  }),
+                  x.jsx("div", {
+                    className:
+                      "bg-zinc-50 p-6 border-t border-zinc-100 flex justify-end",
+                    children: x.jsx("button", {
+                      onClick: () => pt(!1),
+                      className:
+                        "bg-zinc-900 hover:bg-zinc-800 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all cursor-pointer shadow-lg",
+                      children: "Faham & Tutup",
+                    }),
+                  }),
+                ],
+              }),
+            }),
+          x.jsxs("button", {
+            onClick: $n,
+            className: `dm-up fixed bottom-8 right-28 z-[101] w-16 h-16 bg-blue-600 text-white rounded-2xl flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all group no-print border-4 border-white ring-8 ring-blue-600/5 overflow-hidden duration-300 ${he ? "translate-y-0 opacity-100" : "translate-y-12 opacity-0 pointer-events-none"}`,
+            title: "Scroll ke Atas",
+            children: [
+              x.jsx("div", {
+                className:
+                  "absolute inset-0 bg-gradient-to-br from-white/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity",
+              }),
+              x.jsx(Xne, {
+                size: 28,
+                className: "relative z-10 animate-bounce",
+              }),
+            ],
+          }),
+        ],
+      });
+    };
+  class XEe extends D.Component {
+    constructor(e) {
+      (super(e), (this.state = { hasError: !1 }));
+    }
+    static getDerivedStateFromError(e) {
+      return { hasError: !0, error: e };
+    }
+    componentDidCatch(e, n) {
+      console.error("Uncaught error:", e, n);
+    }
+    render() {
+      var e;
+      return this.state.hasError
+        ? x.jsx("div", {
+            style: {
+              minHeight: "100vh",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "20px",
+              fontFamily: "sans-serif",
+              backgroundColor: "#f8fafc",
+              color: "#1e293b",
+            },
+            children: x.jsxs("div", {
+              style: {
+                maxWidth: "480px",
+                width: "100%",
+                background: "#fff",
+                borderRadius: "1.5rem",
+                padding: "2rem",
+                boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.1)",
+                border: "1px solid #e2e8f0",
+                textAlign: "center",
+              },
+              children: [
+                x.jsx("h2", {
+                  style: {
+                    fontSize: "1.25rem",
+                    fontWeight: 800,
+                    marginBottom: "0.5rem",
+                    color: "#dc2626",
+                  },
+                  children: "Ralat Memuatkan Aplikasi",
+                }),
+                x.jsx("p", {
+                  style: {
+                    fontSize: "0.875rem",
+                    color: "#64748b",
+                    marginBottom: "1.5rem",
+                  },
+                  children:
+                    ((e = this.state.error) == null ? void 0 : e.message) ||
+                    "Sila muat semula halaman untuk memulihkan paparan.",
+                }),
+                x.jsx("button", {
+                  onClick: () => {
+                    (LS.clear(), remount());
+                  },
+                  style: {
+                    background: "#2563eb",
+                    color: "#fff",
+                    border: "none",
+                    padding: "0.75rem 1.5rem",
+                    borderRadius: "0.75rem",
+                    fontWeight: 700,
+                    fontSize: "0.875rem",
+                    cursor: "pointer",
+                  },
+                  children: "Muat Semula (Reload)",
+                }),
+              ],
+            }),
+          })
+        : this.props.children;
+    }
+  }
+  root = ReactDOM.createRoot(document.getElementById("root"));
+  remount();
+})();

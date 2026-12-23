@@ -1,0 +1,26 @@
+# Duty Master Sekolah Tinta
+
+Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam satu Google Sheet.
+
+| Fail | Kegunaan |
+|---|---|
+| `index.html`, `app.js`, `style.css` | Website |
+| `config.js` | URL sambungan ke Google Sheet |
+| `apps-script/Kod.gs` | Kod yang ditampal dalam Google Sheet (Extensions > Apps Script) |
+| `sw.js`, `manifest.webmanifest` | Pasang sebagai app, dan buka bila internet lemah |
+
+## Sambungkan Google Sheet
+
+1. Dalam Google Sheet data: **Extensions > Apps Script**. Tampal isi `apps-script/Kod.gs`, kemudian Save.
+2. **Deploy > New deployment > Web app**. Execute as: *Me*. Who has access: *Anyone*.
+3. Salin URL yang berakhir dengan `/exec` ke dalam `config.js`.
+4. Buka semula Google Sheet. Menu **Duty Master** digunakan untuk menetapkan password Admin dan Admin Master.
+
+Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments > Edit > New version**. URL kekal sama.
+
+## Data
+
+- Tab `Jadual`, `Guru` dan `Tetapan` ialah jadual yang cikgu nampak. Boleh diedit terus dalam Sheet; website mengemas kini dalam masa kira-kira satu minit.
+- Tab `Draf ...` ialah kerja admin yang belum diterbitkan.
+- Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
+- Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.
