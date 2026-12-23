@@ -4134,7 +4134,7 @@ body>div>img[src^="data:image/gif"]{display:inline!important}
 .dm-panel button:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}.dm-panel button:disabled{cursor:default}
 .dm-panel .foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}.dm-panel .foot button{background:#3f3f46;color:#fff;font-size:13px}.dm-panel .foot button:disabled{background:none;color:#a1a1aa;padding-left:0}.dm-panel .foot .del{background:none;color:#fca5a5}
 .dm-panel .foot span{margin-left:auto;font-size:12.5px;color:#a1a1aa}
-.dm-panel-on .dm-bar,.dm-ganti-on .dm-bar{display:none!important}
+.dm-panel-on .dm-bar,.dm-ganti-on .dm-bar,.dm-jadual-on .dm-bar{display:none!important}
 @media(max-width:719px){.dm-panel{padding:20px;border-radius:26px}.dm-panel ol{grid-template-columns:1fr;gap:10px}.dm-panel li{padding:16px}.dm-panel li p{margin:8px 0 12px}.dm-panel .foot span{margin-left:0;width:100%}}
 @media(max-width:767px){body.dm-panel-on .dm-bot,body.dm-ganti-on .dm-bot{bottom:16px!important}body.dm-panel-on .dm-up,body.dm-ganti-on .dm-up{bottom:78px!important}}
 /* preview bar: one bar stays on screen, not two on top of each other */
@@ -4175,3 +4175,18 @@ html,body{overflow-anchor:none}
 .dm-ganti .head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.dm-ganti .head h4{margin:0}
 .dm-ganti button.alt{color:#1d4ed8}.dm-ganti .swap{flex:0 1 340px}
 @media(max-width:719px){.dm-ganti .swap{flex:none}}
+.dm-jadual .head{margin:0}.dm-jadual .note{margin:14px 0}.dm-jadual .note p button{margin-top:4px}
+.dm-jadual .bulk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.dm-jadual .bulk>div{display:flex;flex-direction:column;padding:18px;border-radius:18px;background:#f4f4f5}
+.dm-jadual .bulk b{font:700 17px/1.3 Outfit,Inter,sans-serif}.dm-jadual .bulk span{flex:1;margin:4px 0 14px;font-size:13.5px;line-height:1.45;color:#52525b}.dm-jadual .bulk .act>*{flex:1}
+.dm-jadual button.pri{border-color:#1d4ed8;background:#1d4ed8;color:#fff}.dm-jadual button.wide{width:100%;margin-top:10px}
+.dm-jadual .tools{display:flex;gap:10px;margin-top:20px}.dm-jadual input[type=search],.dm-jadual input[type=time]{flex:1;min-width:0;min-height:44px;padding:0 14px;border:1px solid #a1a1aa;border-radius:12px;background:#fff;color:#18181b;font:500 16px/1.2 Inter,sans-serif}
+.dm-jadual .list{margin-top:12px}.dm-jadual .item>div:first-child{min-width:0}.dm-jadual .item b i{display:inline-block;margin-left:4px;padding:3px 8px;border-radius:7px;font:600 12px/1.2 Inter,sans-serif;background:#e4e4e7;color:#3f3f46}
+.dm-jadual .item b i.changed{background:#fef3c7;color:#78350f}.dm-jadual .item b i.same{background:#d1fae5;color:#064e3b}.dm-jadual .item .clash{color:#b91c1c;font-weight:600}
+.dm-jadual .bell{display:grid;grid-template-columns:90px 1fr 1fr;gap:10px;align-items:center;margin-top:10px;font-size:14px}.dm-jadual .draft .duty select{margin-top:0}
+dialog.dm-lihat{width:min(1100px,calc(100vw - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:14px;border:0;border-radius:18px;background:#fff}dialog.dm-lihat::backdrop{background:#000a}
+.dm-lihat .scroll{overflow:auto;max-height:calc(100dvh - 120px)}.dm-lihat svg{display:block;width:100%;min-width:760px;height:auto;font-family:Helvetica,Arial,sans-serif}
+.dm-lihat .act{display:flex;justify-content:flex-end;margin-top:12px}.dm-lihat button{min-height:44px;padding:0 20px;border-radius:12px;background:#1d4ed8;color:#fff;font:700 14px/1 Inter,sans-serif}
+@media(max-width:719px){.dm-jadual .bulk{grid-template-columns:minmax(0,1fr)}.dm-jadual .item .act button{padding:0 8px}}
+.dm-ganti textarea,.dm-ganti input[type=text]{display:block;width:100%;margin-top:6px;padding:12px 14px;border:1px solid #a1a1aa;border-radius:12px;background:#fff;color:#18181b;font:500 16px/1.5 Inter,sans-serif;resize:vertical}.dm-ganti textarea::placeholder,.dm-ganti input::placeholder{color:#71717a}
+.dm-ganti textarea:focus-visible,.dm-ganti input:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}.dm-ganti button.go.read{margin:10px 0 12px}.dm-ganti .list .head .act>*{flex:none}
+@media(max-width:719px){.dm-ganti .list .head{flex-wrap:wrap}}

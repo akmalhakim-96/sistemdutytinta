@@ -405,8 +405,7 @@
     if (!roster) return "Jadual belum dimuatkan. Cuba sebentar lagi.";
     const week = applySubs(roster.slots, roster.subs, now);
     const name = (i) => (roster.teachers.find((t) => t.id === i) || {}).name,
-      who = (s) =>
-        namesOf(s, name) || emptyLabel(s);
+      who = (s) => namesOf(s, name) || emptyLabel(s);
     const line = (s, d) =>
       `${d ? HARI_BM[s.day] + ", " : ""}${DUTY_NAMES[s.categoryId]}, ${s.time}, ${s.location}`;
     const at = (s) => DAYS.indexOf(s.day) * 1440 + (slotMins(s.time) || [0])[0],
@@ -456,9 +455,7 @@
     if (day || cat) {
       const d = day || now.day || "Monday",
         l = sorted(
-          week.filter(
-            (s) => s.day === d && (!cat || s.categoryId === cat),
-          ),
+          week.filter((s) => s.day === d && (!cat || s.categoryId === cat)),
         );
       return l.length
         ? `Hari ${HARI_BM[d]}:\n${l.map((s) => `• ${line(s)}: ${who(s)}`).join("\n")}`
@@ -892,11 +889,17 @@
   // Who can stand in on `date`: free that day, then fewest recent replacements, then fewest weekly duties.
   // People with another duty that day come last, marked `at`, for use when no one is free.
   // A name in brackets such as "TC ENGLISH (F)" is a post without a person yet, so it is not suggested.
-  const standIns = (slots, subs, teachers, date, absent) => {
+  // `order` gives the numbers to sort by before that, smallest first: see `order` in SubPanel.
+  const byOrder = (a, b) => a.reduce((n, v, i) => n || v - b[i], 0);
+  const weekOf = (d) => {
+    const q = new Date(d + "T00:00:00Z");
+    q.setUTCDate(q.getUTCDate() - ((q.getUTCDay() + 6) % 7));
+    return q.toISOString().slice(0, 10);
+  };
+  const standIns = (slots, subs, teachers, date, absent, order = () => []) => {
     const day = DAYS[new Date(date + "T00:00:00Z").getUTCDay() - 1],
       on = applySubs(slots, subs, null, date).filter(
-        (s) =>
-          s.day === day && (s.categoryId !== "arrival" || s.date === date),
+        (s) => s.day === day && (s.categoryId !== "arrival" || s.date === date),
       ),
       away = new Set([
         ...absent,
@@ -914,9 +917,11 @@
           (s) => s.categoryId !== "arrival" && s.teacherIds.includes(t.id),
         ).length,
         times: subs.filter((g) => g.in === t.id).length,
+        order: order(t.id, date),
       }))
       .sort(
         (a, b) =>
+          byOrder(a.order, b.order) ||
           a.at.length - b.at.length ||
           a.times - b.times ||
           (a.t.light ? 1 : 0) - (b.t.light ? 1 : 0) ||
@@ -954,7 +959,7 @@
     return lines;
   };
   const TITLES = /^(tc|teacher|cikgu|cik|sir|us|u|ust|ustaz|ustzh|ustazah)$/;
-  // Spelling as it sounds: Syuhada and Shuhada, Izzaty and Izaty, Hussain and Husain
+  // Spelling as it sounds: "sy" and "sh" are one, and a doubled letter counts once
   const sound = (t) =>
     t
       .toLowerCase()
@@ -987,9 +992,8 @@
   // Words that come before the name a teacher is called by
   const FORENAME =
     /^(siti|nur|nor|nurul|noor|wan|nik|muhammad|muhamad|mohammad|mohamad|mohamed|mohd|muhd|md|ahmad|abdul|putera|puteri|intan|ku|tengku|syed|sharifah|syarifah)$/i;
-  // -> { ids, unsure: [["Tc Shu", id]], unknown: ["Tc Lina"], date, dated }
-  const findAbsent = (lines, teachers, dates) => {
-    const people = teachers
+  const callNames = (teachers) =>
+    teachers
       .filter((t) => !/\(/.test(t.name))
       .map((t) => {
         const w = t.name.split(/\s+/);
@@ -998,26 +1002,37 @@
           key: sound(TITLES.test(w[0].toLowerCase()) && w[1] ? w[1] : w[0]),
         };
       });
+  // Whose full name is this? The first word that is a teacher's name counts, also when written as one with
+  // Nur or Noor. A name after some other name may be the father's, so then it is not sure.
+  const whoIs = (full, people) => {
+    const w = (full.match(/[A-Za-z']+/g) || []).filter(
+      (x) => !TITLES.test(x.toLowerCase()),
+    );
+    let at = -1,
+      who = [];
+    while (!who.length && ++at < w.length) {
+      const k = sound(w[at]);
+      who = people.filter(
+        (q) => q.key === k || q.key === k.replace(/^(nur|nor)/, ""),
+      );
+    }
+    return {
+      ids: who.map((q) => q.id),
+      sure: who.length === 1 && w.slice(0, at).every((x) => FORENAME.test(x)),
+    };
+  };
+  // -> { ids, unsure: [[text, id]], unknown: [text], date, dated }
+  const findAbsent = (lines, teachers, dates) => {
+    const people = callNames(teachers);
     const ids = new Set(),
       unsure = new Map(),
       unknown = new Set();
     const relief = reliefNames(lines);
     for (const full of relief || []) {
-      const w = full.match(/[A-Za-z']+/g) || [];
-      let at = -1,
-        who = [];
-      // the first word that is a teacher's name, also when written as one with Nur or Noor
-      while (!who.length && ++at < w.length) {
-        const k = sound(w[at]);
-        who = people.filter(
-          (q) => q.key === k || q.key === k.replace(/^(nur|nor)/, ""),
-        );
-      }
-      if (!who.length) unknown.add(full);
-      // a name after some other name may be the father's
-      else if (who.length > 1 || !w.slice(0, at).every((x) => FORENAME.test(x)))
-        who.forEach((q) => unsure.set(q.id, full));
-      else ids.add(who[0].id);
+      const who = whoIs(full, people);
+      if (!who.ids.length) unknown.add(full);
+      else if (who.sure) ids.add(who.ids[0]);
+      else who.ids.forEach((i) => unsure.set(i, full));
     }
     let skip = 0;
     for (const line of relief ? [] : lines) {
@@ -1065,7 +1080,9 @@
       text = (relief ? lines.slice(0, 3) : lines).join("\n"),
       found = [
         ...text.matchAll(/\b(\d{1,2})[/.-](\d{1,2})[/.-](?:20)?(\d{2})\b/g),
-        ...text.matchAll(/\b(\d{1,2})\.?\s+([A-Za-z]{3})[a-z]*\.?,?\s+20(\d{2})\b/g),
+        ...text.matchAll(
+          /\b(\d{1,2})\.?\s+([A-Za-z]{3})[a-z]*\.?,?\s+20(\d{2})\b/g,
+        ),
       ].map((m) => {
         const q = m[2].toLowerCase(),
           mo = +m[2] || Math.max(MONTHS.indexOf(q), EN.indexOf(q)) + 1;
@@ -1126,7 +1143,8 @@
     return [
       `*DUTY HARI ${HARI_BM[day].toUpperCase()}* (${date.split("-").reverse().join("/")})`,
       ...groups.map(
-        (g) => `*${DUTY_NAMES[g.id].toUpperCase()}*\n${g.l.map(line).join("\n")}`,
+        (g) =>
+          `*${DUTY_NAMES[g.id].toUpperCase()}*\n${g.l.map(line).join("\n")}`,
       ),
       `Jadual penuh: ${location.origin + location.pathname}`,
     ].join("\n\n");
@@ -1164,7 +1182,160 @@
   };
 
   // ---- Admin: teachers who are away for one day, one or many at once ----
+  // The teachers' timetables, class relief and who has an email. Only for admin; null until loaded.
+  // A teacher in the timetable who has no duty is known here as "n:" and the name in the timetable.
+  let guru = null,
+    guruError = null;
+  const guruSet = (r) => {
+    const time = (q) => ({
+      ...q,
+      mula: J.mins(q.mula),
+      tamat: J.mins(q.tamat),
+    });
+    guru = {
+      ...guru,
+      ...(r.rows && {
+        rows: r.rows.map((q) => ({ ...time(q), who: q.id || "n:" + q.nama })),
+      }),
+      ...(r.relief && { relief: r.relief.map(time) }),
+      ...(r.cuti && { cuti: r.cuti }),
+      ...(r.email && {
+        email: Object.fromEntries(r.email.map((e) => [e.id, e])),
+      }),
+    };
+    guruError = null;
+    dispatchEvent(new Event("dm-guru"));
+  };
+  const guruLoad = async () => {
+    try {
+      guruSet(await call({ aksi: "jadualGuru", token }));
+    } catch (e) {
+      guruError = e;
+      dispatchEvent(new Event("dm-guru"));
+      throw e;
+    }
+  };
+  const useGuru = () => {
+    const [, set] = D.useState(0);
+    D.useEffect(() => {
+      const f = () => set((n) => n + 1);
+      addEventListener("dm-guru", f);
+      return () => removeEventListener("dm-guru", f);
+    }, []);
+    return guru;
+  };
+  const J = window.JadualGuru;
+  const overlap = (a, b) => a[0] < b[1] && b[0] < a[1];
+
+  // A list as typed in WhatsApp: "Relief 4/12", then "1. TC Nama time off (P1-P4)", "2. Sir Nama - mc"
+  // -> { found: [{ who, part }], unsure: [[text, who]], unknown: [text], date, dated }
+  const OFFICIAL =
+    /kursus|course|rasmi|official|mesyuarat|meeting|bengkel|workshop|training/i;
+  const readList = (text, teachers, rows, dates) => {
+    const people = callNames(teachers),
+      extra = [...new Set(rows.filter((q) => !q.id).map((q) => q.nama))].map(
+        (n) => ({
+          id: "n:" + n,
+          words: (n.match(/[A-Za-z']+/g) || []).map((w) =>
+            sound(w).replace(/^(nur|nor)(?=.{3})/, ""),
+          ),
+        }),
+      );
+    const found = [],
+      unsure = [],
+      unknown = [];
+    let dated = "",
+      date = "";
+    for (const raw of text.split(/\n/)) {
+      const line = raw
+        .replace(/[\u200b-\u200f\u2060\ufeff*_]/g, "")
+        .replace(/\u00a0/g, " ")
+        .trim();
+      if (!line) continue;
+      const item = /^(\d{1,2}\s*[.)]|[-•])\s*/.exec(line),
+        d = !item && /\b(\d{1,2})\s*[/.-]\s*(\d{1,2})\b/.exec(line);
+      if (d) {
+        const end = `-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`;
+        dated = `${d[1]}/${d[2]}`;
+        date = dates.find((q) => q.endsWith(end)) || "";
+        continue;
+      }
+      if (!item && /relief|tidak hadir|absent|cuti hari|^tarikh/i.test(line))
+        continue;
+      const full = line.slice(item ? item[0].length : 0),
+        p =
+          /\bp\s*(\d{1,2})(?:\s*(?:-|–|to|hingga|sampai)\s*p?\s*(\d{1,2}))?/i.exec(
+            full,
+          ),
+        part = p ? [+p[1], +(p[2] || p[1])].sort((a, b) => a - b) : null;
+      const w = (
+        full
+          .replace(
+            /^(t|c|s|u|tc|teacher|cikgu|cik|sir|ust|ustaz|ustzh|ustazah)\.?\s+/i,
+            "",
+          )
+          .split(
+            /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|el|al|kursus|course|sakit|half day|separuh)\b/i,
+          )[0]
+          .match(/[A-Za-z']+/g) || []
+      ).map(sound);
+      const label = full.split(/\(|\s[-–]/)[0].trim();
+      if (!w.length) {
+        unknown.push(label || line);
+        continue;
+      }
+      let who = "",
+        maybe = "",
+        sure = true;
+      const one = whoIs(w.join(" "), people);
+      if (one.ids.length === 1) {
+        who = one.ids[0];
+        sure = one.sure;
+      } else {
+        const inTable = extra.filter((q) =>
+          q.words.includes(w[0].replace(/^(nur|nor)(?=.{3})/, "")),
+        );
+        if (inTable.length === 1) who = inTable[0].id;
+        else {
+          const near = people.filter(
+            (q) =>
+              (w[0].length > 2 && q.key.startsWith(w[0])) ||
+              (w[0].length > 4 && q.key.length > 4 && oneOff(w[0], q.key)),
+          );
+          if (near.length === 1) {
+            // one letter off may well be someone else, so that is only asked, not marked away
+            if (near[0].key.startsWith(w[0])) who = near[0].id;
+            else maybe = near[0].id;
+            sure = false;
+          }
+        }
+      }
+      if (!who) {
+        const m = teachers.find((t) => t.id === maybe);
+        unknown.push(label + (m ? ` (mungkin ${m.name}?)` : ""));
+        continue;
+      }
+      const why = full
+        .slice(label.length)
+        .replace(/\(?\s*\bp\s*\d.*$/i, "")
+        .replace(/[()]/g, "")
+        .replace(/^[\s\-–:,]+|\s+$/g, "");
+      const said =
+        /\b(time ?off|mc|cuti.*|emergency.*|el|al|kursus.*|course.*|sakit|half day|separuh hari)\b/i.exec(
+          full.replace(/\(.*$/, ""),
+        );
+      found.push({ who, part, why: why || (said ? said[0].trim() : "") });
+      if (!sure) unsure.push([label, who]);
+    }
+    return { found, unsure, unknown, date, dated };
+  };
+
   const SubPanel = ({ slots, subs, teachers, now }) => {
+    const G = useGuru(),
+      table = (G && G.rows) || [];
+    D.useEffect(() => {
+      guruLoad().catch(() => {});
+    }, []);
     // while this panel is in view, the floating draft buttons would only cover it
     const ref = D.useRef(null);
     D.useEffect(() => {
@@ -1185,22 +1356,42 @@
       [busy, setBusy] = D.useState(""),
       [read, setRead] = D.useState(null),
       [edit, setEdit] = D.useState(""),
+      [text, setText] = D.useState(""),
+      [part, setPart] = D.useState({}), // who is away for some periods only: { id: [1, 4] }
+      [why, setWhy] = D.useState({}), // the reason, as typed
+      [cpick, setCpick] = D.useState({}), // class relief chosen by hand
+      [memo, setMemo] = D.useState({}),
       [done, setDone] = D.useState("");
-    const name = (i) => (teachers.find((t) => t.id === i) || {}).name;
+    const name = (i) =>
+      String(i).startsWith("n:")
+        ? i.slice(2)
+        : (teachers.find((t) => t.id === i) || {}).name;
     const names = (l) => l.map(name).filter(Boolean).join(", ");
     const dm = (d) => d.split("-").reverse().slice(0, 2).join("/"),
       dayOf = (d) => DAYS[new Date(d + "T00:00:00Z").getUTCDay() - 1];
     // Everyone known to be away on a date, also those without a duty, so that they are never suggested
-    const [gone, setGone] = D.useState(() => {
+    const [goneHere, setGone] = D.useState(() => {
       try {
         return JSON.parse(LS.getItem("away")) || {};
       } catch {
         return {};
       }
     });
+    const gone = { ...goneHere };
+    ((G && G.cuti) || []).forEach((g) => {
+      if (!g.waktu) gone[g.tarikh] = [...(gone[g.tarikh] || []), g.id];
+    });
+    const forget = (d, id) => {
+      const g = {
+        ...goneHere,
+        [d]: (goneHere[d] || []).filter((i) => i !== id),
+      };
+      setGone(g);
+      LS.setItem("away", JSON.stringify(g));
+    };
     const remember = (d, ids) => {
       const g = Object.fromEntries(
-        Object.entries(gone).filter(([k]) => k >= now.date),
+        Object.entries(goneHere).filter(([k]) => k >= now.date),
       );
       g[d] = [...new Set([...(g[d] || []), ...ids])];
       setGone(g);
@@ -1216,13 +1407,31 @@
       if (d.getUTCDay() % 6) dates.push(d.toISOString().slice(0, 10));
     const on = dates.includes(date) ? date : dates[0],
       day = dayOf(on);
+    // Minutes someone away for some periods is gone; null when the bells are not known
+    const goneAt = (i) => {
+      if (!part[i]) return [0, 1440];
+      const l = table.filter(
+        (q) =>
+          q.hari === day && +q.waktu >= part[i][0] && +q.waktu <= part[i][1],
+      );
+      return l.length
+        ? [
+            Math.min(...l.map((q) => q.mula)),
+            Math.max(...l.map((q) => q.tamat)),
+          ]
+        : null;
+    };
+    const isAway = (i, t) => {
+      const g = goneAt(i);
+      return !g || !t || overlap(g, t);
+    };
     const rows = applySubs(slots, subs, now, on)
       .filter(
         (s) => s.day === day && (s.categoryId !== "arrival" || s.date === on),
       )
       .flatMap((s) =>
         s.teacherIds
-          .filter((i) => away.includes(i))
+          .filter((i) => away.includes(i) && isAway(i, slotMins(s.time)))
           // when the absent one was already standing in, the new person stands in for the original teacher
           .map((i) => ({
             key: s.id + "|" + i,
@@ -1235,22 +1444,189 @@
         (a, b) =>
           (slotMins(a.s.time) || [9999])[0] - (slotMins(b.s.time) || [9999])[0],
       );
-    const people = standIns(slots, subs, teachers, on, [
-      ...away,
-      ...(gone[on] || []),
-    ]);
-    const canDo = (s) => people.filter((f) => !clash(s.time, f.at));
+    const relief = (G && G.relief) || [];
+    const leave = (G && G.cuti) || [];
+    const turns = (i, d) =>
+      subs.filter((g) => g.in === i && weekOf(g.date) === weekOf(d)).length +
+      relief.filter((g) => g.in === i && weekOf(g.tarikh) === weekOf(d)).length;
+    // Leave taken in the last 60 days and not yet paid back. Each day away adds one, each time standing in
+    // after it takes one off. Official duty such as a course does not count.
+    const owed = {},
+      events = [
+        ...leave
+          .filter((g) => !OFFICIAL.test(g.sebab))
+          .map((g) => ({ d: g.tarikh, i: g.id, n: 1 })),
+        ...subs.map((g) => ({ d: g.date, i: g.in, n: -1 })),
+        ...relief.map((g) => ({ d: g.tarikh, i: g.in, n: -1 })),
+      ].sort((a, b) => a.d.localeCompare(b.d) || b.n - a.n);
+    events.forEach((e) => {
+      owed[e.i] = Math.max(0, (owed[e.i] || 0) + e.n);
+    });
+    // Whose turn is it? Not twice on one day; then who owes most for leave; then who has not stood in that week.
+    // `more` counts the turns already given in the list on screen.
+    const order = (i, d, more = 0) => [
+      more +
+        subs.filter((g) => g.in === i && g.date === d).length +
+        relief.filter((g) => g.in === i && g.tarikh === d).length,
+      -Math.max(0, (owed[i] || 0) - more),
+      turns(i, d) + more,
+    ];
+    const turnText = (i, o) =>
+      (owed[i] ? `cuti belum diganti ${owed[i]} kali, ` : "") +
+      (o[2] ? `sudah ganti ${o[2]} kali minggu itu` : "belum ganti minggu itu");
+    const people = standIns(
+      slots,
+      subs,
+      teachers,
+      on,
+      [...away, ...(gone[on] || [])],
+      order,
+    );
+    // someone in class at that time cannot stand in
+    const inClass = (i, d, t) =>
+      !!t &&
+      table.some(
+        (q) =>
+          q.who === i && q.hari === dayOf(d) && overlap([q.mula, q.tamat], t),
+      );
+    const inRelief = (i, d, t) =>
+      !!t &&
+      relief.some(
+        (q) => q.in === i && q.tarikh === d && overlap([q.mula, q.tamat], t),
+      );
+    const canDo = (s) =>
+      people.filter(
+        (f) =>
+          !clash(s.time, f.at) &&
+          !inClass(f.t.id, on, slotMins(s.time)) &&
+          !inRelief(f.t.id, on, slotMins(s.time)),
+      );
     // One person for each duty; "" means nobody yet. A choice made by hand comes first.
     const chosen = {},
       used = new Set(Object.values(pick).filter(Boolean));
     rows.forEach((r) => {
       const f =
-        r.key in pick
-          ? null
-          : canDo(r.s).find((q) => !used.has(q.t.id));
+        r.key in pick ? null : canDo(r.s).find((q) => !used.has(q.t.id));
       chosen[r.key] = r.key in pick ? pick[r.key] : f ? f.t.id : "";
       if (f) used.add(f.t.id);
     });
+    // ---- Classes of the absent teachers, one row for each period ----
+    const reliefKey = (q) => [q.tarikh, q.mula, q.out].join("|");
+    const lessons = table
+      .filter(
+        (q) =>
+          q.hari === day &&
+          away.includes(q.who) &&
+          isAway(q.who, [q.mula, q.tamat]) &&
+          !relief.some(
+            (g) => g.tarikh === on && g.mula === q.mula && g.out === q.who,
+          ),
+      )
+      .map((q) => ({ ...q, key: q.who + "|" + q.mula }))
+      .sort((a, b) => a.mula - b.mula || a.nama.localeCompare(b.nama));
+    const staff = [...new Set(table.map((q) => q.who))],
+      dutyThen = applySubs(
+        slots,
+        [
+          ...subs,
+          ...rows
+            .filter((r) => chosen[r.key])
+            .map((r) => ({
+              slotId: r.s.id,
+              date: on,
+              out: r.out,
+              in: chosen[r.key],
+            })),
+        ],
+        now,
+        on,
+      ).filter(
+        (s) => s.day === day && (s.categoryId !== "arrival" || s.date === on),
+      );
+    const absent = new Set([...away, ...(gone[on] || [])]);
+    // Free in that period, on the date; those who have not stood in that week first, then fewest lately, then fewest classes that day
+    const freeFor = (d, t, out, taken, skip, duties) =>
+      staff
+        .filter(
+          (i) =>
+            i !== out &&
+            !skip.has(i) &&
+            !/\(/.test(name(i) || "(") &&
+            !inClass(i, d, t) &&
+            !inRelief(i, d, t) &&
+            !taken.some((q) => q.in === i && overlap(q.t, t)) &&
+            !duties.some((s) => {
+              const m = slotMins(s.time);
+              return s.teacherIds.includes(i) && m && overlap(m, t);
+            }),
+        )
+        .map((i) => ({
+          i,
+          order: order(
+            i,
+            d,
+            taken.filter((q) => q.in === i).length +
+              (d === on ? rows.filter((r) => chosen[r.key] === i).length : 0),
+          ),
+          times: relief.filter((q) => q.in === i).length,
+          load: table.filter((q) => q.who === i && q.hari === dayOf(d)).length,
+        }))
+        .sort(
+          (a, b) =>
+            byOrder(a.order, b.order) ||
+            a.times - b.times ||
+            a.load - b.load ||
+            name(a.i).localeCompare(name(b.i)),
+        );
+    const cls = {},
+      taken = [],
+      SPECIAL = { x: "Cancelled", c: "Combine" };
+    // choices made by hand hold their place before the rest is filled in
+    lessons.forEach((q) => {
+      const v = cpick[q.key];
+      if (v === undefined) return;
+      const t = [q.mula, q.tamat],
+        ok =
+          !v ||
+          SPECIAL[v] ||
+          freeFor(on, t, q.who, taken, absent, dutyThen).some((f) => f.i === v);
+      if (!ok) return;
+      cls[q.key] = v;
+      if (v && !SPECIAL[v]) taken.push({ in: v, t, key: q.key });
+    });
+    lessons.forEach((q) => {
+      if (q.key in cls) return;
+      const t = [q.mula, q.tamat],
+        f = freeFor(on, t, q.who, taken, absent, dutyThen)[0];
+      cls[q.key] = f ? f.i : "";
+      if (f) taken.push({ in: f.i, t, key: q.key });
+    });
+    const freeLabel = (f) =>
+      `${name(f.i)} (${turnText(f.i, f.order)}, ${f.load} kelas hari itu)`;
+    const newRelief = lessons
+      .filter((q) => cls[q.key])
+      .map((q) => ({
+        tarikh: on,
+        waktu: q.waktu,
+        mula: J.hhmm(q.mula),
+        tamat: J.hhmm(q.tamat),
+        out: q.who,
+        outNama: name(q.who) || q.nama,
+        subjek: q.subjek,
+        kelas: q.kelas,
+        in: cls[q.key],
+        inNama: SPECIAL[cls[q.key]] || name(cls[q.key]),
+        nota: cls[q.key] === "c" ? memo[q.key] || "" : "",
+      }));
+    const keepLeave = (add, drop) =>
+      call({ aksi: "simpanCuti", token, tambah: add, buang: drop }).then(
+        guruSet,
+      );
+    const keepRelief = (add, drop) =>
+      call({ aksi: "simpanRelief", token, tambah: add, buang: drop }).then(
+        guruSet,
+      );
+
     const choose = (key, id) => {
       const next = { ...chosen, [key]: id },
         other = id && Object.keys(chosen).find((k) => chosen[k] === id);
@@ -1263,12 +1639,33 @@
       return `${s.time}, ${s.location}${l && l.toUpperCase() !== s.location.toUpperCase() ? ` (${l})` : ""}`;
     };
     const label = (f) =>
-      `${f.t.name} (${f.at.length ? "ada duty lain hari itu" : `${f.week} duty seminggu`}${f.times ? `, sudah ganti ${f.times} kali` : ""})`;
+      `${f.t.name} (${turnText(f.t.id, f.order)}, ${f.at.length ? "ada duty lain hari itu" : `${f.week} duty seminggu`})`;
     const change = (ids, keep) => {
       setAway(ids);
       setPick({});
+      setCpick({});
       setDone("");
       if (!keep) setRead(null);
+    };
+    const paste = () => {
+      const r = readList(text, teachers, table, dates);
+      if (r.date) setDate(r.date);
+      change([...new Set([...away, ...r.found.map((q) => q.who)])], true);
+      setPart((p) => ({
+        ...p,
+        ...Object.fromEntries(r.found.map((q) => [q.who, q.part])),
+      }));
+      setWhy((p) => ({
+        ...p,
+        ...Object.fromEntries(r.found.map((q) => [q.who, q.why])),
+      }));
+      setRead({
+        ...r,
+        ids: r.found.map((q) => q.who),
+        list: true,
+        noTable: !table.length,
+        dated: r.dated && !r.date ? r.dated : "",
+      });
     };
     const upload = async (e) => {
       const file = e.target.files[0];
@@ -1325,14 +1722,51 @@
         in: chosen[r.key],
       }));
     const save = async () => {
-      const ids = away;
-      const ok = await run(
-        (l) => [...l.filter((g) => !add.some((a) => same(a, g))), ...add],
-        `Siap. ${add.length} duty pada ${HARI_BM[day]} ${dm(on)} sudah ada pengganti, dan semua cikgu sudah nampak. Tekan WhatsApp untuk hantar ke group.`,
-      );
-      if (!ok) return;
+      const ids = away.filter((i) => !part[i]),
+        fresh = newRelief;
+      const say = [
+        add.length && `${add.length} duty`,
+        fresh.length && `${fresh.length} kelas`,
+      ]
+        .filter(Boolean)
+        .join(" dan ");
+      if (G) {
+        setBusy("save");
+        try {
+          await keepLeave(
+            away.map((i) => ({
+              tarikh: on,
+              id: i,
+              nama: name(i),
+              sebab: why[i] || "",
+              waktu: part[i] ? `P${part[i][0]}-P${part[i][1]}` : "",
+            })),
+            [],
+          );
+          if (fresh.length) await keepRelief(fresh, []);
+        } catch (e) {
+          setBusy("");
+          return void (await uiAlert("Tidak dapat disimpan: " + e.message));
+        }
+        setBusy("");
+      }
+      const text = !say
+        ? `Siap. Cuti pada ${HARI_BM[day]} ${dm(on)} sudah direkod.`
+        : `Siap. ${say} pada ${HARI_BM[day]} ${dm(on)} sudah ada pengganti${add.length ? ", dan semua cikgu sudah nampak duty itu di website" : ""}. Tekan WhatsApp untuk hantar ke group.`;
+      if (add.length) {
+        const ok = await run(
+          (l) => [...l.filter((g) => !add.some((a) => same(a, g))), ...add],
+          text,
+        );
+        if (!ok) return;
+      } else setDone(text);
       remember(on, ids);
       setAway([]);
+      setPart({});
+      setWhy({});
+      setCpick({});
+      setMemo({});
+      setText("");
       setRead(null);
     };
     const cancel = async (g) => {
@@ -1356,23 +1790,125 @@
           a.date.localeCompare(b.date) ||
           (slotMins(a.s.time) || [9999])[0] - (slotMins(b.s.time) || [9999])[0],
       );
-    const groups = [...new Set(coming.map((g) => g.date))].map((d) => ({
-      d,
-      l: coming.filter((g) => g.date === d),
-    }));
-    const wa = ({ d, l }) =>
+    const comingRelief = relief
+      .filter((g) => g.tarikh >= now.date)
+      .sort((a, b) => a.mula - b.mula || a.outNama.localeCompare(b.outNama));
+    const groups = [
+      ...new Set([
+        ...coming.map((g) => g.date),
+        ...comingRelief.map((g) => g.tarikh),
+        ...leave.filter((g) => g.tarikh >= now.date).map((g) => g.tarikh),
+      ]),
+    ]
+      .sort()
+      .map((d) => ({
+        d,
+        l: coming.filter((g) => g.date === d),
+        c: comingRelief.filter((g) => g.tarikh === d),
+        a: leave.filter((g) => g.tarikh === d),
+      }));
+    const bell = (g) => `P${g.waktu} (${J.show(g.mula)}-${J.show(g.tamat)})`,
+      result = (g) =>
+        g.in === "x"
+          ? "Cancelled"
+          : g.in === "c"
+            ? "Combine" + (g.nota ? " " + g.nota : "")
+            : name(g.in) || g.inNama;
+    const swapRelief = async (g, to) => {
+      setBusy("save");
+      try {
+        await keepRelief(
+          to
+            ? [
+                {
+                  ...g,
+                  mula: J.hhmm(g.mula),
+                  tamat: J.hhmm(g.tamat),
+                  in: to,
+                  inNama: SPECIAL[to] || name(to),
+                  nota: "",
+                },
+              ]
+            : [],
+          [reliefKey({ ...g, mula: J.hhmm(g.mula) })],
+        );
+        setEdit("");
+        setDone(
+          to ? "Relief kelas sudah ditukar." : "Relief kelas sudah dibatalkan.",
+        );
+      } catch (e) {
+        await uiAlert("Tidak dapat disimpan: " + e.message);
+      } finally {
+        setBusy("");
+      }
+    };
+    const reliefPdf = (q) =>
+      savePdf(
+        J.reliefPdf({
+          title: `${HARI_BM[dayOf(q.d)]}, ${q.d.split("-").reverse().map(Number).join("/")}`,
+          absent: [
+            ...new Set([
+              ...q.a.map((g) => name(g.id) || g.nama),
+              ...q.c.map((g) => g.outNama),
+              ...q.l.map((g) => name(g.out)),
+            ]),
+          ],
+          classes: q.c.map((g) => ({
+            out: g.outNama,
+            cells: [
+              `P${g.waktu}  ${J.show(g.mula)}-${J.show(g.tamat)}`,
+              g.subjek,
+              g.kelas,
+              result(g),
+            ],
+          })),
+          duties: q.l.map((g) => ({
+            out: name(g.out),
+            cells: [
+              g.s.time,
+              DUTY_NAMES[g.s.categoryId],
+              g.s.location,
+              name(g.in),
+            ],
+          })),
+        }),
+        `Relief ${q.d}.pdf`,
+      );
+    const wa = ({ d, l, c }) =>
       "https://wa.me/?text=" +
       encodeURIComponent(
         [
-          `*GANTI DUTY HARI ${HARI_BM[dayOf(d)].toUpperCase()}* (${d.split("-").reverse().join("/")})`,
+          ...(c.length
+            ? [
+                `*RELIEF KELAS HARI ${HARI_BM[dayOf(d)].toUpperCase()}* (${d.split("-").reverse().join("/")})`,
+                ...[...new Set(c.map((g) => g.out))].map((o) =>
+                  [
+                    `*${c.find((g) => g.out === o).outNama}* tidak hadir`,
+                    ...c
+                      .filter((g) => g.out === o)
+                      .map(
+                        (g) =>
+                          `${bell(g)} ${[g.subjek, g.kelas].filter(Boolean).join(", ")}: *${result(g)}*`,
+                      ),
+                  ].join("\n"),
+                ),
+              ]
+            : []),
+          l.length &&
+            `*GANTI DUTY HARI ${HARI_BM[dayOf(d)].toUpperCase()}* (${d.split("-").reverse().join("/")})`,
           ...l.map(
             (g) =>
               `*${DUTY_NAMES[g.s.categoryId].toUpperCase()}*, ${where(g.s)}\n*${name(g.in)}* ganti ${name(g.out)}`,
           ),
           "Terima kasih cikgu.",
-        ].join("\n\n"),
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       );
-    const idle = away.filter((i) => !rows.some((r) => r.i === i)),
+    const idle = away.filter(
+        (i) =>
+          !rows.some((r) => r.i === i) && !lessons.some((q) => q.who === i),
+      ),
       covered = idle.filter((i) =>
         subs.some((g) => g.date === on && g.out === i),
       ),
@@ -1384,7 +1920,32 @@
       h(
         "p",
         { className: "lead" },
-        "Muat naik PDF senarai cikgu yang tidak hadir, atau pilih nama sendiri. Sistem cadangkan pengganti untuk semua duty mereka hari itu. Jadual mingguan tidak berubah.",
+        table.length
+          ? "Tampal senarai cikgu yang tidak hadir. Sistem cadangkan pengganti untuk semua kelas dan duty mereka hari itu. Jadual mingguan tidak berubah."
+          : "Tampal senarai cikgu yang tidak hadir. Sistem cadangkan pengganti untuk semua duty mereka hari itu. Jadual mingguan tidak berubah.",
+      ),
+      h(
+        "label",
+        { className: "paste" },
+        "Senarai tidak hadir",
+        h("textarea", {
+          rows: 6,
+          value: text,
+          disabled: !!busy,
+          placeholder:
+            "Relief 4/12\n1. TC Nama - mc\n2. Sir Nama time off (P1-P4)",
+          onChange: (e) => setText(e.target.value),
+        }),
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          className: "go read",
+          disabled: !!busy || !text.trim(),
+          onClick: paste,
+        },
+        "Baca senarai",
       ),
       h(
         "label",
@@ -1395,7 +1956,7 @@
           disabled: !!busy,
           onChange: upload,
         }),
-        busy === "read" ? "Membaca PDF..." : "Muat naik PDF",
+        busy === "read" ? "Membaca PDF..." : "Atau muat naik PDF relief",
       ),
       read &&
         h(
@@ -1410,8 +1971,8 @@
                 "p",
                 null,
                 read.ids.length
-                  ? `${read.ids.length} nama dijumpai dalam PDF. Semak nama di bawah dahulu.`
-                  : "Tiada nama cikgu dijumpai dalam PDF ini. Pilih nama di bawah.",
+                  ? `${read.ids.length} nama dijumpai dalam ${read.list ? "senarai" : "PDF"}. Semak nama di bawah dahulu.`
+                  : `Tiada nama cikgu dijumpai dalam ${read.list ? "senarai" : "PDF"} ini. Pilih nama di bawah.`,
               ),
           read.unsure &&
             read.unsure.length > 0 &&
@@ -1427,14 +1988,18 @@
             h(
               "p",
               null,
-              "Tiada dalam senarai duty: " + read.unknown.join(", ") + ".",
+              (read.list && table.length
+                ? "Tiada dalam senarai duty atau jadual guru: "
+                : "Tiada dalam senarai duty: ") +
+                read.unknown.join(", ") +
+                ".",
             ),
           read.dated &&
             !read.date &&
             h(
               "p",
               null,
-              `Tarikh dalam PDF ialah ${dm(read.dated)}, bukan dalam 10 hari sekolah akan datang. Pilih hari yang betul di bawah.`,
+              `Tarikh dalam ${read.list ? "senarai" : "PDF"} ialah ${read.list ? read.dated : dm(read.dated)}, bukan dalam 10 hari sekolah akan datang. Pilih hari yang betul di bawah.`,
             ),
         ),
       h(
@@ -1475,6 +2040,7 @@
               onChange: (e) => {
                 setDate(e.target.value);
                 setPick({});
+                setCpick({});
                 setDone("");
               },
             },
@@ -1496,7 +2062,9 @@
             h(
               "li",
               { key: i },
-              name(i),
+              name(i) +
+                (part[i] ? ` (P${part[i][0]}-P${part[i][1]})` : "") +
+                (why[i] ? `, ${why[i]}` : ""),
               h(
                 "button",
                 {
@@ -1514,11 +2082,17 @@
             ),
           ),
         ),
+      away.some((i) => part[i] && !goneAt(i)) &&
+        h(
+          "p",
+          { className: "note warn", role: "status" },
+          "Ada cikgu yang cuti beberapa waktu sahaja, tetapi masa setiap waktu belum diketahui kerana jadual guru belum dimuat naik. Semua duty mereka hari itu disenaraikan. Untuk duty di luar waktu cuti, pilih Belum ada pengganti.",
+        ),
       none.length > 0 &&
         h(
           "p",
           { className: "note", role: "status" },
-          `Tiada duty pada ${HARI_BM[day]} ${dm(on)}, jadi tak perlu ganti: ${names(none)}.`,
+          `Tiada ${table.length ? "kelas atau " : ""}duty pada ${HARI_BM[day]} ${dm(on)}, jadi tak perlu ganti: ${names(none)}.`,
         ),
       covered.length > 0 &&
         h(
@@ -1561,20 +2135,72 @@
           ),
         ),
       ),
-      rows.length > 0 &&
+      lessons.length > 0 &&
+        h("h4", { className: "sub" }, `${lessons.length} kelas perlu relief`),
+      lessons.map((q) => {
+        const t = [q.mula, q.tamat],
+          v = cls[q.key];
+        return h(
+          "div",
+          { className: "duty kelas" + (v ? "" : " empty"), key: q.key },
+          h(
+            "div",
+            null,
+            h("b", null, `${bell(q)} ${q.kelas}`),
+            h("span", null, `${q.subjek}, ${name(q.who)} tidak hadir`),
+          ),
+          h(
+            "label",
+            null,
+            "Relief oleh",
+            h(
+              "select",
+              {
+                value: v,
+                disabled: !!busy,
+                onChange: (e) =>
+                  // the other suggestions stay as they are
+                  setCpick({ ...cls, [q.key]: e.target.value }),
+              },
+              freeFor(
+                on,
+                t,
+                q.who,
+                taken.filter((k) => k.key !== q.key),
+                absent,
+                dutyThen,
+              ).map((f) => h("option", { key: f.i, value: f.i }, freeLabel(f))),
+              h("option", { value: "x" }, "Cancelled"),
+              h("option", { value: "c" }, "Combine"),
+              h("option", { value: "" }, "Belum ada pengganti"),
+            ),
+            v === "c" &&
+              h("input", {
+                type: "text",
+                placeholder: "Gabung dengan kelas mana?",
+                "aria-label": "Gabung dengan kelas mana?",
+                value: memo[q.key] || "",
+                onChange: (e) => setMemo({ ...memo, [q.key]: e.target.value }),
+              }),
+          ),
+        );
+      }),
+      (rows.length > 0 || lessons.length > 0 || (G && away.length > 0)) &&
         h(
           "button",
           {
             type: "button",
             className: "go",
-            disabled: !!busy || !add.length,
+            disabled: !!busy || !(G || add.length + newRelief.length),
             onClick: save,
           },
           busy === "save"
             ? "Menyimpan..."
-            : add.length > 1
-              ? `Simpan semua ganti (${add.length})`
-              : "Simpan ganti",
+            : add.length + newRelief.length > 1
+              ? `Simpan semua ganti (${add.length + newRelief.length})`
+              : add.length + newRelief.length
+                ? "Simpan ganti"
+                : "Simpan rekod cuti",
         ),
       done && h("p", { className: "note ok", role: "status" }, done),
       groups.map((q) =>
@@ -1585,17 +2211,145 @@
             "div",
             { className: "head" },
             h("h4", null, `Ganti ${HARI_BM[dayOf(q.d)]} ${dm(q.d)}`),
-            h(
-              "a",
-              {
-                className: "dm-wa",
-                href: wa(q),
-                target: "_blank",
-                rel: "noopener",
-              },
-              q.l.length > 1 ? `WhatsApp semua (${q.l.length})` : "WhatsApp",
-            ),
+            q.l.length + q.c.length > 0 &&
+              h(
+                "div",
+                { className: "act" },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "alt",
+                    onClick: () => reliefPdf(q),
+                  },
+                  "PDF",
+                ),
+                h(
+                  "a",
+                  {
+                    className: "dm-wa",
+                    href: wa(q),
+                    target: "_blank",
+                    rel: "noopener",
+                  },
+                  q.l.length + q.c.length > 1
+                    ? `WhatsApp semua (${q.l.length + q.c.length})`
+                    : "WhatsApp",
+                ),
+              ),
           ),
+          q.a.length > 0 &&
+            h(
+              "ul",
+              { className: "chips", "aria-label": "Cuti direkod" },
+              q.a.map((g) =>
+                h(
+                  "li",
+                  { key: g.id },
+                  (name(g.id) || g.nama) +
+                    (g.waktu ? ` (${g.waktu})` : "") +
+                    (g.sebab ? `, ${g.sebab}` : ""),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: !!busy,
+                      "aria-label": "Buang rekod cuti " + g.nama,
+                      onClick: async () => {
+                        if (
+                          !(await uiConfirm(
+                            `Buang rekod cuti ${g.nama} pada ${dm(q.d)}?\n\nGanti yang sudah disimpan tidak berubah.`,
+                          ))
+                        )
+                          return;
+                        setBusy("save");
+                        try {
+                          await keepLeave([], [g.tarikh + "|" + g.id]);
+                          forget(g.tarikh, g.id);
+                        } catch (e) {
+                          await uiAlert("Tidak dapat disimpan: " + e.message);
+                        } finally {
+                          setBusy("");
+                        }
+                      },
+                    },
+                    "×",
+                  ),
+                ),
+              ),
+            ),
+          q.c.map((g) => {
+            const key = "k" + reliefKey(g);
+            return h(
+              "div",
+              { className: "item", key },
+              h(
+                "div",
+                null,
+                h("b", null, `${bell(g)} ${g.kelas}: ${result(g)}`),
+                h("span", null, `${g.subjek}, ${g.outNama} tidak hadir`),
+              ),
+              edit === key
+                ? h(
+                    "label",
+                    { className: "swap" },
+                    "Tukar kepada",
+                    h(
+                      "select",
+                      {
+                        value: "",
+                        disabled: !!busy,
+                        autoFocus: true,
+                        onChange: (e) =>
+                          e.target.value ? swapRelief(g, e.target.value) : 0,
+                      },
+                      h("option", { value: "" }, "Pilih"),
+                      freeFor(
+                        g.tarikh,
+                        [g.mula, g.tamat],
+                        g.out,
+                        [],
+                        new Set([...(gone[g.tarikh] || []), g.in]),
+                        applySubs(slots, subs, now, g.tarikh).filter(
+                          (s) =>
+                            s.day === dayOf(g.tarikh) &&
+                            (s.categoryId !== "arrival" || s.date === g.tarikh),
+                        ),
+                      ).map((f) =>
+                        h("option", { key: f.i, value: f.i }, freeLabel(f)),
+                      ),
+                      g.in !== "x" && h("option", { value: "x" }, "Cancelled"),
+                      g.in !== "c" && h("option", { value: "c" }, "Combine"),
+                    ),
+                  )
+                : h(
+                    "div",
+                    { className: "act" },
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "alt",
+                        disabled: !!busy,
+                        onClick: () => setEdit(key),
+                      },
+                      "Tukar",
+                    ),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        disabled: !!busy,
+                        onClick: async () =>
+                          (await uiConfirm(
+                            `Batalkan relief ini?\n\n${bell(g)} ${g.kelas}`,
+                          )) && swapRelief(g, ""),
+                      },
+                      "Batal",
+                    ),
+                  ),
+            );
+          }),
           q.l.map((g) => {
             const key = g.slotId + g.date + g.out;
             return h(
@@ -1622,11 +2376,20 @@
                           e.target.value ? swap(g, e.target.value) : 0,
                       },
                       h("option", { value: "" }, "Pilih nama cikgu"),
-                      standIns(slots, subs, teachers, g.date, [
-                        g.in,
-                        ...(gone[g.date] || []),
-                      ])
-                        .filter((f) => !clash(g.s.time, f.at))
+                      standIns(
+                        slots,
+                        subs,
+                        teachers,
+                        g.date,
+                        [g.in, ...(gone[g.date] || [])],
+                        order,
+                      )
+                        .filter(
+                          (f) =>
+                            !clash(g.s.time, f.at) &&
+                            !inClass(f.t.id, g.date, slotMins(g.s.time)) &&
+                            !inRelief(f.t.id, g.date, slotMins(g.s.time)),
+                        )
                         .map((f) =>
                           h("option", { key: f.t.id, value: f.t.id }, label(f)),
                         ),
@@ -1663,6 +2426,645 @@
   };
 
   // ---- Admin: change the roster in three steps ----
+  // ---- Jadual guru: upload the teachers' timetables, put the current duties in, hand them out ----
+  const TimetablePanel = ({ slots, teachers, now }) => {
+    const [open, setOpen] = D.useState(false),
+      [draft, setDraft] = D.useState(null), // an upload that is not saved yet
+      [busy, setBusy] = D.useState(""),
+      [note, setNote] = D.useState(null),
+      [see, setSee] = D.useState(null),
+      [find, setFind] = D.useState("");
+    const data = useGuru(),
+      ref = D.useRef(null);
+    // while the list is open and in view, the floating draft buttons would only cover it
+    D.useEffect(() => {
+      const o = new IntersectionObserver(([e]) =>
+        document.body.classList.toggle(
+          "dm-jadual-on",
+          open && e.isIntersecting,
+        ),
+      );
+      o.observe(ref.current);
+      return () => {
+        o.disconnect();
+        document.body.classList.remove("dm-jadual-on");
+      };
+    }, [open]);
+    const fail = (e) =>
+      setNote({
+        bad: true,
+        old: /Permintaan tidak dikenali/.test(e.message),
+        text: e.message,
+      });
+    const work = async (what, f) => {
+      setBusy(what);
+      setNote(null);
+      try {
+        await f();
+      } catch (e) {
+        fail(e);
+      } finally {
+        setBusy("");
+      }
+    };
+    const load = () => work("load", guruLoad);
+    const rows = (data && data.rows) || [],
+      name = (i) => (teachers.find((t) => t.id === i) || {}).name;
+    const today = now.date.split("-").reverse().map(Number).join("/");
+
+    const upload = (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      work("read", async () => {
+        const people = callNames(teachers);
+        let r;
+        try {
+          r = await J.read(file, (n) => whoIs(n, people).sure);
+        } catch (x) {
+          console.error(x);
+          throw new Error(
+            "Fail ini tidak dapat dibaca. Guna fail XML dari aSc, atau PDF jadual waktu guru.",
+          );
+        }
+        if (!r.rows.length)
+          throw new Error(
+            r.scan
+              ? "PDF ini ialah gambar atau hasil scan, jadi jadualnya tidak dapat dibaca. Guna fail XML atau PDF terus dari aSc."
+              : "Tiada jadual guru dijumpai dalam fail ini. Setiap muka PDF perlu ada seorang guru, dengan hari di tepi dan waktu di atas.",
+          );
+        const map = {},
+          used = {},
+          check = [];
+        [...new Set(r.names.concat(r.rows.map((q) => q.nama)))].forEach((n) => {
+          const w = whoIs(n, people),
+            id = w.ids.length === 1 && !used[w.ids[0]] ? w.ids[0] : "";
+          map[n] = id;
+          if (id) used[id] = 1;
+          if (!id || !w.sure) check.push(n);
+        });
+        const bells = {};
+        r.rows.forEach((q) => {
+          if (q.mula === null || q.tamat === null || q.mula === undefined)
+            bells[q.waktu] = ["", ""];
+        });
+        setDraft({ ...r, map, check, bells, file: file.name });
+      });
+    };
+    const noBell = draft ? Object.keys(draft.bells) : [];
+    const twice = draft
+      ? Object.values(draft.map).filter((v, i, a) => v && a.indexOf(v) !== i)
+      : [];
+    const ready =
+      draft &&
+      !twice.length &&
+      noBell.every((w) => {
+        const [a, b] = draft.bells[w].map(J.mins);
+        return a !== null && b > a;
+      });
+    const save = () =>
+      work("save", async () => {
+        const send = draft.rows.map((q) => {
+          const b = draft.bells[q.waktu],
+            [a, z] = b ? b.map(J.mins) : [q.mula, q.tamat];
+          return {
+            ...q,
+            id: draft.map[q.nama],
+            mula: J.hhmm(a),
+            tamat: J.hhmm(z),
+          };
+        });
+        guruSet(await call({ aksi: "simpanJadualGuru", token, rows: send }));
+        setDraft(null);
+        setNote({
+          text: "Jadual guru sudah disimpan. Duty semasa sudah dimasukkan ke dalam jadual setiap cikgu.",
+        });
+      });
+
+    // Where each teacher stands: what they hold now against what they were last given
+    const list = !data
+      ? []
+      : teachers.map((t) => {
+          const rec = J.recordOf(t.id, slots, rows),
+            mail = data.email[t.id] || {};
+          let old = null;
+          try {
+            old = JSON.parse(mail.rekod);
+          } catch {}
+          const add = old ? rec.d.filter((x) => !old.d.includes(x)) : [],
+            gone = old ? old.d.filter((x) => !rec.d.includes(x)) : [];
+          return {
+            t,
+            rec,
+            mail,
+            add,
+            gone,
+            state: !old
+              ? "new"
+              : add.length || gone.length || old.j !== rec.j
+                ? "changed"
+                : "same",
+            lessons: rows.some((q) => q.id === t.id),
+            bad: J.clashes(J.lessonsOf(t.id, rows), J.dutiesOf(t.id, slots)),
+          };
+        });
+    const changed = list.filter((q) => q.state === "changed"),
+      fresh = list.filter((q) => q.state === "new"),
+      rank = { changed: 0, new: 1, same: 2 },
+      shown = list
+        .filter((q) => q.t.name.toLowerCase().includes(find.toLowerCase()))
+        .sort((a, b) => rank[a.state] - rank[b.state]);
+    const opt = { slots, rows, date: today };
+    const fileOf = (t) => `Jadual ${t.name.replace(/[^\w ()-]/g, "")}.pdf`;
+    const mark = async (people, how) => {
+      const before = Object.fromEntries(
+        people.map((q) => [
+          q.t.id,
+          q.mail.rekod
+            ? { rekod: q.mail.rekod, diberi: q.mail.diberi, cara: q.mail.cara }
+            : null,
+        ]),
+      );
+      const r = await call({
+        aksi: "tandaDiberi",
+        token,
+        cara: how,
+        rekod: Object.fromEntries(
+          people.map((q) => [q.t.id, { rekod: JSON.stringify(q.rec) }]),
+        ),
+      });
+      guruSet(r);
+      return before;
+    };
+    const download = (people, file) =>
+      work("pdf", async () => {
+        savePdf(
+          J.makePdf(
+            people.map((q) => q.t),
+            opt,
+          ),
+          file,
+        );
+        const before = await mark(people, "Muat turun");
+        setNote({
+          text: `${people.length === 1 ? people[0].t.name : people.length + " jadual"} sudah dimuat turun dan ditanda sudah diberi.`,
+          undo: before,
+        });
+      });
+    const undo = (before) =>
+      work("undo", async () => {
+        const r = await call({ aksi: "tandaDiberi", token, rekod: before });
+        guruSet(r);
+        setNote({ text: "Tanda sudah diberi dibatalkan." });
+      });
+    const email = async (people) => {
+      const to = people.filter((q) => q.mail.ada),
+        no = people.filter((q) => !q.mail.ada);
+      if (!to.length)
+        return void setNote({
+          bad: true,
+          text: 'Belum ada alamat email. Isi dalam Google Sheet, tab "Email Guru", kemudian tekan Muat semula.',
+        });
+      if (
+        !(await uiConfirm(
+          `Hantar jadual kepada ${to.length === 1 ? to[0].t.name : to.length + " cikgu"} melalui email?` +
+            (no.length
+              ? `\n\nTiada email, tidak dihantar: ${no.map((q) => q.t.name).join(", ")}.`
+              : ""),
+        ))
+      )
+        return;
+      await work("mail", async () => {
+        const bad = [];
+        let sent = 0;
+        for (const q of to) {
+          setBusy(
+            `Menghantar ${sent + bad.length + 1} daripada ${to.length}...`,
+          );
+          try {
+            const r = await call({
+              aksi: "hantarJadual",
+              token,
+              id: q.t.id,
+              fail: fileOf(q.t),
+              rekod: JSON.stringify(q.rec),
+              pdf: J.makePdf([q.t], opt).output("datauristring").split(",")[1],
+              teks: [
+                `Salam ${q.t.name},`,
+                "",
+                "Bersama ini jadual waktu cikgu yang sudah ada duty terkini.",
+                "",
+                ...(q.rec.d.length
+                  ? ["Duty seminggu:", ...q.rec.d.map((x) => "- " + x)]
+                  : ["Tiada duty minggu ini."]),
+                "",
+                "Terima kasih.",
+              ].join("\n"),
+            });
+            sent++;
+            guruSet(r);
+          } catch (e) {
+            bad.push([q.t.name, e.message]);
+            // nothing further can go out once the session or the daily limit has ended
+            if (/Sesi admin|Had email|tidak dikenali|dihubungi/.test(e.message))
+              break;
+          }
+        }
+        setNote({
+          bad: bad.length > 0,
+          old: bad.some((b) => /tidak dikenali/.test(b[1])),
+          text:
+            `${sent} daripada ${to.length} email sudah dihantar.` +
+            (bad.length
+              ? " Tidak berjaya: " +
+                bad.map((b) => `${b[0]} (${b[1]})`).join("; ")
+              : ""),
+        });
+      });
+    };
+    const off = !!busy;
+    const button = (label, fn, cls, dis) =>
+      h(
+        "button",
+        { type: "button", className: cls, disabled: off || dis, onClick: fn },
+        label,
+      );
+    const picker = (label) =>
+      h(
+        "label",
+        { className: "pdf" + (off ? " on" : "") },
+        h("input", {
+          type: "file",
+          accept: ".xml,.pdf,text/xml,application/pdf",
+          disabled: off,
+          onChange: upload,
+        }),
+        busy === "read" ? "Membaca jadual..." : label,
+      );
+    const duty = (l) => l.join("; ");
+    return h(
+      "section",
+      {
+        className: "dm-ganti dm-jadual",
+        "aria-labelledby": "dm-jadual-t",
+        ref,
+      },
+      h(
+        "div",
+        { className: "head" },
+        h("h3", { id: "dm-jadual-t" }, "Jadual guru"),
+        button(
+          open ? "Tutup" : "Buka",
+          () => {
+            setOpen(!open);
+            if (!open && !data) load();
+          },
+          "alt",
+        ),
+      ),
+      h(
+        "p",
+        { className: "lead" },
+        "Muat naik jadual waktu semua cikgu. Sistem masukkan duty semasa ke dalam jadual masing-masing, sedia untuk dicetak atau diemail.",
+      ),
+      open &&
+        h(
+          D.Fragment,
+          null,
+          busy === "load" &&
+            h("p", { className: "note", role: "status" }, "Memuatkan..."),
+          note &&
+            h(
+              "div",
+              {
+                className: "note " + (note.bad ? "warn" : "ok"),
+                role: "status",
+              },
+              note.old
+                ? h(
+                    D.Fragment,
+                    null,
+                    h(
+                      "p",
+                      null,
+                      "Kod dalam Google Sheet perlu dikemas kini dahulu, sekali sahaja.",
+                    ),
+                    h(
+                      "p",
+                      null,
+                      "Buka Google Sheet, Extensions, Apps Script. Tampal Kod.gs yang baru, Save, kemudian Deploy, Manage deployments, Edit, New version.",
+                    ),
+                  )
+                : h("p", null, note.text),
+              note.undo &&
+                h(
+                  "p",
+                  null,
+                  button(
+                    "Belum beri, batalkan tanda",
+                    () => undo(note.undo),
+                    "alt",
+                  ),
+                ),
+            ),
+          !draft &&
+            data &&
+            picker(
+              rows.length
+                ? "Ganti dengan jadual baru (XML atau PDF)"
+                : "Muat naik jadual guru (XML atau PDF)",
+            ),
+          !data && !off && button("Cuba semula", load, "alt"),
+
+          draft &&
+            h(
+              "div",
+              { className: "draft" },
+              h(
+                "div",
+                { className: "note" },
+                h(
+                  "p",
+                  null,
+                  `${Object.keys(draft.map).length} jadual dibaca, ${Object.values(draft.map).filter(Boolean).length} dipadankan dengan senarai duty.`,
+                ),
+                draft.missed &&
+                  draft.missed.length > 0 &&
+                  h(
+                    "p",
+                    null,
+                    `Muka ${draft.missed.join(", ")} dalam PDF tidak dapat dibaca.`,
+                  ),
+                draft.guess &&
+                  h(
+                    "p",
+                    null,
+                    "Garisan petak tidak jelas dalam PDF ini, jadi kelas dua waktu mungkin terbaca satu waktu. Semak jadual selepas simpan, atau guna fail XML.",
+                  ),
+              ),
+              noBell.length > 0 &&
+                h(
+                  D.Fragment,
+                  null,
+                  h(
+                    "h4",
+                    { className: "sub" },
+                    "Fail ini tiada masa. Isi masa setiap waktu.",
+                  ),
+                  noBell.map((w) =>
+                    h(
+                      "div",
+                      { key: w, className: "bell" },
+                      h("b", null, "Waktu " + w),
+                      [0, 1].map((k) =>
+                        h("input", {
+                          key: k,
+                          type: "time",
+                          "aria-label": `Waktu ${w} ${k ? "tamat" : "mula"}`,
+                          value: draft.bells[w][k],
+                          onChange: (e) => {
+                            const v = [...draft.bells[w]];
+                            v[k] = e.target.value;
+                            setDraft({
+                              ...draft,
+                              bells: { ...draft.bells, [w]: v },
+                            });
+                          },
+                        }),
+                      ),
+                    ),
+                  ),
+                ),
+              draft.check.length > 0 &&
+                h(
+                  D.Fragment,
+                  null,
+                  h(
+                    "h4",
+                    { className: "sub" },
+                    `Pastikan ${draft.check.length} nama ini`,
+                  ),
+                  draft.check.map((n) =>
+                    h(
+                      "label",
+                      { key: n, className: "duty" },
+                      h("b", null, n),
+                      h(
+                        "select",
+                        {
+                          value: draft.map[n],
+                          onChange: (e) =>
+                            setDraft({
+                              ...draft,
+                              map: { ...draft.map, [n]: e.target.value },
+                            }),
+                        },
+                        h("option", { value: "" }, "Tiada dalam senarai duty"),
+                        teachers.map((t) =>
+                          h("option", { key: t.id, value: t.id }, t.name),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              twice.length > 0 &&
+                h(
+                  "p",
+                  { className: "note warn" },
+                  `Dipilih dua kali: ${[...new Set(twice)].map(name).join(", ")}.`,
+                ),
+              button(
+                busy === "save" ? "Menyimpan..." : "Simpan jadual guru",
+                save,
+                "go",
+                !ready,
+              ),
+              button("Batal", () => setDraft(null), "alt wide"),
+            ),
+
+          !draft &&
+            data &&
+            h(
+              D.Fragment,
+              null,
+              rows.length === 0 &&
+                h(
+                  "p",
+                  { className: "note" },
+                  "Jadual waktu belum dimuat naik. Buat masa ini, muat turun hanya mengandungi duty.",
+                ),
+              h(
+                "div",
+                { className: "bulk" },
+                h(
+                  "div",
+                  null,
+                  h("b", null, `Terjejas (${changed.length})`),
+                  h(
+                    "span",
+                    null,
+                    changed.length
+                      ? "Duty atau jadual sudah berubah sejak kali terakhir diberi."
+                      : "Tiada perubahan. Tidak perlu cetak semula.",
+                  ),
+                  h(
+                    "div",
+                    { className: "act" },
+                    button(
+                      "Muat turun",
+                      () => download(changed, "Jadual guru yang berubah.pdf"),
+                      "pri",
+                      !changed.length,
+                    ),
+                    button(
+                      "Email",
+                      () => email(changed),
+                      "alt",
+                      !changed.length,
+                    ),
+                  ),
+                ),
+                h(
+                  "div",
+                  null,
+                  h("b", null, `Semua cikgu (${list.length})`),
+                  h(
+                    "span",
+                    null,
+                    fresh.length
+                      ? `${fresh.length} cikgu belum pernah diberi jadual.`
+                      : "Semua cikgu sudah pernah diberi jadual.",
+                  ),
+                  h(
+                    "div",
+                    { className: "act" },
+                    button(
+                      "Muat turun",
+                      () => download(list, "Jadual semua guru.pdf"),
+                      "pri",
+                    ),
+                    button("Email", () => email(list), "alt"),
+                  ),
+                ),
+              ),
+              off &&
+                /^(pdf|undo|Menghantar)/.test(busy) &&
+                h(
+                  "p",
+                  { className: "note", role: "status" },
+                  /^M/.test(busy) ? busy : "Sebentar...",
+                ),
+              h(
+                "div",
+                { className: "tools" },
+                h("input", {
+                  type: "search",
+                  placeholder: "Cari nama cikgu",
+                  "aria-label": "Cari nama cikgu",
+                  value: find,
+                  onChange: (e) => setFind(e.target.value),
+                }),
+                button("Muat semula", load, "alt"),
+              ),
+              h(
+                "div",
+                { className: "list" },
+                shown.map((q) =>
+                  h(
+                    "div",
+                    { key: q.t.id, className: "item" },
+                    h(
+                      "div",
+                      null,
+                      h(
+                        "b",
+                        null,
+                        q.t.name,
+                        " ",
+                        h(
+                          "i",
+                          { className: q.state },
+                          {
+                            new: "Belum diberi",
+                            changed: "Berubah",
+                            same: "Terkini",
+                          }[q.state],
+                        ),
+                      ),
+                      q.add.length > 0 &&
+                        h("span", null, "Duty baru: " + duty(q.add)),
+                      q.gone.length > 0 &&
+                        h("span", null, "Dibuang: " + duty(q.gone)),
+                      q.state === "changed" &&
+                        !q.add.length &&
+                        !q.gone.length &&
+                        h("span", null, "Jadual waktu berubah"),
+                      q.bad.length > 0 &&
+                        h(
+                          "span",
+                          { className: "clash" },
+                          "Duty sama waktu dengan kelas: " +
+                            q.bad
+                              .map(
+                                ([d, l]) =>
+                                  `${HARI_BM[d.hari]} ${d.jenis} dengan ${[l.subjek, l.kelas].filter(Boolean).join(" ")}`,
+                              )
+                              .join("; "),
+                        ),
+                      rows.length > 0 &&
+                        !q.lessons &&
+                        h("span", null, "Tiada jadual waktu dalam fail"),
+                      q.mail.diberi &&
+                        h(
+                          "span",
+                          null,
+                          `${q.mail.cara || "Diberi"}: ${q.mail.diberi}`,
+                        ),
+                      !q.mail.ada && h("span", null, "Tiada email"),
+                    ),
+                    h(
+                      "div",
+                      { className: "act" },
+                      button("Lihat", () => setSee(q), "alt"),
+                      button(
+                        "Muat turun",
+                        () => download([q], fileOf(q.t)),
+                        "alt",
+                      ),
+                      button("Email", () => email([q]), "alt", !q.mail.ada),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ),
+      see &&
+        h(
+          "dialog",
+          {
+            className: "dm-lihat",
+            "aria-label": "Jadual " + see.t.name,
+            ref: (e) => e && !e.open && e.showModal(),
+            onClose: () => setSee(null),
+          },
+          h(
+            "div",
+            { className: "scroll" },
+            h(J.Preview, { h, person: see.t, data: opt }),
+          ),
+          h(
+            "div",
+            { className: "act" },
+            h(
+              "button",
+              { type: "button", onClick: () => setSee(null) },
+              "Tutup",
+            ),
+          ),
+        ),
+    );
+  };
+
   const DraftPanel = ({
     changed,
     unsaved,
@@ -4596,7 +5998,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                                                   ? void 0
                                                                                   : Le.name) ||
                                                                                   "N/A",
-                                                                                subTag(Te, ke, jn),
+                                                                                subTag(
+                                                                                  Te,
+                                                                                  ke,
+                                                                                  jn,
+                                                                                ),
                                                                               ],
                                                                           },
                                                                           ke,
@@ -5538,6 +6944,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       teachers: i,
                       now,
                     }),
+                    D.createElement(TimetablePanel, {
+                      slots: s,
+                      teachers: i,
+                      now,
+                    }),
                     D.createElement(DraftPanel, {
                       changed: hl,
                       unsaved: lf,
@@ -5880,46 +7291,48 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                 x.jsx("div", {
                                                   className:
                                                     "flex flex-wrap gap-2 p-4 bg-zinc-50/50 rounded-2xl border border-zinc-100",
-                                                  children: [...Xt].sort((ee, Ce) =>
-                                                    ee.name.localeCompare(
-                                                      Ce.name,
-                                                    ),
-                                                  ).map((ee) =>
-                                                    x.jsx(
-                                                      "button",
-                                                      {
-                                                        onClick: () => {
-                                                          const Ce =
-                                                            Y.teacherIds.includes(
-                                                              ee.id,
-                                                            )
-                                                              ? Y.teacherIds.filter(
-                                                                  (de) =>
-                                                                    de !==
+                                                  children: [...Xt]
+                                                    .sort((ee, Ce) =>
+                                                      ee.name.localeCompare(
+                                                        Ce.name,
+                                                      ),
+                                                    )
+                                                    .map((ee) =>
+                                                      x.jsx(
+                                                        "button",
+                                                        {
+                                                          onClick: () => {
+                                                            const Ce =
+                                                              Y.teacherIds.includes(
+                                                                ee.id,
+                                                              )
+                                                                ? Y.teacherIds.filter(
+                                                                    (de) =>
+                                                                      de !==
+                                                                      ee.id,
+                                                                  )
+                                                                : [
+                                                                    ...Y.teacherIds,
                                                                     ee.id,
-                                                                )
-                                                              : [
-                                                                  ...Y.teacherIds,
-                                                                  ee.id,
-                                                                ];
-                                                          yr(
-                                                            Gt.map((de) =>
-                                                              de.id === Y.id
-                                                                ? {
-                                                                    ...de,
-                                                                    teacherIds:
-                                                                      Ce,
-                                                                  }
-                                                                : de,
-                                                            ),
-                                                          );
+                                                                  ];
+                                                            yr(
+                                                              Gt.map((de) =>
+                                                                de.id === Y.id
+                                                                  ? {
+                                                                      ...de,
+                                                                      teacherIds:
+                                                                        Ce,
+                                                                    }
+                                                                  : de,
+                                                              ),
+                                                            );
+                                                          },
+                                                          className: `px-3 py-1.5 rounded-xl text-[9px] font-bold border transition-all ${Y.teacherIds.includes(ee.id) ? "bg-zinc-900 text-white shadow-md border-zinc-900" : "bg-white text-zinc-400 hover:text-zinc-600 border-zinc-200 hover:border-zinc-300 shadow-sm"}`,
+                                                          children: ee.name,
                                                         },
-                                                        className: `px-3 py-1.5 rounded-xl text-[9px] font-bold border transition-all ${Y.teacherIds.includes(ee.id) ? "bg-zinc-900 text-white shadow-md border-zinc-900" : "bg-white text-zinc-400 hover:text-zinc-600 border-zinc-200 hover:border-zinc-300 shadow-sm"}`,
-                                                        children: ee.name,
-                                                      },
-                                                      ee.id,
+                                                        ee.id,
+                                                      ),
                                                     ),
-                                                  ),
                                                 }),
                                               ],
                                             }),
@@ -5983,92 +7396,98 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           x.jsx("div", {
                             className:
                               "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6",
-                            children: [...Xt].sort((j, Y) =>
-                              j.name.localeCompare(Y.name),
-                            ).map((j) =>
-                              x.jsxs(
-                                "div",
-                                {
-                                  className:
-                                    "p-4 sm:p-5 bg-zinc-50 rounded-2xl sm:rounded-3xl flex justify-between items-center border border-zinc-200 hover:border-blue-500 hover:bg-white hover:shadow-lg transition-all group",
-                                  children: [
-                                    x.jsxs("div", {
-                                      className:
-                                        "flex items-center gap-3 flex-1 overflow-hidden",
-                                      children: [
-                                        x.jsx("div", {
-                                          className:
-                                            "w-8 h-8 sm:w-10 sm:h-10 bg-white rounded-xl sm:rounded-2xl flex items-center justify-center border border-zinc-200 group-hover:bg-blue-50 group-hover:border-blue-100 transition-colors shrink-0",
-                                          children: x.jsx(Are, {
-                                            size: 18,
+                            children: [...Xt]
+                              .sort((j, Y) => j.name.localeCompare(Y.name))
+                              .map((j) =>
+                                x.jsxs(
+                                  "div",
+                                  {
+                                    className:
+                                      "p-4 sm:p-5 bg-zinc-50 rounded-2xl sm:rounded-3xl flex justify-between items-center border border-zinc-200 hover:border-blue-500 hover:bg-white hover:shadow-lg transition-all group",
+                                    children: [
+                                      x.jsxs("div", {
+                                        className:
+                                          "flex items-center gap-3 flex-1 overflow-hidden",
+                                        children: [
+                                          x.jsx("div", {
                                             className:
-                                              "text-zinc-400 group-hover:text-blue-500",
+                                              "w-8 h-8 sm:w-10 sm:h-10 bg-white rounded-xl sm:rounded-2xl flex items-center justify-center border border-zinc-200 group-hover:bg-blue-50 group-hover:border-blue-100 transition-colors shrink-0",
+                                            children: x.jsx(Are, {
+                                              size: 18,
+                                              className:
+                                                "text-zinc-400 group-hover:text-blue-500",
+                                            }),
                                           }),
-                                        }),
-                                        x.jsx("div", {
-                                          className: "flex flex-col min-w-0",
-                                          children: x.jsxs("div", {
-                                            className:
-                                              "flex items-center gap-2",
-                                            children: [
-                                              x.jsx("span", {
-                                                className:
-                                                  "text-[10px] sm:text-xs font-bold text-zinc-700 tracking-tight truncate",
-                                                children: j.name,
-                                              }),
-                                              x.jsx("button", {
-                                                onClick: async () => {
-                                                  const Y = await uiPrompt(
-                                                    "Rename Guru:",
-                                                    j.name,
-                                                  );
-                                                  Y &&
-                                                    Y.trim() !== "" &&
-                                                    yi(
-                                                      Xt.map((ee) =>
-                                                        ee.id === j.id
-                                                          ? {
-                                                              ...ee,
-                                                              name: namaKemas(Y),
-                                                            }
-                                                          : ee,
-                                                      ),
-                                                    );
-                                                },
-                                                className:
-                                                  "p-1 text-zinc-300 hover:text-blue-600 transition-colors opacity-0 group-hover:opacity-100 shrink-0",
-                                                title: "Rename",
-                                                children: x.jsx(GM, {
-                                                  size: 12,
+                                          x.jsx("div", {
+                                            className: "flex flex-col min-w-0",
+                                            children: x.jsxs("div", {
+                                              className:
+                                                "flex items-center gap-2",
+                                              children: [
+                                                x.jsx("span", {
+                                                  className:
+                                                    "text-[10px] sm:text-xs font-bold text-zinc-700 tracking-tight truncate",
+                                                  children: j.name,
                                                 }),
-                                              }),
-                                            ],
+                                                x.jsx("button", {
+                                                  onClick: async () => {
+                                                    const Y = await uiPrompt(
+                                                      "Rename Guru:",
+                                                      j.name,
+                                                    );
+                                                    Y &&
+                                                      Y.trim() !== "" &&
+                                                      yi(
+                                                        Xt.map((ee) =>
+                                                          ee.id === j.id
+                                                            ? {
+                                                                ...ee,
+                                                                name: namaKemas(
+                                                                  Y,
+                                                                ),
+                                                              }
+                                                            : ee,
+                                                        ),
+                                                      );
+                                                  },
+                                                  className:
+                                                    "p-1 text-zinc-300 hover:text-blue-600 transition-colors opacity-0 group-hover:opacity-100 shrink-0",
+                                                  title: "Rename",
+                                                  children: x.jsx(GM, {
+                                                    size: 12,
+                                                  }),
+                                                }),
+                                              ],
+                                            }),
                                           }),
-                                        }),
-                                      ],
-                                    }),
-                                    x.jsx("button", {
-                                      onClick: async () => {
-                                        (await uiConfirm(`Hapus ${j.name}?`)) &&
-                                          (yi(Xt.filter((Y) => Y.id !== j.id)),
-                                          yr(
-                                            Gt.map((Y) => ({
-                                              ...Y,
-                                              teacherIds: Y.teacherIds.filter(
-                                                (ee) => ee !== j.id,
-                                              ),
-                                            })),
-                                          ));
-                                      },
-                                      className:
-                                        "text-zinc-300 hover:text-red-500 p-2 sm:p-2.5 transition-colors bg-white rounded-lg sm:rounded-xl border border-zinc-100 group-hover:border-red-100 shrink-0 ml-2",
-                                      children: x.jsx(zM, { size: 16 }),
-                                    }),
-                                  ],
-                                },
-                                j.id,
+                                        ],
+                                      }),
+                                      x.jsx("button", {
+                                        onClick: async () => {
+                                          (await uiConfirm(
+                                            `Hapus ${j.name}?`,
+                                          )) &&
+                                            (yi(
+                                              Xt.filter((Y) => Y.id !== j.id),
+                                            ),
+                                            yr(
+                                              Gt.map((Y) => ({
+                                                ...Y,
+                                                teacherIds: Y.teacherIds.filter(
+                                                  (ee) => ee !== j.id,
+                                                ),
+                                              })),
+                                            ));
+                                        },
+                                        className:
+                                          "text-zinc-300 hover:text-red-500 p-2 sm:p-2.5 transition-colors bg-white rounded-lg sm:rounded-xl border border-zinc-100 group-hover:border-red-100 shrink-0 ml-2",
+                                        children: x.jsx(zM, { size: 16 }),
+                                      }),
+                                    ],
+                                  },
+                                  j.id,
+                                ),
                               ),
-                            ),
                           }),
                         ],
                       }),

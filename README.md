@@ -5,6 +5,7 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | Fail | Kegunaan |
 |---|---|
 | `index.html`, `app.js`, `style.css` | Website |
+| `jadual.js` | Baca jadual waktu guru (aSc XML atau PDF), masukkan duty, dan lukis PDF |
 | `config.js` | URL sambungan ke Google Sheet |
 | `apps-script/Kod.gs` | Kod yang ditampal dalam Google Sheet (Extensions > Apps Script) |
 | `pdf.min.mjs`, `pdf.worker.min.mjs` | PDF.js 6.5.438 (Mozilla, Apache 2.0): baca senarai cikgu tidak hadir |
@@ -17,15 +18,17 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 3. Salin URL yang berakhir dengan `/exec` ke dalam `config.js`.
 4. Buka semula Google Sheet. Menu **Duty Master** digunakan untuk menetapkan password Admin dan Admin Master.
 
-Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments > Edit > New version**. URL kekal sama.
+Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments > Edit > New version**. URL kekal sama. Untuk email, buka semula Google Sheet dan tekan menu **Duty Master > Benarkan hantar email** sekali.
 
 ## Data
 
 - Tab `Jadual`, `Guru` dan `Tetapan` ialah jadual yang cikgu nampak. Boleh diedit terus dalam Sheet; website mengemas kini dalam masa kira-kira satu minit.
 - Tab `Draf ...` ialah kerja admin yang belum diterbitkan.
+- Tab `Jadual Waktu`, `Relief Kelas`, `Rekod Cuti` dan `Email Guru` hanya boleh dibaca oleh admin yang sudah masuk. Alamat email diisi terus dalam Sheet dan tidak pernah dihantar ke website.
+- Giliran ganti: tidak dua kali sehari, kemudian yang paling banyak cuti belum diganti (60 hari terakhir), kemudian yang belum ganti minggu itu.
 - Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
 - Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.
 
 ## Setiap kali fail diubah
 
-Naikkan nombor `?v=` untuk `config.js`, `app.js` dan `style.css` dalam `index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.
+Naikkan nombor `?v=` untuk `config.js`, `jadual.js`, `app.js` dan `style.css` dalam `index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.

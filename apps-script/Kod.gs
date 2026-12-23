@@ -13,10 +13,15 @@ var KATEGORI = { arrival: 'Arrival', breakfast: 'Breakfast', playtime: 'Play Tim
 var HARI = { Monday: 'Isnin', Tuesday: 'Selasa', Wednesday: 'Rabu', Thursday: 'Khamis', Friday: 'Jumaat' };
 var KEPALA = {
   guru: ['ID', 'Nama', 'Gelaran', 'Kali Arrival', 'Sudah Arrival', 'Duty Terkumpul', 'Utamakan 3 Duty'],
+  email: ['Nama', 'Email', 'Jadual Diberi', 'Cara', 'ID', 'Rekod'],
+  relief: ['Tarikh', 'Waktu', 'Mula', 'Tamat', 'Tidak Hadir', 'Subjek', 'Kelas', 'Pengganti', 'Nota', 'ID Tidak Hadir', 'ID Pengganti'],
+  cuti: ['Tarikh', 'Nama', 'Sebab', 'Waktu', 'ID'],
+  waktu: ['Guru', 'Nama Dalam Jadual', 'Hari', 'Waktu', 'Mula', 'Tamat', 'Subjek', 'Kelas', 'Bilik', 'ID'],
   jadual: ['ID', 'Jenis Duty', 'Hari', 'Masa', 'Tempat', 'Level', 'Guru Bertugas', 'Bilangan Guru', 'Tarikh', 'Minggu', 'Kumpulan'],
   tetapan: ['Perkara', 'Nilai']
 };
 var TAB = { awam: { guru: 'Guru', jadual: 'Jadual', tetapan: 'Tetapan' }, draf: { guru: 'Draf Guru', jadual: 'Draf Jadual', tetapan: 'Draf Tetapan' } };
+var TAB_EMAIL = 'Email Guru', TAB_WAKTU = 'Jadual Waktu', TAB_RELIEF = 'Relief Kelas', TAB_CUTI = 'Rekod Cuti';
 var SEL_MAKS = 45000; // satu sel Google Sheet memuatkan 50,000 aksara; gambar dipecahkan ke beberapa sel
 var SESI_SAAT = 21600;
 
@@ -25,7 +30,13 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Duty Master')
     .addItem('Tetapkan password Admin', 'tetapkanAdmin')
     .addItem('Tetapkan password Admin Master', 'tetapkanMaster')
+    .addItem('Benarkan hantar email', 'benarkanEmail')
     .addToUi();
+}
+// Google minta kebenaran kali pertama fungsi ini dijalankan
+function benarkanEmail() {
+  tabEmail_();
+  SpreadsheetApp.getUi().alert('Email sudah dibenarkan. Baki hari ini: ' + MailApp.getRemainingDailyQuota() + ' email. Isi alamat cikgu dalam tab "' + TAB_EMAIL + '".');
 }
 function tetapkanAdmin() { tetapkan_('admin', 'Admin'); }
 function tetapkanMaster() { tetapkan_('master', 'Admin Master'); }
@@ -69,6 +80,12 @@ function doPost(e) {
         simpan_('draf', data, peranan, q.data.masa);
         return awam_();
       }
+      if (q.aksi === 'jadualGuru') return jadualGuru_();
+      if (q.aksi === 'simpanJadualGuru') { simpanJadualGuru_(q.rows); return jadualGuru_(); }
+      if (q.aksi === 'simpanRelief') { simpanRelief_(q.tambah || [], q.buang || []); return { ok: true, relief: relief_() }; }
+      if (q.aksi === 'simpanCuti') { simpanCuti_(q.tambah || [], q.buang || []); return { ok: true, cuti: cuti_() }; }
+      if (q.aksi === 'tandaDiberi') { tandaDiberi_(q.rekod, q.cara); return { ok: true, email: senaraiEmail_() }; }
+      if (q.aksi === 'hantarJadual') return hantarJadual_(q);
       if (q.aksi === 'statusArrival') {
         if (peranan !== 'master') throw new Error('Hanya Admin Master boleh menukar status giliran.');
         var tanda = {};
@@ -219,4 +236,85 @@ function tulis_(nama, kepala, baris) {
   var bakiBaris = s.getMaxRows() - semua.length, bakiLajur = s.getMaxColumns() - lebar;
   if (bakiBaris > 0) s.getRange(semua.length + 1, 1, bakiBaris, s.getMaxColumns()).clearContent();
   if (bakiLajur > 0) s.getRange(1, lebar + 1, semua.length, bakiLajur).clearContent();
+}
+
+// ---------- Jadual waktu guru dan email ----------
+// Hanya admin yang sudah masuk boleh membaca bahagian ini. Alamat email tidak dihantar ke website.
+function jadualGuru_() {
+  var rows = baris_(TAB_WAKTU).map(function (r) {
+    return { id: r[9], nama: r[1], hari: r[2], waktu: r[3], mula: r[4], tamat: r[5], subjek: r[6], kelas: r[7], bilik: r[8] };
+  }).filter(function (r) { return r.nama; });
+  return { ok: true, rows: rows, relief: relief_(), cuti: cuti_(), email: senaraiEmail_() };
+}
+// Relief kelas: semua disimpan, 60 hari terakhir dihantar kepada admin untuk kira giliran
+function dari_() { return Utilities.formatDate(new Date(Date.now() - 60 * 864e5), 'Asia/Kuala_Lumpur', 'yyyy-MM-dd'); }
+function relief_() {
+  var dari = dari_();
+  return baris_(TAB_RELIEF).filter(function (r) { return r[0] >= dari; }).map(function (r) {
+    return { tarikh: r[0], waktu: r[1], mula: r[2], tamat: r[3], outNama: r[4], subjek: r[5], kelas: r[6], inNama: r[7], nota: r[8], out: r[9], in: r[10] };
+  });
+}
+function cuti_() {
+  var dari = dari_();
+  return baris_(TAB_CUTI).filter(function (r) { return r[0] >= dari && r[4]; }).map(function (r) { return { tarikh: r[0], nama: r[1], sebab: r[2], waktu: r[3], id: r[4] }; });
+}
+function simpanCuti_(tambah, buang) {
+  var tolak = {}, baru = tambah.map(function (g) { return [g.tarikh, g.nama, g.sebab, g.waktu, g.id]; });
+  buang.forEach(function (k) { tolak[k] = 1; });
+  baru.forEach(function (r) { tolak[r[0] + '|' + r[4]] = 1; });
+  tulis_(TAB_CUTI, KEPALA.cuti, baris_(TAB_CUTI).filter(function (r) { return !tolak[r[0] + '|' + r[4]]; }).concat(baru));
+}
+function simpanRelief_(tambah, buang) {
+  var kunci = function (r) { return [r[0], r[2], r[9]].join('|'); }, tolak = {};
+  var baru = tambah.map(function (g) { return [g.tarikh, g.waktu, g.mula, g.tamat, g.outNama, g.subjek, g.kelas, g.inNama, g.nota, g.out, g.in]; });
+  buang.forEach(function (k) { tolak[k] = 1; });
+  baru.forEach(function (r) { tolak[kunci(r)] = 1; });
+  tulis_(TAB_RELIEF, KEPALA.relief, baris_(TAB_RELIEF).filter(function (r) { return !tolak[kunci(r)]; }).concat(baru));
+}
+function simpanJadualGuru_(rows) {
+  if (!Array.isArray(rows) || !rows.length) throw new Error('Jadual kosong. Tiada apa yang disimpan.');
+  var nama = {};
+  (baca_('awam') || { teachers: [] }).teachers.forEach(function (t) { nama[t.id] = t.name; });
+  tulis_(TAB_WAKTU, KEPALA.waktu, rows.map(function (r) { return [nama[r.id] || '', r.nama, r.hari, r.waktu, r.mula, r.tamat, r.subjek, r.kelas, r.bilik, nama[r.id] ? r.id : '']; }));
+}
+// Tab email: baris baru ditambah untuk cikgu baru, baris sedia ada tidak diganggu
+function tabEmail_() {
+  var ss = SpreadsheetApp.getActive(), s = ss.getSheetByName(TAB_EMAIL);
+  if (!s) { tulis_(TAB_EMAIL, KEPALA.email, []); s = ss.getSheetByName(TAB_EMAIL); }
+  var ada = {};
+  baris_(TAB_EMAIL).forEach(function (r) { ada[r[4]] = true; });
+  var baru = (baca_('awam') || { teachers: [] }).teachers.filter(function (t) { return !ada[t.id]; }).map(function (t) { return [t.name, '', '', '', t.id, '']; });
+  if (baru.length) {
+    var mula = s.getLastRow() + 1, kurang = mula + baru.length - 1 - s.getMaxRows();
+    if (kurang > 0) s.insertRowsAfter(s.getMaxRows(), kurang);
+    s.getRange(mula, 1, baru.length, 6).setNumberFormat('@').setValues(baru);
+  }
+  return s;
+}
+function emailSah_(e) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e); }
+function senaraiEmail_() {
+  tabEmail_();
+  return baris_(TAB_EMAIL).map(function (r) { return { id: r[4], ada: emailSah_(r[1].trim()), diberi: r[2], cara: r[3], rekod: r[5] }; });
+}
+function tandaDiberi_(rekod, cara) {
+  var s = tabEmail_(), masa = Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'd/M/yyyy h:mm a');
+  baris_(TAB_EMAIL).forEach(function (r, i) {
+    if (!Object.prototype.hasOwnProperty.call(rekod, r[4])) return;
+    var v = rekod[r[4]];
+    s.getRange(i + 2, 3, 1, 2).setNumberFormat('@').setValues([[v ? (v.diberi || masa) : '', v ? (v.cara || cara || '') : '']]);
+    s.getRange(i + 2, 6, 1, 1).setNumberFormat('@').setValues([[v ? v.rekod : '']]);
+  });
+}
+function hantarJadual_(q) {
+  tabEmail_();
+  var r = baris_(TAB_EMAIL).filter(function (x) { return x[4] === q.id; })[0], ke = r ? r[1].trim() : '';
+  if (!emailSah_(ke)) throw new Error('Tiada alamat email yang betul dalam tab "' + TAB_EMAIL + '".');
+  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Had email Google untuk hari ini sudah habis. Cuba lagi esok.');
+  MailApp.sendEmail({
+    to: ke, subject: 'Jadual waktu dan duty: ' + r[0], body: String(q.teks || ''), name: 'Duty Sekolah Tinta',
+    attachments: [Utilities.newBlob(Utilities.base64Decode(q.pdf), 'application/pdf', q.fail)]
+  });
+  var rekod = {}; rekod[q.id] = { rekod: q.rekod };
+  tandaDiberi_(rekod, 'Email');
+  return { ok: true, email: senaraiEmail_() };
 }
