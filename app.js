@@ -114,16 +114,56 @@
     if (!r.ok) throw new Error(r.ralat || "Ralat tidak diketahui.");
     return r;
   };
+  // One-day replacements ("cikgu ganti") live in the Jadual tab as extra rows whose ID is
+  // ganti|slot|date|absent teacher. They are kept apart from the weekly roster everywhere else.
+  const isSub = (s) => String(s.id).startsWith("ganti|");
+  const takeState = (st) => ({
+    ...st,
+    slots: st.slots.filter((s) => !isSub(s)),
+    subs: st.slots
+      .filter((s) => isSub(s) && s.teacherIds.length)
+      .map((s) => {
+        const [, slotId, date, out] = s.id.split("|");
+        return { slotId, date, out, in: s.teacherIds[0] };
+      }),
+  });
+  // Past replacements stay 60 days, so that the next suggestion goes to someone else
+  const withSubs = (slots, teachers, subs) => {
+    const from = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    return [
+      ...slots,
+      ...subs
+        .filter((g) => g.date >= from && teachers.some((t) => t.id === g.in))
+        .flatMap((g) => {
+          const b = slots.find((s) => s.id === g.slotId);
+          if (!b) return [];
+          const out = teachers.find((t) => t.id === g.out) || {};
+          return {
+            id: ["ganti", g.slotId, g.date, g.out].join("|"),
+            categoryId: b.categoryId,
+            day: b.day,
+            time: b.time,
+            location: b.location,
+            level: b.level,
+            teacherIds: [g.in],
+            need: 1,
+            date: g.date,
+            group: "Ganti " + (out.name || ""),
+          };
+        }),
+    ];
+  };
   const watchers = new Set();
   const publicDoc = () => ({
     teachers: roster.teachers,
     slots: roster.slots,
+    subs: roster.subs,
     settings: { ...DEFAULTS, ...roster.settings },
     publishedAt: roster.masa,
   });
   const accept = (r, tell) => {
     if (r.sama) return;
-    roster = r.state;
+    roster = takeState(r.state);
     version = r.versi;
     LS.setItem("roster", JSON.stringify({ state: r.state, versi: r.versi }));
     if (tell) watchers.forEach((f) => f(publicDoc()));
@@ -131,7 +171,7 @@
   try {
     const c = JSON.parse(LS.getItem("roster"));
     if (c && c.state && c.state.slots) {
-      roster = c.state;
+      roster = takeState(c.state);
       version = c.versi;
     }
   } catch {}
@@ -169,6 +209,7 @@
   };
   const signIn = async (password) => {
     const r = await call({ aksi: "masuk", password });
+    if (r.draf) r.draf = takeState(r.draf);
     if (r.peranan) token = r.token;
     return r;
   };
@@ -201,20 +242,50 @@
         masa: v.draftLastSaved,
       },
     });
-  const publish = async (v) =>
+  const publish = async (v) => {
+    accept(await call(), true); // first take in replacements another admin has just made
     accept(
       await call({
         aksi: "terbit",
         token,
         data: {
           teachers: v.teachers,
-          slots: v.slots,
+          slots: withSubs(v.slots, v.teachers, roster.subs),
           settings: v.settings,
           masa: v.publishedAt,
         },
       }),
       true,
     );
+  };
+  // Change the replacements at once. The weekly roster stays as published, and an unpublished draft is put back.
+  const saveSubs = async (change) => {
+    const [live, d] = await Promise.all([
+      call(),
+      call({ aksi: "draf", token }),
+    ]);
+    accept(live, true);
+    const { teachers, slots, settings, masa, subs } = roster;
+    accept(
+      await call({
+        aksi: "terbit",
+        token,
+        data: {
+          teachers,
+          slots: withSubs(slots, teachers, change(subs)),
+          settings,
+          masa,
+        },
+      }),
+      true,
+    );
+    const t = takeState(d.draf);
+    if (
+      canon([t.teachers, t.slots, t.settings]) !==
+      canon([teachers, slots, settings])
+    )
+      await call({ aksi: "simpanDraf", token, data: d.draf });
+  };
   const saveTurns = async (v) =>
     accept(
       await call({
@@ -332,9 +403,10 @@
     const q = text.toLowerCase(),
       now = klNow();
     if (!roster) return "Jadual belum dimuatkan. Cuba sebentar lagi.";
+    const week = applySubs(roster.slots, roster.subs, now);
     const name = (i) => (roster.teachers.find((t) => t.id === i) || {}).name,
       who = (s) =>
-        s.teacherIds.map(name).filter(Boolean).join(", ") || emptyLabel(s);
+        namesOf(s, name) || emptyLabel(s);
     const line = (s, d) =>
       `${d ? HARI_BM[s.day] + ", " : ""}${DUTY_NAMES[s.categoryId]}, ${s.time}, ${s.location}`;
     const at = (s) => DAYS.indexOf(s.day) * 1440 + (slotMins(s.time) || [0])[0],
@@ -360,7 +432,7 @@
     const cat = Object.keys(DUTY_WORDS).find((k) => DUTY_WORDS[k].test(q));
     if (t) {
       const l = sorted(
-        roster.slots.filter(
+        week.filter(
           (s) =>
             s.teacherIds.includes(t.id) &&
             (!day || s.day === day) &&
@@ -372,7 +444,7 @@
         : `${t.name} tiada duty${day ? " hari " + HARI_BM[day] : ""}.`;
     }
     if (/sekarang|siapa duty|siapa bertugas/.test(q) && !day && !cat) {
-      const l = roster.slots.filter(
+      const l = week.filter(
         (s) =>
           slotState(s, now) === "now" &&
           (s.categoryId !== "arrival" || s.date === now.date),
@@ -384,7 +456,7 @@
     if (day || cat) {
       const d = day || now.day || "Monday",
         l = sorted(
-          roster.slots.filter(
+          week.filter(
             (s) => s.day === d && (!cat || s.categoryId === cat),
           ),
         );
@@ -778,6 +850,79 @@
         ? "Semua guru lelaki"
         : "Belum ada nama";
 
+  // Names in a slot, with whom a replacement stands in for
+  const namesOf = (s, name) =>
+    s.teacherIds
+      .map((i) =>
+        s.sub && s.sub[i] && name(s.sub[i])
+          ? `${name(i)} (ganti ${name(s.sub[i])})`
+          : name(i),
+      )
+      .filter(Boolean)
+      .join(", ");
+  const subTag = (s, id, teachers) => {
+    const t = s.sub && teachers.find((q) => q.id === s.sub[id]);
+    return t
+      ? h("em", { key: "ganti", className: "dm-sub" }, "ganti " + t.name)
+      : null;
+  };
+  // The roster as it is on the coming date of each day, replacements included. `only` fixes the date.
+  const applySubs = (slots, subs, now, only) =>
+    !subs || !subs.length
+      ? slots
+      : slots.map((s) => {
+          const date =
+            s.categoryId === "arrival" ? s.date : only || dateOf(s.day, now);
+          const mine = subs.filter(
+            (g) =>
+              g.slotId === s.id &&
+              g.date === date &&
+              s.teacherIds.includes(g.out),
+          );
+          if (!mine.length) return s;
+          const sub = {},
+            teacherIds = s.teacherIds.map((i) => {
+              const g = mine.find((q) => q.out === i);
+              if (!g) return i;
+              sub[g.in] = i;
+              return g.in;
+            });
+          return { ...s, teacherIds, sub };
+        });
+  // Who can stand in on `date`: free that day, then fewest recent replacements, then fewest weekly duties.
+  // A name in brackets such as "TC ENGLISH (F)" is a post without a person yet, so it is not suggested.
+  const standIns = (slots, subs, teachers, date, absent) => {
+    const day = DAYS[new Date(date + "T00:00:00Z").getUTCDay() - 1],
+      on = applySubs(slots, subs, null, date).filter(
+        (s) =>
+          s.day === day && (s.categoryId !== "arrival" || s.date === date),
+      ),
+      busy = new Set(on.flatMap((s) => s.teacherIds)),
+      away = new Set([
+        absent,
+        ...subs.filter((g) => g.date === date).map((g) => g.out),
+      ]);
+    // a steady but date-dependent order for people who are otherwise equal
+    const mix = (t) =>
+      [...(t.id + date)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
+    return teachers
+      .filter((t) => !busy.has(t.id) && !away.has(t.id) && !/\(/.test(t.name))
+      .map((t) => ({
+        t,
+        week: slots.filter(
+          (s) => s.categoryId !== "arrival" && s.teacherIds.includes(t.id),
+        ).length,
+        times: subs.filter((g) => g.in === t.id).length,
+      }))
+      .sort(
+        (a, b) =>
+          a.times - b.times ||
+          (a.t.light ? 1 : 0) - (b.t.light ? 1 : 0) ||
+          a.week - b.week ||
+          mix(a.t) - mix(b.t),
+      );
+  };
+
   // ---- Share one day's duty by WhatsApp. It only opens WhatsApp with the text; the sender picks the group ----
   // The day to share: the tab in view, or for "Semua Hari" today, moving to the next school day once today is over
   const shareDay = (day, slots, now) => {
@@ -819,7 +964,7 @@
           (level && level.toUpperCase() !== s.location.toUpperCase()
             ? ` (${level})`
             : "");
-      return `• ${s.time}, ${place}\n   ${s.teacherIds.map(name).filter(Boolean).join(", ") || emptyLabel(s)}`;
+      return `• ${s.time}, ${place}\n   ${namesOf(s, name) || emptyLabel(s)}`;
     };
     return [
       `*DUTY HARI ${HARI_BM[day].toUpperCase()}* (${date.split("-").reverse().join("/")})`,
@@ -858,6 +1003,248 @@
         h("path", { d: "M22 2 11 13M22 2l-7 20-4-9-9-4z" }),
       ),
       h("span", null, `WhatsApp duty ${HARI_BM[d]}`),
+    );
+  };
+
+  // ---- Admin: a teacher is away for one day ----
+  const SubPanel = ({ slots, subs, teachers, now }) => {
+    const [away, setAway] = D.useState(""),
+      [date, setDate] = D.useState(""),
+      [pick, setPick] = D.useState({}),
+      [busy, setBusy] = D.useState(false),
+      [done, setDone] = D.useState("");
+    const name = (i) => (teachers.find((t) => t.id === i) || {}).name;
+    const dm = (d) => d.split("-").reverse().slice(0, 2).join("/"),
+      dayOf = (d) => DAYS[new Date(d + "T00:00:00Z").getUTCDay() - 1];
+    // Today and the school days after it, ten in all
+    const dates = [];
+    for (
+      let d = new Date(now.date + "T00:00:00Z");
+      dates.length < 10;
+      d.setUTCDate(d.getUTCDate() + 1)
+    )
+      if (d.getUTCDay() % 6) dates.push(d.toISOString().slice(0, 10));
+    const on = dates.includes(date) ? date : dates[0],
+      day = dayOf(on);
+    const mine = away
+      ? applySubs(slots, subs, now, on).filter(
+          (s) =>
+            s.day === day &&
+            s.teacherIds.includes(away) &&
+            (s.categoryId !== "arrival" || s.date === on),
+        )
+      : [];
+    const free = away ? standIns(slots, subs, teachers, on, away) : [];
+    // First choices, one person for each duty; "" means nobody replaces
+    const chosen = {};
+    mine.forEach((s, i) => {
+      chosen[s.id] =
+        s.id in pick ? pick[s.id] : ((free[i] || {}).t || {}).id || "";
+    });
+    const where = (s) => {
+      const l = String(s.level || "").split(" · ")[0];
+      return `${s.time}, ${s.location}${l && l.toUpperCase() !== s.location.toUpperCase() ? ` (${l})` : ""}`;
+    };
+    const reset = (f) => (e) => {
+      f(e.target.value);
+      setPick({});
+      setDone("");
+    };
+    const run = async (change, ok) => {
+      setBusy(true);
+      try {
+        await saveSubs(change);
+        setPick({});
+        setDone(ok);
+        return true;
+      } catch (e) {
+        await uiAlert("Tidak dapat disimpan: " + e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const save = async () => {
+      const add = mine
+        .filter((s) => chosen[s.id])
+        .map((s) => ({
+          slotId: s.id,
+          date: on,
+          // when the absent one was already standing in, the new person stands in for the original teacher
+          out: (s.sub && s.sub[away]) || away,
+          in: chosen[s.id],
+        }));
+      if (new Set(add.map((g) => g.in)).size < add.length)
+        return void uiAlert("Pilih cikgu yang berbeza untuk setiap duty.");
+      const same = (a, g) =>
+        a.slotId === g.slotId && a.date === g.date && a.out === g.out;
+      const ok = await run(
+        (l) => [...l.filter((g) => !add.some((a) => same(a, g))), ...add],
+        `Siap. ${add.map((g) => name(g.in)).join(", ")} ganti ${name(away)} pada ${HARI_BM[day]} ${dm(on)}. Semua cikgu sudah nampak.`,
+      );
+      if (ok) setAway("");
+    };
+    const cancel = async (g) => {
+      const q = `Batalkan ganti ini?\n\n${name(g.out)} akan bertugas semula pada ${HARI_BM[g.s.day]} ${dm(g.date)}.`;
+      if (await uiConfirm(q))
+        run(
+          (l) =>
+            l.filter(
+              (a) =>
+                a.slotId !== g.slotId || a.date !== g.date || a.out !== g.out,
+            ),
+          "Ganti sudah dibatalkan.",
+        );
+    };
+    const coming = subs
+      .filter((g) => g.date >= now.date)
+      .map((g) => ({ ...g, s: slots.find((s) => s.id === g.slotId) }))
+      .filter((g) => g.s && g.s.teacherIds.includes(g.out))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const wa = (g) =>
+      "https://wa.me/?text=" +
+      encodeURIComponent(
+        [
+          `*GANTI DUTY HARI ${HARI_BM[g.s.day].toUpperCase()}* (${g.date.split("-").reverse().join("/")})`,
+          `${name(g.out)} tidak hadir.`,
+          `*${DUTY_NAMES[g.s.categoryId].toUpperCase()}*\n${where(g.s)}\nDiganti oleh: *${name(g.in)}*`,
+          "Terima kasih cikgu.",
+        ].join("\n\n"),
+      );
+    return h(
+      "section",
+      { className: "dm-ganti", "aria-busy": busy },
+      h("h3", null, "Cikgu ganti"),
+      h(
+        "p",
+        { className: "lead" },
+        "Cikgu MC atau cuti? Pilih nama, dan sistem cadangkan pengganti yang tiada duty hari itu. Jadual mingguan tidak berubah.",
+      ),
+      h(
+        "div",
+        { className: "row" },
+        h(
+          "label",
+          null,
+          "Siapa tidak hadir?",
+          h(
+            "select",
+            { value: away, disabled: busy, onChange: reset(setAway) },
+            h("option", { value: "" }, "Pilih nama cikgu"),
+            [...teachers]
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((t) => h("option", { key: t.id, value: t.id }, t.name)),
+          ),
+        ),
+        h(
+          "label",
+          null,
+          "Hari apa?",
+          h(
+            "select",
+            { value: on, disabled: busy, onChange: reset(setDate) },
+            dates.map((d) =>
+              h(
+                "option",
+                { key: d, value: d },
+                `${d === now.date ? "Hari ini, " : ""}${HARI_BM[dayOf(d)]} ${dm(d)}`,
+              ),
+            ),
+          ),
+        ),
+      ),
+      away &&
+        !mine.length &&
+        h(
+          "p",
+          { className: "note", role: "status" },
+          `${name(away)} tiada duty pada ${HARI_BM[day]} ${dm(on)}. Tak perlu ganti.`,
+        ),
+      mine.map((s) =>
+        h(
+          "div",
+          { className: "duty", key: s.id },
+          h(
+            "div",
+            null,
+            h("b", null, DUTY_NAMES[s.categoryId]),
+            h("span", null, where(s)),
+          ),
+          h(
+            "label",
+            null,
+            "Diganti oleh",
+            h(
+              "select",
+              {
+                value: chosen[s.id],
+                disabled: busy,
+                onChange: (e) => setPick({ ...pick, [s.id]: e.target.value }),
+              },
+              free.map((f) =>
+                h(
+                  "option",
+                  { key: f.t.id, value: f.t.id },
+                  `${f.t.name} (${f.week} duty seminggu${f.times ? `, sudah ganti ${f.times} kali` : ""})`,
+                ),
+              ),
+              h("option", { value: "" }, "Tiada pengganti"),
+            ),
+          ),
+        ),
+      ),
+      mine.length > 0 &&
+        h(
+          "button",
+          {
+            type: "button",
+            className: "go",
+            disabled: busy || !Object.values(chosen).some(Boolean),
+            onClick: save,
+          },
+          busy ? "Menyimpan..." : "Simpan ganti",
+        ),
+      done && h("p", { className: "note ok", role: "status" }, done),
+      coming.length > 0 &&
+        h(
+          "div",
+          { className: "list" },
+          h("h4", null, "Ganti yang sudah ditetapkan"),
+          coming.map((g) =>
+            h(
+              "div",
+              { className: "item", key: g.slotId + g.date + g.out },
+              h(
+                "div",
+                null,
+                h("b", null, `${name(g.in)} ganti ${name(g.out)}`),
+                h(
+                  "span",
+                  null,
+                  `${HARI_BM[g.s.day]} ${dm(g.date)}, ${DUTY_NAMES[g.s.categoryId]}, ${where(g.s)}`,
+                ),
+              ),
+              h(
+                "div",
+                { className: "act" },
+                h(
+                  "a",
+                  {
+                    className: "dm-wa",
+                    href: wa(g),
+                    target: "_blank",
+                    rel: "noopener",
+                  },
+                  "WhatsApp",
+                ),
+                h(
+                  "button",
+                  { type: "button", disabled: busy, onClick: () => cancel(g) },
+                  "Batal",
+                ),
+              ),
+            ),
+          ),
+        ),
     );
   };
 
@@ -1534,6 +1921,7 @@ Lokasi: ${r}
     QEe = () => {
       var ss, ml, Ht, Ms;
       const now = useClock(),
+        [subs, setSubs] = D.useState([]),
         [t, e] = D.useState("ALL"),
         [n, r] = D.useState("dashboard"),
         [i, a] = D.useState(NM),
@@ -1652,6 +2040,7 @@ Lokasi: ${r}
         [En, ki] = D.useState(!1),
         _n = En ? (Gt && Gt.length > 0 ? Gt : qr && qr.length > 0 ? qr : s) : s,
         jn = En ? (Xt && Xt.length > 0 ? Xt : Zt && Zt.length > 0 ? Zt : i) : i,
+        seen = En ? _n : applySubs(_n, subs, now),
         Cr = En ? (Kt ? { ...c, ...Kt, ...(rt || {}) } : rt || c) : c,
         Li = () => {
           try {
@@ -1795,6 +2184,7 @@ Lokasi: ${r}
             watchRoster((d) => {
               (a(d.teachers),
                 l(d.slots),
+                setSubs(d.subs),
                 f(d.settings),
                 as(d.publishedAt),
                 E("synced"),
@@ -2761,12 +3151,12 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
       const Ps = D.useMemo(
           () =>
             ir
-              ? _n.filter(
+              ? seen.filter(
                   (j) =>
                     j.teacherIds.includes(ir) && j.categoryId !== "arrival",
                 ).length
               : 0,
-          [ir, _n],
+          [ir, seen],
         ),
         _i = (j) => {
           const Y = _n.find(
@@ -3488,7 +3878,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                               children: c.masterSubtitle,
                             }),
                             D.createElement(NowLine, {
-                              slots: _n,
+                              slots: seen,
                               cats: Wf,
                               now,
                             }),
@@ -3574,7 +3964,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             En
                               ? null
                               : D.createElement(ShareButton, {
-                                  slots: _n,
+                                  slots: seen,
                                   teachers: jn,
                                   day: ar,
                                   now,
@@ -3621,7 +4011,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     }),
                     x.jsx("div", {
                       className: "space-y-6",
-                      children: dutyOrder(_n, ar, now).map(
+                      children: dutyOrder(seen, ar, now).map(
                         ({ id: j, state: st }) => {
                           const Y = Wf.find((de) => de.id === j);
                           if (!Y) return null;
@@ -3693,7 +4083,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                             className:
                                               "divide-y divide-zinc-100 font-medium",
                                             children: ee.map((de) =>
-                                              rowsFor(_n, Y.id, de, now).map(
+                                              rowsFor(seen, Y.id, de, now).map(
                                                 (Te) =>
                                                   x.jsxs(
                                                     "tr",
@@ -3792,6 +4182,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                                                   ? void 0
                                                                                   : Le.name) ||
                                                                                   "N/A",
+                                                                                subTag(Te, ke, jn),
                                                                               ],
                                                                           },
                                                                           ke,
@@ -3933,7 +4324,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6",
                       children: (ar === "All" ? ps : [ar]).map((j, Y) => {
                         var Ce;
-                        const ee = _n.filter(
+                        const ee = seen.filter(
                           (de) => de.categoryId === "arrival" && de.day === j,
                         );
                         return ee.length === 0 && ar !== "All"
@@ -4029,6 +4420,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                         )) == null
                                                           ? void 0
                                                           : ke.name) || "N/A",
+                                                        subTag(de, Te, jn),
                                                       ],
                                                     },
                                                     Te,
@@ -4352,7 +4744,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     ir &&
                       x.jsx("div", {
                         className: "space-y-4",
-                        children: _n
+                        children: seen
                           .filter((j) => j.teacherIds.includes(ir))
                           .sort((j, Y) => ps.indexOf(j.day) - ps.indexOf(Y.day))
                           .map((j) => {
@@ -4387,6 +4779,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       }),
                                     ],
                                   }),
+                                  subTag(j, ir, jn),
                                   j.date &&
                                     x.jsx("div", {
                                       className:
@@ -4724,6 +5117,12 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           ],
                         }),
                       ],
+                    }),
+                    D.createElement(SubPanel, {
+                      slots: s,
+                      subs,
+                      teachers: i,
+                      now,
                     }),
                     D.createElement(DraftPanel, {
                       changed: hl,
