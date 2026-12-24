@@ -387,7 +387,8 @@
 
   // ---- In-page dialogs, one at a time ----
   let queue = Promise.resolve();
-  const ask = (m, kind, val) =>
+  // `list` is what will change: [[heading, [line, ...]], ...]
+  const ask = (m, kind, val, list, yes) =>
     (queue = queue.then(
       () =>
         new Promise((res) => {
@@ -398,6 +399,26 @@
             b = document.createElement("div");
           p.textContent = m;
           f.append(p);
+          if (list) {
+            d.classList.add("ubah");
+            const box = document.createElement("section");
+            box.tabIndex = 0;
+            box.setAttribute("aria-label", "Senarai perubahan");
+            list.forEach(([title, lines]) => {
+              const t = document.createElement("h3"),
+                u = document.createElement("ul");
+              t.textContent = `${title} (${lines.length})`;
+              lines.forEach(([where, what]) => {
+                const l = document.createElement("li"),
+                  w = document.createElement("b");
+                w.textContent = where;
+                l.append(w, " ", what);
+                u.append(l);
+              });
+              box.append(t, u);
+            });
+            f.append(box);
+          }
           let i;
           if (kind === "prompt") {
             i = document.createElement("input");
@@ -423,7 +444,7 @@
           }
           const o = document.createElement("button");
           o.className = "ok";
-          o.textContent = "OK";
+          o.textContent = yes || "OK";
           b.append(o);
           f.append(b);
           f.onsubmit = (e) => {
@@ -440,8 +461,8 @@
           (i || o).focus();
         }),
     ));
-  const uiAlert = (m) => ask(m, "alert"),
-    uiConfirm = (m) => ask(m, "confirm"),
+  const uiAlert = (m, list) => ask(m, "alert", null, list),
+    uiConfirm = (m, list, yes) => ask(m, "confirm", null, list, yes),
     uiPrompt = (m, v) => ask(m, "prompt", v);
   const savePdf = (doc, name) => doc.save(name);
 
@@ -657,6 +678,154 @@
     group:
       String(s.group || "").replace(STANDBY, "") + (id ? " standby:" + id : ""),
   });
+  // What differs between the published roster and the draft, in words, for the admin to check before publishing
+  const SETTING_WORDS = {
+    schoolName: "Nama sekolah",
+    logoUrl: "Logo",
+    primaryColor: "Warna",
+    backgroundUrl: "Latar belakang",
+    musicUrl: "Muzik",
+    masterTitle: "Tajuk",
+    masterSubtitle: "Ayat bawah tajuk",
+    fireworksEnabled: "Bunga api",
+    fireworksDuration: "Tempoh bunga api",
+    fireworksType: "Jenis bunga api",
+    fireworksEmoji: "Emoji bunga api",
+    fireworksImageUrl: "Gambar bunga api",
+    peraturan_dismissal: "Mata Dismissal",
+    peraturan_khamis: "Mata Dismissal Khamis",
+    peraturan_lain: "Mata duty lain",
+    peraturan_lelaki: "Name Taker lelaki sahaja",
+    peraturan_campur: "Play Time lelaki dan perempuan",
+    zuhur_masa: "Waktu Zuhur",
+    muzik_aras: "Suara asal muzik",
+    zuhur_awal: "Kiraan Zuhur",
+  };
+  const changesOf = (old, neu, cats) => {
+    const out = [],
+      add = (title, l) => l.length && out.push([title, l]),
+      by = (l) => new Map(l.map((q) => [q.id, q])),
+      oT = by(old.teachers),
+      nT = by(neu.teachers),
+      name = (id) => (nT.get(id) || oT.get(id) || { name: "Cikgu lama" }).name,
+      names = (l) => l.map(name).join(", ");
+    const people = [];
+    neu.teachers.forEach((t) => {
+      const was = oT.get(t.id);
+      if (!was) return people.push([t.name, "ditambah"]);
+      if (was.name !== t.name)
+        people.push([was.name, `ditukar nama kepada ${t.name}`]);
+      if (!!was.light !== !!t.light)
+        people.push([t.name, t.light ? "ditanda Ringan" : "tidak lagi Ringan"]);
+    });
+    old.teachers.forEach(
+      (t) => nT.has(t.id) || people.push([t.name, "dihapus"]),
+    );
+    add("Cikgu", people);
+
+    const oS = by(old.slots),
+      nS = by(neu.slots),
+      swaps = [],
+      places = [];
+    const where = (s) =>
+      [
+        HARI_BM[s.day] || s.day,
+        (cats.find((c) => c.id === s.categoryId) || { name: s.categoryId })
+          .name,
+        s.time,
+        s.location,
+      ]
+        .filter(Boolean)
+        .join(", ") + ":";
+    const seats = (s) => (s.need === undefined ? s.teacherIds.length : s.need);
+    const order = [...DAYS],
+      key = (s) => order.indexOf(s.day) * 1e4 + (slotMins(s.time) || [9999])[0];
+    [...neu.slots, ...old.slots.filter((s) => !nS.has(s.id))]
+      .sort((a, b) => key(a) - key(b))
+      .forEach((s) => {
+        const was = oS.get(s.id);
+        if (!nS.has(s.id)) return places.push([where(s), "slot dihapus"]);
+        if (!was)
+          return places.push([
+            where(s),
+            "slot baru" +
+              (s.teacherIds.length ? ` untuk ${names(s.teacherIds)}` : ""),
+          ]);
+        // Arrival names come from the year plan, not from the slot
+        if (s.categoryId !== "arrival" || !Object.keys(neu.plan || {}).length) {
+          const gone = was.teacherIds.filter((i) => !s.teacherIds.includes(i)),
+            come = s.teacherIds.filter((i) => !was.teacherIds.includes(i)),
+            n = Math.min(gone.length, come.length),
+            say = gone
+              .slice(0, n)
+              .map((i, k) => `${name(i)} diganti ${name(come[k])}`);
+          if (gone.length > n) say.push(`${names(gone.slice(n))} dikeluarkan`);
+          if (come.length > n) say.push(`${names(come.slice(n))} dimasukkan`);
+          if (say.length) swaps.push([where(was), say.join("; ")]);
+        }
+        const more = [];
+        [
+          ["time", "masa"],
+          ["location", "tempat"],
+          ["level", "level"],
+          ["day", "hari"],
+        ].forEach(
+          ([k, w]) =>
+            (was[k] || "") !== (s[k] || "") &&
+            more.push(
+              `${w} kini ${(k === "day" ? HARI_BM[s[k]] : s[k]) || "kosong"}`,
+            ),
+        );
+        if (seats(was) !== seats(s)) more.push(`kini ${seats(s)} orang`);
+        const fo = fixedIn(was),
+          fn = fixedIn(s),
+          f1 = fn.filter((i) => !fo.includes(i)),
+          f0 = fo.filter((i) => !fn.includes(i) && s.teacherIds.includes(i));
+        if (f1.length) more.push(`${names(f1)} kekal di sini`);
+        if (f0.length) more.push(`${names(f0)} tidak lagi kekal`);
+        if (more.length) places.push([where(was), more.join("; ")]);
+      });
+    add("Pertukaran duty", swaps);
+    const sb = (l) => {
+        const q = l.find(standbyIn);
+        return q ? standbyIn(q) : "";
+      },
+      b0 = sb(old.slots),
+      b1 = sb(neu.slots);
+    if (b0 !== b1)
+      places.push(["Pengganti pertama Name Taker:", b1 ? name(b1) : "tiada"]);
+    add("Slot duty", places);
+
+    const say = (v) =>
+      v === true || v === "true"
+        ? "dihidupkan"
+        : v === false || v === "false" || v === "" || v == null
+          ? "dimatikan"
+          : String(v).length > 60
+            ? "ditukar"
+            : `kini ${v}`;
+    add(
+      "Tetapan",
+      Object.keys(SETTING_WORDS)
+        .filter((k) => canon([old.settings[k]]) !== canon([neu.settings[k]]))
+        .map((k) => {
+          const v = neu.settings[k];
+          return [
+            SETTING_WORDS[k] + ":",
+            k === "muzik_aras"
+              ? `kini ${v}%`
+              : k === "zuhur_masa"
+                ? +v
+                  ? `kini ${clock(+v)}`
+                  : "ikut waktu solat"
+                : k === "zuhur_awal"
+                  ? `bermula ${v} minit sebelum`
+                  : say(v),
+          ];
+        }),
+    );
+    return out;
+  };
   // Is this teacher in class during the duty? `rows` are the uploaded timetables.
   const classClash = (rows) => {
     const by = {};
@@ -1162,6 +1331,70 @@
       }))
       .sort((a, b) => a.r - b.r || a.t - b.t || a.i - b.i)
       .map((q) => q.s);
+  // "DEPAN GATE" reads faster as "Depan Gate"
+  const softCase = (t) =>
+    /[a-z]/.test(t || "")
+      ? t
+      : (t || "")
+          .toLowerCase()
+          .replace(/(^|[\s(/&-])\S/g, (q) => q.toUpperCase());
+  // Many places at one time: the time is written once, then each place with its people
+  const PlaceList = ({ slots, id, days, now, teachers }) =>
+    h(
+      "div",
+      { className: "dm-lokasi" },
+      days.map((day) => {
+        const groups = new Map();
+        rowsFor(slots, id, day, now).forEach((s) =>
+          groups.set(s.time, [...(groups.get(s.time) || []), s]),
+        );
+        return [...groups].map(([time, list]) =>
+          h(
+            "section",
+            { key: day + time, className: slotState(list[0], now) || null },
+            h(
+              "h4",
+              null,
+              days.length > 1 && h("span", null, HARI_BM[day]),
+              time.replace(/\b0(?=\d:)/g, ""),
+            ),
+            h(
+              "ul",
+              null,
+              list.map((s) => {
+                const place = softCase(s.location),
+                  role = softCase(s.level);
+                return h(
+                  "li",
+                  { key: s.id },
+                  h(
+                    "div",
+                    null,
+                    h("b", null, place || role),
+                    place && role && role !== place && h("span", null, role),
+                  ),
+                  h(
+                    "div",
+                    { className: "dm-names" },
+                    s.teacherIds.length
+                      ? s.teacherIds.map((t) =>
+                          h(
+                            "span",
+                            { key: t },
+                            (teachers.find((q) => q.id === t) || {}).name ||
+                              "N/A",
+                            subTag(s, t, teachers),
+                          ),
+                        )
+                      : h("span", null, emptyLabel(s)),
+                  ),
+                );
+              }),
+            ),
+          ),
+        );
+      }),
+    );
   const useClock = () => {
     const [, set] = D.useState(0);
     D.useEffect(() => {
@@ -1292,6 +1525,119 @@
       if (b > z) r.push([Math.max(a, z), b]);
       return r;
     }, []);
+  };
+  // Zuhur in minutes after midnight for Kuala Lumpur and Selangor: when the sun has just passed its highest point.
+  // Checked against a full year of e-Solat JAKIM: the same on 354 days, one minute later on 11.
+  const zuhurByDate = (date) => {
+    const n = (Date.parse(date + "T05:00Z") - Date.UTC(2000, 0, 1, 12)) / 864e5,
+      r = Math.PI / 180,
+      g = (357.529 + 0.98560028 * n) * r,
+      q = 280.459 + 0.98564736 * n,
+      sun = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r,
+      up = Math.atan2(Math.cos(23.439 * r) * Math.sin(sun), Math.cos(sun)) / r,
+      gap = ((((q - up) % 360) + 540) % 360) - 180;
+    return Math.round(720 + (120 - 101.45) * 4 - gap * 4 + 1.85);
+  };
+  const zuhurAt = (settings, date) => +settings.zuhur_masa || zuhurByDate(date);
+  // ---- Zuhur beside its heading: a running clock, then a countdown, then "it is time" ----
+  const ZuhurClock = ({ settings, date }) => {
+    const at = zuhurAt(settings, date) * 60,
+      early = (+settings.zuhur_awal || 15) * 60,
+      // Malaysia is always eight hours ahead of UTC
+      read = () => Math.floor(Date.now() / 1000 + 28800) % 86400;
+    const [sec, set] = D.useState(read);
+    D.useEffect(() => {
+      const f = () => document.hidden || set(read()),
+        t = setInterval(f, 1000);
+      document.addEventListener("visibilitychange", f);
+      return () => {
+        clearInterval(t);
+        document.removeEventListener("visibilitychange", f);
+      };
+    }, []);
+    const left = at - sec,
+      state =
+        left > early
+          ? "nanti"
+          : left > 0
+            ? "hampir"
+            : left > -900
+              ? "masuk"
+              : "lepas",
+      two = (n) => String(n).padStart(2, "0"),
+      time = clock(at / 60),
+      hand = (name, deg, y) =>
+        h("line", {
+          className: name,
+          x1: 32,
+          y1: 32,
+          x2: 32,
+          y2: y,
+          style: { transform: `rotate(${deg}deg)` },
+        });
+    return h(
+      "div",
+      {
+        className: "g-zuhur " + state,
+        role: "timer",
+        "aria-label":
+          state === "masuk" ? "Sudah masuk waktu Zuhur" : `Waktu Zuhur ${time}`,
+      },
+      h(
+        "svg",
+        { viewBox: "0 0 64 64", "aria-hidden": true },
+        h("circle", { className: "gema", cx: 32, cy: 32, r: 28 }),
+        h("circle", { className: "gema dua", cx: 32, cy: 32, r: 28 }),
+        h("circle", { className: "muka", cx: 32, cy: 32, r: 23 }),
+        h("circle", { className: "landas", cx: 32, cy: 32, r: 28 }),
+        h("circle", {
+          className: "baki",
+          cx: 32,
+          cy: 32,
+          r: 28,
+          pathLength: 1,
+          style: {
+            strokeDashoffset:
+              state === "hampir" ? 1 - left / early : state === "masuk" ? 0 : 1,
+          },
+        }),
+        [...Array(12)].map((_, i) =>
+          h("line", {
+            key: i,
+            className: "tanda",
+            x1: 32,
+            y1: 12,
+            x2: 32,
+            y2: i % 3 ? 14 : 16,
+            transform: `rotate(${i * 30} 32 32)`,
+          }),
+        ),
+        // Hands count on past a full turn, so they never spin backwards within the day
+        hand("jam", sec / 120, 21),
+        hand("minit", sec / 10, 16),
+        hand("saat", sec * 6, 13),
+        h("circle", { className: "paksi", cx: 32, cy: 32, r: 2.4 }),
+      ),
+      h(
+        "div",
+        { "aria-hidden": true },
+        h(
+          "span",
+          { key: state },
+          {
+            nanti: "Waktu Zuhur",
+            hampir: `Zuhur ${time}, lagi`,
+            masuk: "Sudah masuk waktu",
+            lepas: "Waktu Zuhur",
+          }[state],
+        ),
+        state === "hampir"
+          ? h(Gerak.Clock, {
+              text: `${two(Math.floor(left / 60))}:${two(left % 60)}`,
+            })
+          : h("b", { key: state + "b" }, state === "masuk" ? "Zuhur" : time),
+      ),
+    );
   };
   // How far a running duty has gone, along the bottom of its heading
   const Elapsed = ({ slots, id, now }) => {
@@ -4036,6 +4382,93 @@
     );
   };
 
+  const usualVolume = (settings) => {
+    const v = parseInt(settings.muzik_aras, 10);
+    return v >= 0 && v <= 100 ? v : 30;
+  };
+  // Four quick choices; the usual loudness takes the place of the one nearest to it
+  const volumeSteps = (usual) => {
+    const l = [0, 30, 60, 100];
+    if (!l.includes(usual)) {
+      const near = [30, 60, 100].sort(
+        (a, b) => Math.abs(a - usual) - Math.abs(b - usual),
+      )[0];
+      l[l.indexOf(near)] = usual;
+    }
+    return l.map((val) => ({
+      val,
+      label: (val ? val + "%" : "Senyap") + (val === usual ? " (Asal)" : ""),
+    }));
+  };
+  // ---- Admin: when Zuhur is, and how early the countdown starts ----
+  const ZuhurCard = ({ settings, onChange }) => {
+    const { date } = klNow(),
+      own = +settings.zuhur_masa || 0,
+      two = (n) => String(n).padStart(2, "0"),
+      set = (k, v) => onChange({ ...settings, [k]: v });
+    const pick = (label, on, fn) =>
+      h(
+        "label",
+        { className: "tik" },
+        h("input", {
+          type: "radio",
+          name: "zuhur",
+          checked: on,
+          onChange: fn,
+        }),
+        label,
+      );
+    return h(
+      "section",
+      { className: "dm-rule dm-zuhur md:col-span-2" },
+      h("h3", null, "Waktu Zuhur"),
+      h(ZuhurClock, { settings, date }),
+      pick(
+        `Ikut waktu solat Kuala Lumpur dan Selangor, berubah sendiri setiap hari (hari ini ${clock(zuhurByDate(date))})`,
+        !own,
+        () => set("zuhur_masa", ""),
+      ),
+      pick("Saya tetapkan sendiri", !!own, () =>
+        set("zuhur_masa", String(own || zuhurByDate(date))),
+      ),
+      h(
+        "div",
+        { className: "mata" },
+        own
+          ? h(
+              "label",
+              null,
+              "Masa Zuhur",
+              h("input", {
+                type: "time",
+                required: true,
+                value: `${two(Math.floor(own / 60))}:${two(own % 60)}`,
+                onChange: (e) => {
+                  const [a, b] = e.target.value.split(":").map(Number);
+                  if (a * 60 + b) set("zuhur_masa", String(a * 60 + b));
+                },
+              }),
+            )
+          : null,
+        h(
+          "label",
+          null,
+          "Kiraan bermula",
+          h(
+            "select",
+            {
+              value: String(settings.zuhur_awal || 15),
+              onChange: (e) => set("zuhur_awal", e.target.value),
+            },
+            ["5", "10", "15", "20", "30"].map((v) =>
+              h("option", { key: v, value: v }, `${v} minit sebelum`),
+            ),
+          ),
+        ),
+      ),
+      h("p", null, "Simpan dan terbitkan supaya semua cikgu nampak."),
+    );
+  };
   // ---- Admin: the numbers and rules used when duties are shared out ----
   const RulesCard = ({ settings, onChange }) => {
     const now = (k) => String(settings["peraturan_" + k] || RULES[k]),
@@ -5508,7 +5941,10 @@ Lokasi: ${r}
         [M, setTab] = D.useState("ganti"),
         P = (to) => to !== M && Gerak.move(() => setTab(to), "tab"),
         [R, O] = D.useState(!1),
-        [U, G] = D.useState(30),
+        // Loudness: what admin has set, until this visitor chooses another
+        usual = usualVolume(c),
+        [chosen, G] = D.useState(null),
+        U = chosen === null ? usual : chosen,
         [H, $] = D.useState(!1),
         Ae = D.useRef(null),
         Ne = (j) => {
@@ -5795,7 +6231,7 @@ Lokasi: ${r}
           } else Q(!1);
         }, [t, c.fireworksEnabled, c.fireworksDuration]),
         D.useEffect(() => {
-          t && (oi(Li()), G(30));
+          t && (oi(Li()), G(null));
         }, [t]),
         D.useEffect(() => {
           window.scrollTo(0, 0);
@@ -6264,9 +6700,13 @@ Lokasi: ${r}
               Ss(rt),
               Ia(ee),
               E("synced"),
-              uiAlert(`DRAF BERJAYA DISIMPAN!
-
-Jadual pengguna awam TIDAK terjejas dan kekal dalam versi terbitan sebelum ini. Anda boleh terus menyemak draf ini dan menekan 'Terbitkan Jadual' apabila sedia.`));
+              uiAlert(
+                "Draf sudah disimpan.\n\n" +
+                  (whatChanged().length
+                    ? "Cikgu belum nampak perubahan di bawah. Tekan Terbitkan Jadual bila sudah semak."
+                    : "Draf ini sama seperti jadual yang cikgu nampak sekarang."),
+                whatChanged().length ? whatChanged() : null,
+              ));
           } catch (j) {
             (console.error("Save Draft Error:", j),
               E("error"),
@@ -6277,11 +6717,48 @@ Jadual pengguna awam TIDAK terjejas dan kekal dalam versi terbitan sebelum ini. 
             p(!1);
           }
         },
+        whatChanged = () =>
+          changesOf(
+            { slots: s, teachers: i, settings: c },
+            {
+              slots: Gt,
+              teachers: Xt,
+              settings: rt,
+              plan: roster && roster.plan,
+            },
+            Wf,
+          ),
         Fi = async () => {
+          const list = whatChanged(),
+            total = list.reduce((n, [, l]) => n + l.length, 0),
+            turns = roster
+              ? (() => {
+                  const next = putRight(roster.plan, Gt, Xt);
+                  return Object.keys({ ...roster.plan, ...next }).filter(
+                    (d) => canon(roster.plan[d]) !== canon(next[d]),
+                  ).length;
+                })()
+              : 0;
+          if (turns)
+            list.push([
+              "Giliran Arrival",
+              [
+                [
+                  `${turns} hari`,
+                  "dikemas supaya tiada yang kosong atau bertembung",
+                ],
+              ],
+            ]);
           if (
-            await uiConfirm(`Adakah anda pasti mahu MENTERBITKAN jadual baru ini secara rasmi kepada pengguna awam?
-
-Pengguna awam & guru akan melihat jadual baru ini serta-merta pada peranti masing-masing.`)
+            await uiConfirm(
+              total
+                ? `Terbitkan ${total} perubahan ini?\n\nSemua cikgu akan terus nampak jadual baru.`
+                : turns
+                  ? "Terbitkan jadual ini?\n\nTiada perubahan pada duty mingguan. Hanya giliran Arrival dikemas."
+                  : "Tiada perubahan.\n\nJadual ini sama seperti yang cikgu nampak sekarang. Terbitkan juga?",
+              list.length ? list : null,
+              "Terbitkan",
+            )
           ) {
             p(!0);
             try {
@@ -7292,12 +7769,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       x.jsx("div", {
                                         className:
                                           "grid grid-cols-4 gap-1.5 pt-1",
-                                        children: [
-                                          { label: "Senyap", val: 0 },
-                                          { label: "30% (Asal)", val: 30 },
-                                          { label: "60%", val: 60 },
-                                          { label: "100%", val: 100 },
-                                        ].map((j) =>
+                                        children: volumeSteps(usual).map((j) =>
                                           x.jsx(
                                             "button",
                                             {
@@ -7336,7 +7808,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                         : x.jsxs("button", {
                                             onClick: () => {
                                               O(!0);
-                                              const j = U === 0 ? 30 : U;
+                                              const j = U || usual || 30;
                                               (G(j),
                                                 setTimeout(() => Ne(j), 300));
                                             },
@@ -7703,6 +8175,12 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                           className: "nama",
                                           children: Y.name,
                                         }),
+                                        j === "zuhur" &&
+                                          D.createElement(ZuhurClock, {
+                                            key: "z",
+                                            settings: c,
+                                            date: now.date,
+                                          }),
                                         st === "now" &&
                                           D.createElement(Elapsed, {
                                             key: "e",
@@ -7713,176 +8191,193 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                         D.createElement(StateChip, { s: st }),
                                       ],
                                     }),
-                                    x.jsx("div", {
-                                      className:
-                                        "dm-tbl overflow-x-auto scrollbar-hide -mx-3 sm:mx-0",
-                                      children: x.jsxs("table", {
-                                        className:
-                                          "w-full text-left min-w-[340px]",
-                                        children: [
-                                          x.jsx("thead", {
+                                    j === "dismissal"
+                                      ? D.createElement(PlaceList, {
+                                          key: "l",
+                                          slots: seen,
+                                          id: j,
+                                          days: ee,
+                                          now,
+                                          teachers: jn,
+                                        })
+                                      : x.jsx("div", {
+                                          className:
+                                            "dm-tbl overflow-x-auto scrollbar-hide -mx-3 sm:mx-0",
+                                          children: x.jsxs("table", {
                                             className:
-                                              "bg-zinc-50 text-[8px] sm:text-[9px] font-bold text-zinc-500 uppercase tracking-widest border-b border-zinc-100 font-display",
-                                            children: x.jsxs("tr", {
-                                              children: [
-                                                x.jsx("th", {
-                                                  className:
-                                                    "px-4 sm:px-6 py-3 sm:py-4 w-14 sm:w-24 text-center sm:text-left",
-                                                  children: "Hari",
-                                                }),
-                                                x.jsx("th", {
-                                                  className:
-                                                    "px-3 sm:px-6 py-3 sm:py-4",
-                                                  children: "Slot & Guru",
-                                                }),
-                                                x.jsx("th", {
-                                                  className:
-                                                    "px-3 sm:px-6 py-3 sm:py-4 w-24 sm:w-32",
-                                                  children: "Level",
-                                                }),
-                                              ],
-                                            }),
-                                          }),
-                                          x.jsx("tbody", {
-                                            className:
-                                              "divide-y divide-zinc-100 font-medium",
-                                            children: ee.map((de) =>
-                                              rowsFor(seen, Y.id, de, now).map(
-                                                (Te) =>
-                                                  x.jsxs(
-                                                    "tr",
-                                                    {
+                                              "w-full text-left min-w-[340px]",
+                                            children: [
+                                              x.jsx("thead", {
+                                                className:
+                                                  "bg-zinc-50 text-[8px] sm:text-[9px] font-bold text-zinc-500 uppercase tracking-widest border-b border-zinc-100 font-display",
+                                                children: x.jsxs("tr", {
+                                                  children: [
+                                                    x.jsx("th", {
                                                       className:
-                                                        slotState(Te, now) +
-                                                        " hover:bg-zinc-50 transition-colors",
-                                                      children: [
-                                                        x.jsx("td", {
-                                                          className:
-                                                            "px-3 sm:px-6 py-4 sm:py-5 align-top",
-                                                          children: x.jsx(
-                                                            "span",
-                                                            {
-                                                              className:
-                                                                "font-black text-zinc-900 text-[10px] sm:text-[11px] uppercase tracking-widest leading-none block text-center sm:text-left",
-                                                              children:
-                                                                de.substring(
-                                                                  0,
-                                                                  3,
-                                                                ),
-                                                            },
-                                                          ),
-                                                        }),
-                                                        x.jsxs("td", {
-                                                          className:
-                                                            "px-3 sm:px-6 py-4 sm:py-5",
-                                                          children: [
-                                                            x.jsxs("div", {
-                                                              className:
-                                                                "dm-masa",
-                                                              children: [
-                                                                x.jsx(Zf, {
-                                                                  size: 11,
-                                                                  className:
-                                                                    "text-zinc-400 shrink-0",
-                                                                }),
-                                                                Te.time,
-                                                              ],
-                                                            }),
-                                                            x.jsxs("div", {
-                                                              className:
-                                                                "dm-tempat",
-                                                              children: [
-                                                                x.jsx($_, {
-                                                                  size: 10,
-                                                                  className:
-                                                                    "shrink-0",
-                                                                }),
-                                                                " ",
-                                                                Te.location,
-                                                              ],
-                                                            }),
-                                                            x.jsx("div", {
-                                                              className:
-                                                                "dm-names flex flex-wrap gap-1.5",
-                                                              children:
-                                                                Te.teacherIds
-                                                                  .length === 0
-                                                                  ? D.createElement(
-                                                                      "span",
-                                                                      {
-                                                                        className:
-                                                                          "px-2 py-1 bg-white text-zinc-700 rounded-lg text-[10px] font-bold border border-zinc-200",
-                                                                      },
-                                                                      emptyLabel(
-                                                                        Te,
-                                                                      ),
-                                                                    )
-                                                                  : Te.teacherIds.map(
-                                                                      (ke) => {
-                                                                        const Le =
-                                                                          jn.find(
-                                                                            (
-                                                                              ze,
-                                                                            ) =>
-                                                                              ze.id ===
-                                                                              ke,
-                                                                          );
-                                                                        return x.jsxs(
-                                                                          "span",
-                                                                          {
-                                                                            className:
-                                                                              "px-2 py-1 bg-white text-zinc-700 rounded-lg text-[9px] sm:text-[10px] font-bold border border-zinc-200 shadow-sm flex items-center gap-1.5 shrink-0",
-                                                                            children:
-                                                                              [
-                                                                                x.jsx(
-                                                                                  "div",
-                                                                                  {
-                                                                                    className:
-                                                                                      "w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0",
-                                                                                  },
-                                                                                ),
-                                                                                (Le ==
-                                                                                null
-                                                                                  ? void 0
-                                                                                  : Le.name) ||
-                                                                                  "N/A",
-                                                                                subTag(
-                                                                                  Te,
-                                                                                  ke,
-                                                                                  jn,
-                                                                                ),
-                                                                              ],
-                                                                          },
+                                                        "px-4 sm:px-6 py-3 sm:py-4 w-14 sm:w-24 text-center sm:text-left",
+                                                      children: "Hari",
+                                                    }),
+                                                    x.jsx("th", {
+                                                      className:
+                                                        "px-3 sm:px-6 py-3 sm:py-4",
+                                                      children: "Slot & Guru",
+                                                    }),
+                                                    x.jsx("th", {
+                                                      className:
+                                                        "px-3 sm:px-6 py-3 sm:py-4 w-24 sm:w-32",
+                                                      children: "Level",
+                                                    }),
+                                                  ],
+                                                }),
+                                              }),
+                                              x.jsx("tbody", {
+                                                className:
+                                                  "divide-y divide-zinc-100 font-medium",
+                                                children: ee.map((de) =>
+                                                  rowsFor(
+                                                    seen,
+                                                    Y.id,
+                                                    de,
+                                                    now,
+                                                  ).map((Te) =>
+                                                    x.jsxs(
+                                                      "tr",
+                                                      {
+                                                        className:
+                                                          slotState(Te, now) +
+                                                          " hover:bg-zinc-50 transition-colors",
+                                                        children: [
+                                                          x.jsx("td", {
+                                                            className:
+                                                              "px-3 sm:px-6 py-4 sm:py-5 align-top",
+                                                            children: x.jsx(
+                                                              "span",
+                                                              {
+                                                                className:
+                                                                  "font-black text-zinc-900 text-[10px] sm:text-[11px] uppercase tracking-widest leading-none block text-center sm:text-left",
+                                                                children:
+                                                                  de.substring(
+                                                                    0,
+                                                                    3,
+                                                                  ),
+                                                              },
+                                                            ),
+                                                          }),
+                                                          x.jsxs("td", {
+                                                            className:
+                                                              "px-3 sm:px-6 py-4 sm:py-5",
+                                                            children: [
+                                                              x.jsxs("div", {
+                                                                className:
+                                                                  "dm-masa",
+                                                                children: [
+                                                                  x.jsx(Zf, {
+                                                                    size: 11,
+                                                                    className:
+                                                                      "text-zinc-400 shrink-0",
+                                                                  }),
+                                                                  Te.time,
+                                                                ],
+                                                              }),
+                                                              x.jsxs("div", {
+                                                                className:
+                                                                  "dm-tempat",
+                                                                children: [
+                                                                  x.jsx($_, {
+                                                                    size: 10,
+                                                                    className:
+                                                                      "shrink-0",
+                                                                  }),
+                                                                  " ",
+                                                                  Te.location,
+                                                                ],
+                                                              }),
+                                                              x.jsx("div", {
+                                                                className:
+                                                                  "dm-names flex flex-wrap gap-1.5",
+                                                                children:
+                                                                  Te.teacherIds
+                                                                    .length ===
+                                                                  0
+                                                                    ? D.createElement(
+                                                                        "span",
+                                                                        {
+                                                                          className:
+                                                                            "px-2 py-1 bg-white text-zinc-700 rounded-lg text-[10px] font-bold border border-zinc-200",
+                                                                        },
+                                                                        emptyLabel(
+                                                                          Te,
+                                                                        ),
+                                                                      )
+                                                                    : Te.teacherIds.map(
+                                                                        (
                                                                           ke,
-                                                                        );
-                                                                      },
-                                                                    ),
-                                                            }),
-                                                          ],
-                                                        }),
-                                                        x.jsx("td", {
-                                                          className:
-                                                            "px-3 sm:px-6 py-4 sm:py-5 align-top",
-                                                          children: x.jsx(
-                                                            "span",
-                                                            {
-                                                              className:
-                                                                "px-2 py-1 bg-zinc-100 text-zinc-600 rounded-lg text-[7px] sm:text-[9px] font-black border border-zinc-200 uppercase tracking-tighter whitespace-normal break-words inline-block max-w-[80px] sm:max-w-none",
-                                                              children:
-                                                                Te.level || "",
-                                                            },
-                                                          ),
-                                                        }),
-                                                      ],
-                                                    },
-                                                    Te.id,
+                                                                        ) => {
+                                                                          const Le =
+                                                                            jn.find(
+                                                                              (
+                                                                                ze,
+                                                                              ) =>
+                                                                                ze.id ===
+                                                                                ke,
+                                                                            );
+                                                                          return x.jsxs(
+                                                                            "span",
+                                                                            {
+                                                                              className:
+                                                                                "px-2 py-1 bg-white text-zinc-700 rounded-lg text-[9px] sm:text-[10px] font-bold border border-zinc-200 shadow-sm flex items-center gap-1.5 shrink-0",
+                                                                              children:
+                                                                                [
+                                                                                  x.jsx(
+                                                                                    "div",
+                                                                                    {
+                                                                                      className:
+                                                                                        "w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0",
+                                                                                    },
+                                                                                  ),
+                                                                                  (Le ==
+                                                                                  null
+                                                                                    ? void 0
+                                                                                    : Le.name) ||
+                                                                                    "N/A",
+                                                                                  subTag(
+                                                                                    Te,
+                                                                                    ke,
+                                                                                    jn,
+                                                                                  ),
+                                                                                ],
+                                                                            },
+                                                                            ke,
+                                                                          );
+                                                                        },
+                                                                      ),
+                                                              }),
+                                                            ],
+                                                          }),
+                                                          x.jsx("td", {
+                                                            className:
+                                                              "px-3 sm:px-6 py-4 sm:py-5 align-top",
+                                                            children: x.jsx(
+                                                              "span",
+                                                              {
+                                                                className:
+                                                                  "px-2 py-1 bg-zinc-100 text-zinc-600 rounded-lg text-[7px] sm:text-[9px] font-black border border-zinc-200 uppercase tracking-tighter whitespace-normal break-words inline-block max-w-[80px] sm:max-w-none",
+                                                                children:
+                                                                  Te.level ||
+                                                                  "",
+                                                              },
+                                                            ),
+                                                          }),
+                                                        ],
+                                                      },
+                                                      Te.id,
+                                                    ),
                                                   ),
-                                              ),
-                                            ),
+                                                ),
+                                              }),
+                                            ],
                                           }),
-                                        ],
-                                      }),
-                                    }),
+                                        }),
                                   ],
                                 },
                                 Y.id,
@@ -9402,6 +9897,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         children: x.jsxs("div", {
                           className: "grid grid-cols-1 md:grid-cols-2 gap-10",
                           children: [
+                            D.createElement(ZuhurCard, {
+                              key: "zuhur",
+                              settings: rt,
+                              onChange: fn,
+                            }),
                             D.createElement(RulesCard, {
                               key: "rules",
                               settings: rt,
@@ -9546,6 +10046,39 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                             }),
                                           ],
                                         }),
+                                        D.createElement(
+                                          "label",
+                                          {
+                                            key: "aras",
+                                            className: "dm-aras",
+                                          },
+                                          D.createElement(
+                                            "span",
+                                            null,
+                                            "Suara asal untuk semua orang",
+                                          ),
+                                          D.createElement(
+                                            "b",
+                                            null,
+                                            usualVolume(rt) + "%",
+                                          ),
+                                          D.createElement("input", {
+                                            type: "range",
+                                            min: 0,
+                                            max: 100,
+                                            step: 5,
+                                            value: usualVolume(rt),
+                                            onChange: (e) => {
+                                              const v = +e.target.value;
+                                              fn({
+                                                ...rt,
+                                                muzik_aras: String(v),
+                                              });
+                                              G(v);
+                                              Ne(v);
+                                            },
+                                          }),
+                                        ),
                                       ],
                                     }),
                                     x.jsxs("div", {
