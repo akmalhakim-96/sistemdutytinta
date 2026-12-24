@@ -544,8 +544,10 @@
     /name\s*taker/i.test([s.level, s.location, s.group].join(" "));
   const isMan = (t) => /^(sir|ust|ustaz)\b/i.test(t.name.trim());
   const mayDo = (s, t) => !menOnly(s) || isMan(t);
-  // Dismissal takes an hour and counts as two; every other duty counts as one.
-  const points = (s) => (s.categoryId === "dismissal" ? 2 : 1);
+  // Dismissal takes an hour and counts as two. On Thursday teachers come to it late, after the meeting, so it
+  // counts as one and a half. Every other duty counts as one.
+  const points = (s) =>
+    s.categoryId !== "dismissal" ? 1 : s.day === "Thursday" ? 1.5 : 2;
   // Two teachers trade duties while that brings everyone's points closer. How many duties each one has does not
   // change, nobody gets two duties on one day, and fixed duties stay. Teachers marked `light` get the fewer points.
   const levelPoints = (slots, got, teachers) => {
