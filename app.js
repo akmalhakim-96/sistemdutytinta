@@ -566,54 +566,6 @@
     }
     return 'Tanya nama cikgu, hari atau jenis duty. Contohnya: "duty Sir Akmal", "siapa duty sekarang" atau "dismissal hari Khamis".';
   };
-  // Workload chart
-  const Ioe = ({ children }) => children,
-    JEe = ({ data }) => {
-      const m = Math.max(1, ...data.map((d) => d.duties));
-      return h(
-        "div",
-        { className: "h-full flex flex-col justify-around py-2" },
-        data.map((d) =>
-          h(
-            "div",
-            {
-              key: d.name,
-              title: `${d.name}: ${d.duties}`,
-              className: "flex items-center gap-2",
-            },
-            h(
-              "span",
-              {
-                className: "shrink-0 text-right font-bold",
-                style: { width: 112, fontSize: 11, color: "#71717a" },
-              },
-              d.name,
-            ),
-            h(
-              "div",
-              {
-                className:
-                  "flex-1 border-l border-zinc-300 flex items-center gap-2",
-              },
-              h("div", {
-                style: {
-                  height: 12,
-                  width: (d.duties / m) * 84 + "%",
-                  borderRadius: "0 8px 8px 0",
-                  background: d.duties > 5 ? "#ef4444" : "#3b82f6",
-                },
-              }),
-              h("b", { style: { fontSize: 12, color: "#3f3f46" } }, d.duties),
-            ),
-          ),
-        ),
-      );
-    },
-    I3 = () => null,
-    S3 = I3,
-    wme = I3,
-    T3 = I3,
-    tI = I3;
   let root,
     gen = 0;
   const remount = () => root.render(h(QEe, { key: ++gen }));
@@ -1617,6 +1569,12 @@
         hand("minit", sec / 10, 16),
         hand("saat", sec * 6, 13),
         h("circle", { className: "paksi", cx: 32, cy: 32, r: 2.4 }),
+        h(
+          "g",
+          { className: "edar" },
+          h("path", { d: "M12.200 12.200A28 28 0 0 1 32 4" }),
+          h("circle", { cx: 32, cy: 4, r: 4.6 }),
+        ),
       ),
       h(
         "div",
@@ -1626,8 +1584,19 @@
           { key: state },
           {
             nanti: "Waktu Zuhur",
-            hampir: `Zuhur ${time}, lagi`,
-            masuk: "Sudah masuk waktu",
+            hampir: h(
+              D.Fragment,
+              null,
+              "Zuhur ",
+              h("span", { className: "luas" }, time + ", "),
+              "lagi",
+            ),
+            masuk: h(
+              D.Fragment,
+              null,
+              "Sudah masuk",
+              h("span", { className: "luas" }, " waktu"),
+            ),
             lepas: "Waktu Zuhur",
           }[state],
         ),
@@ -1635,7 +1604,10 @@
           ? h(Gerak.Clock, {
               text: `${two(Math.floor(left / 60))}:${two(left % 60)}`,
             })
-          : h("b", { key: state + "b" }, state === "masuk" ? "Zuhur" : time),
+          : h(Gerak.Clock, {
+              key: state + "b",
+              text: state === "masuk" ? "Zuhur" : time,
+            }),
       ),
     );
   };
@@ -8906,9 +8878,10 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                           }),
                                         ],
                                       }),
-                                      x.jsx("div", {
-                                        className: `w-12 h-12 rounded-full border-4 flex items-center justify-center font-display font-black text-white ${Ps > 5 ? "border-red-500 text-red-400" : "border-blue-500 text-blue-400"}`,
-                                        children: Ps,
+                                      D.createElement(Gerak.Ring, {
+                                        key: ir,
+                                        n: Ps,
+                                        limit: 5,
                                       }),
                                     ],
                                   }),
@@ -9137,88 +9110,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         }),
                       ],
                     }),
-                    x.jsxs("div", {
-                      className:
-                        "bg-white p-3 sm:p-8 rounded-2xl sm:rounded-3xl shadow-sm border border-zinc-100 overflow-x-auto",
-                      children: [
-                        x.jsx("div", {
-                          style: {
-                            height: `${Math.max(350, Bl.length * 28 + 40)}px`,
-                          },
-                          className: "w-full min-w-[300px]",
-                          children: x.jsx(Ioe, {
-                            width: "100%",
-                            height: "100%",
-                            children: x.jsxs(JEe, {
-                              data: Bl,
-                              layout: "vertical",
-                              margin: {
-                                left: 5,
-                                right: 20,
-                                top: 10,
-                                bottom: 10,
-                              },
-                              children: [
-                                x.jsx(I3, { type: "number", hide: !0 }),
-                                x.jsx(S3, {
-                                  dataKey: "name",
-                                  type: "category",
-                                  width: 110,
-                                  tick: {
-                                    fontSize: 8,
-                                    fontWeight: "bold",
-                                    fill: "#71717a",
-                                  },
-                                }),
-                                x.jsx(wme, {
-                                  cursor: { fill: "rgba(244, 244, 245, 0.5)" },
-                                  contentStyle: {
-                                    borderRadius: "12px",
-                                    fontWeight: "bold",
-                                    fontSize: "11px",
-                                    border: "none",
-                                    boxShadow:
-                                      "0 10px 15px -3px rgba(0,0,0,0.1)",
-                                  },
-                                }),
-                                x.jsx(T3, {
-                                  dataKey: "duties",
-                                  radius: [0, 8, 8, 0],
-                                  barSize: 12,
-                                  animationDuration: 1100,
-                                  animationEasing: "ease-out",
-                                  children: Bl.map((j, Y) =>
-                                    x.jsx(
-                                      tI,
-                                      {
-                                        fill:
-                                          j.duties > 5 ? "#ef4444" : "#3b82f6",
-                                      },
-                                      `cell-${Y}`,
-                                    ),
-                                  ),
-                                }),
-                              ],
-                            }),
-                          }),
-                        }),
-                        x.jsxs("div", {
-                          className:
-                            "mt-6 p-4 bg-zinc-50 rounded-2xl flex items-center gap-3 border border-zinc-100",
-                          children: [
-                            x.jsx("div", {
-                              className:
-                                "w-3 h-3 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.5)]",
-                            }),
-                            x.jsx("p", {
-                              className:
-                                "text-[10px] font-bold uppercase text-zinc-500 tracking-wider",
-                              children:
-                                "Indicates 5 or more non-arrival duties",
-                            }),
-                          ],
-                        }),
-                      ],
+                    D.createElement(Gerak.Tally, {
+                      key: "beban",
+                      list: Bl,
+                      limit: 5,
+                      note: "Merah bermaksud 5 duty atau lebih. Arrival tidak dikira.",
                     }),
                   ],
                 }),

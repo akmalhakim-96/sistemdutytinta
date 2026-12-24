@@ -1,7 +1,13 @@
 // Motion for the duty website: ink backgrounds, page and day changes, entrances, the day line and the duty pictures.
 // Nothing here holds data. With "reduce motion" switched on in the device everything appears at once.
 window.Gerak = (() => {
-  const { createElement: h, useRef, useEffect, useLayoutEffect } = React;
+  const {
+    createElement: h,
+    useRef,
+    useState,
+    useEffect,
+    useLayoutEffect,
+  } = React;
   const root = document.documentElement;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const OUT = "cubic-bezier(.16,1,.3,1)";
@@ -402,8 +408,115 @@ gl_FragColor=vec4(col,1.);}`;
     );
   };
 
+  // ---- Counting up: 0, 1, 2, 3 ... one step at a time, once `on` ----
+  const useSteps = (n, on, wait = 0, pace = 190) => {
+    const calmNow = still(),
+      [k, set] = useState(calmNow ? n : 0);
+    useEffect(() => {
+      if (!on || k === n) return;
+      if (k > n || still()) return set(n);
+      const t = setTimeout(() => set(k + 1), k ? pace : wait);
+      return () => clearTimeout(t);
+    }, [on, k, n]);
+    return k;
+  };
+  const TallyRow = ({ name, n, cols, limit, wait }) => {
+    const on = wait !== undefined,
+      k = useSteps(n, on, (wait || 0) + 260);
+    return h(
+      "li",
+      {
+        className:
+          (on || still() ? "masuk" : "") + (k >= limit ? " merah" : ""),
+        style: { "--d": (wait || 0) + "ms", "--n": cols },
+        "aria-label": `${name}: ${n} duty`,
+      },
+      h("span", { className: "siapa" }, name),
+      h(
+        "span",
+        { className: "petak", "aria-hidden": true },
+        Array.from({ length: cols }, (_, i) =>
+          h("i", { key: i, className: i < k ? "isi" : null }),
+        ),
+      ),
+      h("b", { key: k, "aria-hidden": true }, k),
+    );
+  };
+  // Each teacher's duties as blocks. A row starts when it scrolls into view.
+  const Tally = ({ list, limit, note }) => {
+    const ref = useRef(),
+      [seen, setSeen] = useState({});
+    const names = list.map((t) => t.name).join("|");
+    useEffect(() => {
+      const io = new IntersectionObserver((l) => {
+        const now = l.filter((e) => e.isIntersecting);
+        if (!now.length) return;
+        now.forEach((e) => io.unobserve(e.target));
+        setSeen((s) => {
+          const next = { ...s };
+          let q = 0;
+          now.forEach((e) => {
+            const id = e.target.dataset.nama;
+            if (next[id] === undefined) next[id] = q++ * 60;
+          });
+          return next;
+        });
+      });
+      ref.current.querySelectorAll("li").forEach((el, i) => {
+        el.dataset.nama = list[i].name;
+        io.observe(el);
+      });
+      return () => io.disconnect();
+    }, [names]);
+    const cols = Math.max(limit, ...list.map((t) => t.duties));
+    return h(
+      "div",
+      { className: "g-beban" },
+      h(
+        "ul",
+        { ref },
+        list.map((t) =>
+          h(TallyRow, {
+            key: t.name,
+            name: t.name,
+            n: t.duties,
+            cols,
+            limit,
+            wait: seen[t.name],
+          }),
+        ),
+      ),
+      h("p", null, h("i", null), note),
+    );
+  };
+  // One person's number of duties: a ring that fills while the number counts
+  const Ring = ({ n, limit }) => {
+    const k = useSteps(n, true, 420, 230),
+      all = Math.max(limit, n);
+    return h(
+      "div",
+      { className: "g-cincin" + (k >= limit ? " merah" : "") },
+      h(
+        "svg",
+        { viewBox: "0 0 64 64", "aria-hidden": true },
+        h("circle", { cx: 32, cy: 32, r: 27 }),
+        h("circle", {
+          className: "isi",
+          cx: 32,
+          cy: 32,
+          r: 27,
+          pathLength: 1,
+          style: { strokeDashoffset: 1 - k / all },
+        }),
+      ),
+      h("b", { key: k }, k),
+    );
+  };
+
   return {
     move,
+    Tally,
+    Ring,
     Pill,
     Title,
     Clock,
