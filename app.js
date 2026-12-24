@@ -9203,7 +9203,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                   "div",
                                   {
                                     className:
-                                      "p-4 sm:p-5 bg-zinc-50 rounded-2xl sm:rounded-3xl flex justify-between items-center border border-zinc-200 hover:border-blue-500 hover:bg-white hover:shadow-lg transition-all group",
+                                      "dm-orang p-4 sm:p-5 bg-zinc-50 rounded-2xl sm:rounded-3xl flex justify-between items-center border border-zinc-200 hover:border-blue-500 hover:bg-white hover:shadow-lg transition-all group",
                                     children: [
                                       x.jsxs("div", {
                                         className:
@@ -9225,8 +9225,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                 "flex items-center gap-2",
                                               children: [
                                                 x.jsx("span", {
-                                                  className:
-                                                    "text-[10px] sm:text-xs font-bold text-zinc-700 tracking-tight truncate",
+                                                  className: "dm-nama",
                                                   children: j.name,
                                                 }),
                                                 x.jsx("button", {
@@ -9250,12 +9249,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                         ),
                                                       );
                                                   },
-                                                  className:
-                                                    "p-2 text-zinc-500 hover:text-blue-600 transition-colors shrink-0",
+                                                  className: "dm-tukar",
                                                   title: "Rename",
-                                                  children: x.jsx(GM, {
-                                                    size: 12,
-                                                  }),
+                                                  children: "Tukar nama",
                                                 }),
                                               ],
                                             }),
