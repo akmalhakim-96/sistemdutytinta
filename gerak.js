@@ -531,10 +531,26 @@ gl_FragColor=vec4(col,1.);}`;
       '<g class="payung"><path class="k" d="M8 24a24 17 0 0 1 48 0z"/><path d="M32 7v17M20 24c0-9 5-15 12-17 7 2 12 8 12 17"/></g><path d="M32 24v32M22 56h20M16 42h32"/>',
     ],
   ];
+  // Only what is on the screen moves, so that a long list stays light on a phone
+  const inView = new IntersectionObserver((l) =>
+    l.forEach((e) => e.target.classList.toggle("hidup", e.isIntersecting)),
+  );
+  const useInView = () => {
+    const ref = useRef();
+    useEffect(() => {
+      const el = ref.current;
+      if (!el) return;
+      inView.observe(el);
+      return () => inView.unobserve(el);
+    }, []);
+    return ref;
+  };
   const Place = ({ name }) => {
+    const ref = useInView();
     const p = PLACES.find((q) => q[0].test(name || ""));
     return p
       ? h("svg", {
+          ref,
           viewBox: "0 0 64 64",
           className: "g-gambar g-tempat " + p[1],
           "aria-hidden": true,
@@ -543,11 +559,12 @@ gl_FragColor=vec4(col,1.);}`;
       : null;
   };
   // A field has grass moving in the wind and a ball rolling through it
-  const Field = ({ name }) =>
-    PLACES[0][0].test(name || "")
+  const Field = ({ name }) => {
+    const ref = useInView();
+    return PLACES[0][0].test(name || "")
       ? h(
           "div",
-          { className: "g-rumput", "aria-hidden": true },
+          { ref, className: "g-rumput", "aria-hidden": true },
           h("i", { className: "jauh" }),
           h(
             "span",
@@ -563,6 +580,7 @@ gl_FragColor=vec4(col,1.);}`;
           h("i", { className: "dekat" }),
         )
       : null;
+  };
 
   // ---- Swiping left or right between pages: the page follows the finger ----
   const Swipe = (props) => {

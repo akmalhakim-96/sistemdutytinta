@@ -4531,3 +4531,4 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 @media(max-width:639px){.g-tempat{width:52px;height:52px}}
 @media(prefers-reduced-motion:reduce){.g-rumput *,.g-tempat *{animation:none!important}}
 @media(max-width:360px){.dm-tbl{--k1:44px;--k3:74px}.dm-tbl td{padding-left:10px!important;padding-right:4px!important}.dm-tbl .dm-names>span{font-size:14px!important;padding:8px 10px!important}.dm-tbl td:last-child span{font-size:12px!important}}
+.g-tempat:not(.hidup) *,.g-rumput:not(.hidup) *{animation-play-state:paused!important}.g-rumput{contain:strict}.g-rumput i,.g-rumput span,.g-rumput svg{will-change:transform}.g-tempat{contain:layout style}
