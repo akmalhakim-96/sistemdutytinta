@@ -1911,37 +1911,48 @@
         }),
         `Relief ${q.d}.pdf`,
       );
-    const wa = ({ d, l, c }) =>
-      "https://wa.me/?text=" +
-      encodeURIComponent(
-        [
-          ...(c.length
-            ? [
-                `*RELIEF KELAS HARI ${HARI_BM[dayOf(d)].toUpperCase()}* (${d.split("-").reverse().join("/")})`,
-                ...[...new Set(c.map((g) => g.out))].map((o) =>
-                  [
-                    `*${c.find((g) => g.out === o).outNama}* tidak hadir`,
-                    ...c
-                      .filter((g) => g.out === o)
-                      .map(
-                        (g) =>
-                          `${bell(g)} ${[g.subjek, g.kelas].filter(Boolean).join(", ")}: *${result(g)}*`,
-                      ),
-                  ].join("\n"),
-                ),
-              ]
-            : []),
-          l.length &&
-            `*GANTI DUTY HARI ${HARI_BM[dayOf(d)].toUpperCase()}* (${d.split("-").reverse().join("/")})`,
-          ...l.map(
-            (g) =>
-              `*${DUTY_NAMES[g.s.categoryId].toUpperCase()}*, ${where(g.s)}\n*${name(g.in)}* ganti ${name(g.out)}`,
+    // For the group: only who stands in, when and where. One line each, in the order of the day
+    const wa = ({ d, l, c }) => {
+      const line = (who, t, place) => ({
+        at: t[0],
+        end: t[1],
+        who,
+        place,
+      });
+      const all = [
+        ...c.map((g) => line(result(g), [g.mula, g.tamat], g.kelas)),
+        ...l.map((g) =>
+          line(
+            name(g.in),
+            slotMins(g.s.time) || [9999, 9999],
+            `${DUTY_NAMES[g.s.categoryId]} ${g.s.location}`,
           ),
-          "Terima kasih cikgu.",
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        ),
+      ].sort((p, q) => p.at - q.at);
+      // two periods in a row with the same class are one stretch
+      const joined = [];
+      for (const q of all) {
+        const p = joined.find(
+          (o) => o.who === q.who && o.place === q.place && o.end === q.at,
+        );
+        if (p) p.end = q.end;
+        else joined.push({ ...q });
+      }
+      return (
+        "https://wa.me/?text=" +
+        encodeURIComponent(
+          [
+            `*RELIEF ${HARI_BM[dayOf(d)].toUpperCase()} (${d.split("-").reverse().slice(0, 2).map(Number).join("/")})*`,
+            joined
+              .map(
+                (q) =>
+                  `*${q.who}*: ${q.at < 9999 ? `${J.show(q.at)}-${J.show(q.end)}, ` : ""}${q.place}`,
+              )
+              .join("\n"),
+          ].join("\n\n"),
+        )
       );
+    };
     const idle = away.filter(
         (i) =>
           !rows.some((r) => r.i === i) && !lessons.some((q) => q.who === i),
