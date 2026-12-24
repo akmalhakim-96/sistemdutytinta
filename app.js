@@ -539,6 +539,11 @@
       String(s.group || "").replace(FIXED, "") +
       (ids.length ? " tetap:" + ids.join(",") : ""),
   });
+  // Name Taker is done by male teachers only, and so is standing in for it. The title in front of the name tells who.
+  const menOnly = (s) =>
+    /name\s*taker/i.test([s.level, s.location, s.group].join(" "));
+  const isMan = (t) => /^(sir|ust|ustaz)\b/i.test(t.name.trim());
+  const mayDo = (s, t) => !menOnly(s) || isMan(t);
   const susunDuty = (slots, teachers) => {
     if (!teachers.length) return null;
     const known = new Set(teachers.map((t) => t.id)),
@@ -645,22 +650,30 @@
           need = open.filter((s) => s.day === day),
           slack = (t) =>
             days.slice(d).filter((q) => !off[t.id][q]).length - left[t.id];
-        const today = mixUp(order)
-          .filter((t) => left[t.id] > 0 && !off[t.id][day])
-          .sort((a, b) => slack(a) - slack(b))
-          .slice(0, need.length);
-        if (today.length < need.length) {
+        const can = mixUp(order)
+            .filter((t) => left[t.id] > 0 && !off[t.id][day])
+            .sort((a, b) => slack(a) - slack(b)),
+          forMen = need.filter(menOnly).length,
+          men = can.filter(isMan).slice(0, forMen),
+          today = [...men, ...can.filter((t) => !men.includes(t))].slice(
+            0,
+            need.length,
+          );
+        if (today.length < need.length || men.length < forMen) {
           ok = false;
           break;
         }
         // spread duty types, so nobody repeats one while others have none
-        for (const s of mixUp(need)) {
+        for (const s of mixUp(need).sort((a, b) => menOnly(b) - menOnly(a))) {
           today.sort(
             (a, b) =>
               (kinds[a.id][s.categoryId] || 0) -
               (kinds[b.id][s.categoryId] || 0),
           );
-          const t = today.shift();
+          const [t] = today.splice(
+            today.findIndex((q) => mayDo(s, q)),
+            1,
+          );
           give(s, t);
           left[t.id]--;
           kinds[t.id][s.categoryId] = (kinds[t.id][s.categoryId] || 0) + 1;
@@ -1562,6 +1575,7 @@
     const canDo = (s) =>
       people.filter(
         (f) =>
+          mayDo(s, f.t) &&
           !clash(s.time, f.at) &&
           !inClass(f.t.id, on, slotMins(s.time)) &&
           !inRelief(f.t.id, on, slotMins(s.time)),
@@ -1569,12 +1583,15 @@
     // One person for each duty; "" means nobody yet. A choice made by hand comes first.
     const chosen = {},
       used = new Set(Object.values(pick).filter(Boolean));
-    rows.forEach((r) => {
-      const f =
-        r.key in pick ? null : canDo(r.s).find((q) => !used.has(q.t.id));
-      chosen[r.key] = r.key in pick ? pick[r.key] : f ? f.t.id : "";
-      if (f) used.add(f.t.id);
-    });
+    // Name Taker goes first, so that the men are not given to other duties before it
+    [...rows]
+      .sort((a, b) => menOnly(b.s) - menOnly(a.s))
+      .forEach((r) => {
+        const f =
+          r.key in pick ? null : canDo(r.s).find((q) => !used.has(q.t.id));
+        chosen[r.key] = r.key in pick ? pick[r.key] : f ? f.t.id : "";
+        if (f) used.add(f.t.id);
+      });
     // ---- Classes of the absent teachers, one row for each period ----
     const reliefKey = (q) => [q.tarikh, q.mula, q.out].join("|");
     const lessons = table
@@ -2219,7 +2236,7 @@
           h(
             "label",
             null,
-            "Diganti oleh",
+            menOnly(r.s) ? "Diganti oleh (lelaki)" : "Diganti oleh",
             h(
               "select",
               {
@@ -2553,6 +2570,7 @@
                       )
                         .filter(
                           (f) =>
+                            mayDo(g.s, f.t) &&
                             !clash(g.s.time, f.at) &&
                             !inClass(f.t.id, g.date, slotMins(g.s.time)) &&
                             !inRelief(f.t.id, g.date, slotMins(g.s.time)),
@@ -7501,13 +7519,20 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                 x.jsx("label", {
                                                   className:
                                                     "text-[9px] font-bold text-zinc-400 uppercase tracking-widest ml-1",
-                                                  children:
-                                                    "Pilih Guru Bertugas",
+                                                  children: menOnly(Y)
+                                                    ? "Pilih Guru Bertugas (lelaki sahaja)"
+                                                    : "Pilih Guru Bertugas",
                                                 }),
                                                 x.jsx("div", {
                                                   className:
                                                     "flex flex-wrap gap-2 p-4 bg-zinc-50/50 rounded-2xl border border-zinc-100",
-                                                  children: [...Xt]
+                                                  children: Xt.filter(
+                                                    (ee) =>
+                                                      mayDo(Y, ee) ||
+                                                      Y.teacherIds.includes(
+                                                        ee.id,
+                                                      ),
+                                                  )
                                                     .sort((ee, Ce) =>
                                                       ee.name.localeCompare(
                                                         Ce.name,
