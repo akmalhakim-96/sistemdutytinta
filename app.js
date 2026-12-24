@@ -1190,7 +1190,7 @@
       return h(
         "div",
         { className: "dm-now", role: "status" },
-        h("b", null, clock(now.mins)),
+        h(Gerak.Clock, { text: clock(now.mins) }),
         h("div", null, h("strong", null, m[0]), h("span", null, m[1])),
       );
     }
@@ -1210,7 +1210,7 @@
     return h(
       "div",
       { className: "dm-now" + (on.length ? " on" : ""), role: "status" },
-      h("b", null, clock(now.mins)),
+      h(Gerak.Clock, { text: clock(now.mins) }),
       h(
         "div",
         null,
@@ -1231,7 +1231,7 @@
           "span",
           null,
           on.length
-            ? `Sedang berjalan sampai ${clock(Math.max(...on.map(end)))}`
+            ? `Sedang berjalan sampai ${clock(Math.max(...on.map(end)))}, ${Math.max(...on.map(end)) - now.mins} minit lagi`
             : next
               ? `Seterusnya: ${next}`
               : now.off
@@ -1269,6 +1269,41 @@
   const dmy = (d) => {
     const [y, m, q] = d.split("-");
     return `${+q}/${+m}/${y}`;
+  };
+  // Minutes of today that hold a duty, neighbouring slots joined, for the line in the header
+  const todaySpans = (slots, now) => {
+    const l = slots
+      .filter(
+        (s) =>
+          s.day === now.day &&
+          !s.off &&
+          (s.categoryId !== "arrival" || s.date === now.date),
+      )
+      .map((s) => slotMins(s.time))
+      .filter(Boolean)
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const out = [];
+    l.forEach(([a, b]) => {
+      if (!out.some((q) => q[0] === a && q[1] === b)) out.push([a, b]);
+    });
+    // overlapping times are cut so that every minute is drawn once
+    return out.reduce((r, [a, b]) => {
+      const z = r.length ? r[r.length - 1][1] : 0;
+      if (b > z) r.push([Math.max(a, z), b]);
+      return r;
+    }, []);
+  };
+  // How far a running duty has gone, along the bottom of its heading
+  const Elapsed = ({ slots, id, now }) => {
+    const l = slots
+        .filter((s) => s.categoryId === id && slotState(s, now) === "now")
+        .map((s) => slotMins(s.time)),
+      a = Math.min(...l.map((q) => q[0])),
+      z = Math.max(...l.map((q) => q[1]));
+    return h("i", {
+      className: "g-lalu",
+      style: { "--x": (now.mins - a) / (z - a) },
+    });
   };
   const StateChip = ({ s }) => {
     const t = { now: "Sekarang", next: "Seterusnya", done: "Selesai" }[s];
@@ -3248,6 +3283,7 @@
     return h(
       "nav",
       { className: "dm-adm", "aria-label": "Menu admin" },
+      h(Gerak.Pill, { key: "pil" }),
       ADMIN_TABS.map(([id, label, d]) =>
         h(
           "button",
@@ -5436,7 +5472,22 @@ Lokasi: ${r}
       const now = useClock(),
         [subs, setSubs] = D.useState([]),
         [t, e] = D.useState("ALL"),
-        [n, r] = D.useState("dashboard"),
+        [n, setPage] = D.useState("dashboard"),
+        r = (to) => {
+          const l = [
+            "dashboard",
+            "arrival-duty",
+            "teacher-view",
+            "tracker",
+            "admin",
+          ];
+          to !== n &&
+            Gerak.move(
+              () => setPage(to),
+              "halaman",
+              l.indexOf(to) < l.indexOf(n) ? -1 : 1,
+            );
+        },
         [i, a] = D.useState(NM),
         [s, l] = D.useState(Qf),
         [c, f] = D.useState(() => {
@@ -5454,7 +5505,8 @@ Lokasi: ${r}
         [T, S] = D.useState(!1),
         [k, L] = D.useState(""),
         [V, q] = D.useState(!1),
-        [M, P] = D.useState("ganti"),
+        [M, setTab] = D.useState("ganti"),
+        P = (to) => to !== M && Gerak.move(() => setTab(to), "tab"),
         [R, O] = D.useState(!1),
         [U, G] = D.useState(30),
         [H, $] = D.useState(!1),
@@ -5565,6 +5617,11 @@ Lokasi: ${r}
         ),
         jn = En ? (Xt && Xt.length > 0 ? Xt : Zt && Zt.length > 0 ? Zt : i) : i,
         seen = En ? _n : applySubs(_n, subs, now),
+        order = now.day ? dutyOrder(seen, now.day, now) : [],
+        soon =
+          order.find((q) => q.state === "now") ||
+          order.find((q) => q.state === "next"),
+        running = !!soon && soon.state === "now",
         Cr = En ? (Kt ? { ...c, ...Kt, ...(rt || {}) } : rt || c) : c,
         ruled = useRules(b ? { ...c, ...rt } : c),
         Li = () => {
@@ -5596,7 +5653,14 @@ Lokasi: ${r}
           Friday: { bm: "Jumaat", en: "Friday" },
         },
         [ir, wh] = D.useState(""),
-        [ar, oi] = D.useState(Li),
+        [ar, setDay] = D.useState(Li),
+        oi = (to) =>
+          to !== ar &&
+          Gerak.move(
+            () => setDay(to),
+            "hari",
+            ps.indexOf(to) < ps.indexOf(ar) ? -1 : 1,
+          ),
         [Ds, Ns] = D.useState(""),
         $r = (j) => {
           if (!j) return "";
@@ -6871,7 +6935,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         },
                   }),
               x.jsx("div", {
-                className: "absolute inset-0 bg-white/5 backdrop-blur-[0.5px]",
+                className: c.backgroundUrl
+                  ? "absolute inset-0 bg-white/5"
+                  : "g-latar",
               }),
             ],
           }),
@@ -7023,14 +7089,15 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                 ],
               }),
               x.jsxs("nav", {
-                className:
-                  "flex items-center space-x-0.5 sm:space-x-1 bg-zinc-100/50 p-0.5 sm:p-1 rounded-xl sm:rounded-2xl border border-zinc-200/50 shrink-0",
+                className: "g-menu",
                 children: [
+                  D.createElement(Gerak.Pill, { key: "pil" }),
                   x.jsx("button", {
                     onClick: () => {
                       (r("dashboard"), oi(Li()));
                     },
-                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "dashboard" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    "aria-current": n === "dashboard" ? "page" : void 0,
+                    className: "g-nav",
                     title: "Dashboard",
                     children: x.jsx(lre, {
                       size: 15,
@@ -7041,7 +7108,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     onClick: () => {
                       (r("arrival-duty"), oi(Li()));
                     },
-                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "arrival-duty" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    "aria-current": n === "arrival-duty" ? "page" : void 0,
+                    className: "g-nav",
                     title: "Arrival Duty",
                     children: x.jsx(Zf, {
                       size: 15,
@@ -7050,7 +7118,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   }),
                   x.jsx("button", {
                     onClick: () => r("teacher-view"),
-                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "teacher-view" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    "aria-current": n === "teacher-view" ? "page" : void 0,
+                    className: "g-nav",
                     title: "Search",
                     children: x.jsx(UM, {
                       size: 15,
@@ -7059,7 +7128,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   }),
                   x.jsx("button", {
                     onClick: () => r("tracker"),
-                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "tracker" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    "aria-current": n === "tracker" ? "page" : void 0,
+                    className: "g-nav",
                     title: "Workload",
                     children: x.jsx(MM, {
                       size: 15,
@@ -7068,7 +7138,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   }),
                   x.jsx("button", {
                     onClick: () => r("admin"),
-                    className: `p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${n === "admin" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                    "aria-current": n === "admin" ? "page" : void 0,
+                    className: "g-nav",
                     title: "Settings",
                     children: x.jsx(GM, {
                       size: 15,
@@ -7440,12 +7511,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           })
                         : null,
                     x.jsxs("div", {
-                      className:
-                        "dm-hero bg-zinc-900 p-6 sm:p-10 rounded-[2rem] sm:rounded-3xl shadow-xl text-white flex flex-col sm:flex-row justify-between items-center group overflow-hidden relative border border-zinc-800 gap-6 sm:gap-0",
+                      className: "dm-hero",
                       children: [
-                        x.jsx("div", {
-                          className:
-                            "absolute top-0 right-0 w-64 h-64 bg-blue-600/10 blur-[100px] -mr-32 -mt-32 rounded-full",
+                        D.createElement(Gerak.Ink, {
+                          key: "ink",
+                          tone: running ? "jalan" : "dakwat",
                         }),
                         x.jsxs("div", {
                           className: "relative z-10 text-center sm:text-left",
@@ -7453,7 +7523,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             x.jsx("h2", {
                               className:
                                 "text-2xl sm:text-4xl font-black uppercase tracking-tighter font-display leading-tight",
-                              children: c.masterTitle,
+                              children: D.createElement(Gerak.Title, {
+                                text: c.masterTitle,
+                              }),
                             }),
                             x.jsx("p", {
                               className:
@@ -7490,14 +7562,6 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       : x.jsx(nv, { size: 16 }),
                                     x.jsx("span", { children: "CETAK PDF" }),
                                   ],
-                                }),
-                                x.jsx("div", {
-                                  className:
-                                    "p-3 sm:p-4 bg-blue-600/10 rounded-xl sm:rounded-2xl border border-blue-500/20 hidden sm:block",
-                                  children: x.jsx(j_, {
-                                    size: 32,
-                                    className: "text-blue-500 sm:w-10 sm:h-10",
-                                  }),
                                 }),
                               ],
                             }),
@@ -7554,15 +7618,31 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                 }),
                           ],
                         }),
+                        D.createElement(
+                          "div",
+                          { key: "gambar", className: "g-besar" },
+                          D.createElement(Gerak.Picture, {
+                            key: soon ? soon.id : "rehat",
+                            id: soon ? soon.id : "rehat",
+                          }),
+                        ),
+                        D.createElement(Gerak.DayLine, {
+                          key: "garis",
+                          spans: todaySpans(seen, now),
+                          mins: now.mins,
+                          label: "Garis masa duty hari ini",
+                        }),
                       ],
                     }),
                     x.jsxs("div", {
                       className:
                         "dm-days flex flex-wrap gap-2 justify-center sm:justify-start bg-zinc-100/60 p-1.5 rounded-2xl w-fit border border-zinc-200/60",
                       children: [
+                        D.createElement(Gerak.Pill, { key: "pil" }),
                         x.jsx("button", {
                           onClick: () => oi("All"),
-                          className: `px-4 sm:px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${ar === "All" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                          "aria-pressed": ar === "All",
+                          className: "g-tab",
                           children: "Semua Hari",
                         }),
                         ps.map((j) => {
@@ -7573,16 +7653,17 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             "button",
                             {
                               onClick: () => oi(j),
-                              className: `px-3.5 sm:px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${ee ? "bg-blue-600 text-white shadow-md shadow-blue-500/20 border border-blue-600" : "text-zinc-600 hover:text-zinc-900 hover:bg-white bg-white/60 border border-zinc-200/50"}`,
+                              "aria-pressed": ee,
+                              className: "g-tab",
                               children: [
                                 x.jsx("span", { children: Ce.bm }),
                                 x.jsxs("span", {
-                                  className: `text-[8px] opacity-75 ${ee ? "text-blue-100" : "text-zinc-400"}`,
+                                  className: "en",
                                   children: ["(", Ce.en, ")"],
                                 }),
                                 Y &&
                                   x.jsx("span", {
-                                    className: `text-[7px] font-black px-1.5 py-0.5 rounded-full uppercase ml-0.5 ${ee ? "bg-white text-blue-700 font-extrabold" : "bg-blue-100 text-blue-700"}`,
+                                    className: "ini",
                                     children: "Hari Ini",
                                   }),
                               ],
@@ -7594,7 +7675,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     }),
                     D.createElement(CutiNote, { day: ar, now }),
                     x.jsx("div", {
-                      className: "space-y-6",
+                      className: "dm-senarai space-y-6",
                       children: dutyOrder(seen, ar, now).map(
                         ({ id: j, state: st }) => {
                           const Y = Wf.find((de) => de.id === j);
@@ -7609,27 +7690,26 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             : x.jsxs(
                                 "div",
                                 {
-                                  className:
-                                    "dm-sec " +
-                                    st +
-                                    " bg-white rounded-3xl border border-zinc-200 shadow-sm overflow-hidden group hover:shadow-md transition-shadow",
+                                  className: "dm-sec " + st + "",
                                   children: [
                                     x.jsxs("div", {
-                                      className: `px-6 py-4 ${Y.color.replace("blue-600", "zinc-900").replace("yellow-400", "amber-400")} border-b border-zinc-100 font-bold uppercase text-[10px] tracking-[0.2em] flex justify-between items-center`,
+                                      className: "kepala",
                                       children: [
-                                        x.jsxs("div", {
-                                          className: "flex items-center gap-2",
-                                          children: [
-                                            x.jsx("div", {
-                                              className:
-                                                "w-2 h-2 rounded-full bg-blue-500 animate-pulse",
-                                            }),
-                                            x.jsx("span", {
-                                              className: "font-display",
-                                              children: Y.name,
-                                            }),
-                                          ],
+                                        D.createElement(Gerak.Picture, {
+                                          key: "p",
+                                          id: j,
                                         }),
+                                        x.jsx("span", {
+                                          className: "nama",
+                                          children: Y.name,
+                                        }),
+                                        st === "now" &&
+                                          D.createElement(Elapsed, {
+                                            key: "e",
+                                            slots: seen,
+                                            id: j,
+                                            now,
+                                          }),
                                         D.createElement(StateChip, { s: st }),
                                       ],
                                     }),
@@ -7698,7 +7778,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                           children: [
                                                             x.jsxs("div", {
                                                               className:
-                                                                "font-bold text-zinc-900 text-[10px] sm:text-[11px] mb-1.5 flex items-center gap-1.5",
+                                                                "dm-masa",
                                                               children: [
                                                                 x.jsx(Zf, {
                                                                   size: 11,
@@ -7710,7 +7790,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                             }),
                                                             x.jsxs("div", {
                                                               className:
-                                                                "text-[9px] sm:text-[10px] font-semibold text-zinc-400 uppercase flex items-center gap-1 mb-3 bg-zinc-100 w-fit px-1.5 py-0.5 rounded-md",
+                                                                "dm-tempat",
                                                               children: [
                                                                 x.jsx($_, {
                                                                   size: 10,
@@ -7789,8 +7869,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                               className:
                                                                 "px-2 py-1 bg-zinc-100 text-zinc-600 rounded-lg text-[7px] sm:text-[9px] font-black border border-zinc-200 uppercase tracking-tighter whitespace-normal break-words inline-block max-w-[80px] sm:max-w-none",
                                                               children:
-                                                                Te.level ||
-                                                                "N/A",
+                                                                Te.level || "",
                                                             },
                                                           ),
                                                         }),
@@ -7818,12 +7897,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   className: "space-y-6 animate-fadeIn max-w-5xl mx-auto",
                   children: [
                     x.jsxs("div", {
-                      className:
-                        "dm-arr bg-amber-400 p-8 rounded-3xl shadow-xl text-zinc-900 flex justify-between items-center relative overflow-hidden group border border-amber-300",
+                      className: "dm-arr",
                       children: [
-                        x.jsx("div", {
-                          className:
-                            "absolute top-0 right-0 w-48 h-48 bg-white/20 blur-3xl -mr-24 -mt-24 rounded-full group-hover:scale-125 transition-transform duration-700",
+                        D.createElement(Gerak.Ink, {
+                          key: "ink",
+                          tone: "kuning",
                         }),
                         x.jsxs("div", {
                           className: "relative z-10",
@@ -7831,7 +7909,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             x.jsx("h2", {
                               className:
                                 "text-3xl font-black uppercase tracking-tighter font-display leading-tight",
-                              children: "Arrival Duty",
+                              children: D.createElement(Gerak.Title, {
+                                text: "Arrival Duty",
+                              }),
                             }),
                             x.jsx("p", {
                               className:
@@ -7870,7 +7950,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             x.jsx("div", {
                               className:
                                 "p-4 bg-black/5 rounded-2xl border border-black/10",
-                              children: x.jsx(Zf, { size: 40 }),
+                              children: D.createElement(Gerak.Picture, {
+                                id: "arrival",
+                              }),
                             }),
                           ],
                         }),
@@ -7880,9 +7962,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       className:
                         "dm-days flex flex-wrap gap-2 justify-center sm:justify-start bg-zinc-100/60 p-1.5 rounded-2xl w-fit border border-zinc-200/60 mx-auto sm:mx-0",
                       children: [
+                        D.createElement(Gerak.Pill, { key: "pil" }),
                         x.jsx("button", {
                           onClick: () => oi("All"),
-                          className: `px-4 sm:px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${ar === "All" ? "bg-white text-zinc-900 shadow-sm border border-zinc-200" : "text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"}`,
+                          "aria-pressed": ar === "All",
+                          className: "g-tab",
                           children: "Semua Hari",
                         }),
                         ps.map((j) => {
@@ -7893,16 +7977,17 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             "button",
                             {
                               onClick: () => oi(j),
-                              className: `px-3.5 sm:px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${ee ? "bg-blue-600 text-white shadow-md shadow-blue-500/20 border border-blue-600" : "text-zinc-600 hover:text-zinc-900 hover:bg-white bg-white/60 border border-zinc-200/50"}`,
+                              "aria-pressed": ee,
+                              className: "g-tab",
                               children: [
                                 x.jsx("span", { children: Ce.bm }),
                                 x.jsxs("span", {
-                                  className: `text-[8px] opacity-75 ${ee ? "text-blue-100" : "text-zinc-400"}`,
+                                  className: "en",
                                   children: ["(", Ce.en, ")"],
                                 }),
                                 Y &&
                                   x.jsx("span", {
-                                    className: `text-[7px] font-black px-1.5 py-0.5 rounded-full uppercase ml-0.5 ${ee ? "bg-white text-blue-700 font-extrabold" : "bg-blue-100 text-blue-700"}`,
+                                    className: "ini",
                                     children: "Hari Ini",
                                   }),
                               ],
@@ -7914,7 +7999,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     }),
                     x.jsx("div", {
                       className:
-                        "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6",
+                        "dm-senarai grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6",
                       children: (ar === "All" ? ps : [ar]).map((j, Y) => {
                         var Ce;
                         const ee = seen.filter(
@@ -7926,7 +8011,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                               "div",
                               {
                                 className:
-                                  "bg-white p-5 sm:p-6 rounded-2xl sm:rounded-3xl border border-zinc-200 shadow-sm min-h-[200px] sm:min-h-[250px] hover:shadow-md transition-shadow group",
+                                  "g-kad bg-white p-5 sm:p-6 rounded-3xl border border-zinc-200 group",
                                 children: [
                                   x.jsxs("div", {
                                     className:
@@ -8370,7 +8455,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                               "div",
                               {
                                 className:
-                                  "bg-white p-5 sm:p-6 rounded-[2rem] sm:rounded-3xl border border-zinc-100 shadow-sm hover:border-blue-200 transition-all group animate-slide-up",
+                                  "bg-white p-5 sm:p-6 rounded-[2rem] sm:rounded-3xl border border-zinc-100 shadow-sm group g-kad",
                                 children: [
                                   x.jsxs("div", {
                                     className:
@@ -8524,12 +8609,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   className: "max-w-4xl mx-auto space-y-6 animate-fadeIn",
                   children: [
                     x.jsxs("div", {
-                      className:
-                        "bg-zinc-900 p-5 sm:p-8 rounded-3xl shadow-xl text-white flex justify-between items-center border border-zinc-800 relative overflow-hidden gap-4",
+                      className: "dm-arr gelap",
                       children: [
-                        x.jsx("div", {
-                          className:
-                            "absolute bottom-0 right-0 w-32 h-32 bg-blue-600/20 blur-3xl -mr-16 -mb-16 rounded-full",
+                        D.createElement(Gerak.Ink, {
+                          key: "ink",
+                          tone: "dakwat",
                         }),
                         x.jsxs("div", {
                           className: "relative z-10",
@@ -8537,7 +8621,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             x.jsx("h2", {
                               className:
                                 "text-2xl sm:text-3xl font-black uppercase italic tracking-tighter font-display leading-tight",
-                              children: "Teacher Tracker",
+                              children: D.createElement(Gerak.Title, {
+                                text: "Teacher Tracker",
+                              }),
                             }),
                             x.jsx("p", {
                               className:
@@ -8604,6 +8690,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                   dataKey: "duties",
                                   radius: [0, 8, 8, 0],
                                   barSize: 12,
+                                  animationDuration: 1100,
+                                  animationEasing: "ease-out",
                                   children: Bl.map((j, Y) =>
                                     x.jsx(
                                       tI,
@@ -9968,15 +10056,13 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         x.jsx("h2", {
                           className:
                             "text-3xl font-black uppercase tracking-tight text-zinc-900 font-display",
-                          children: "ADMIN ACCESS",
+                          children: "Admin",
                         }),
                         x.jsxs("p", {
                           className:
                             "text-[10px] font-bold text-zinc-400 uppercase tracking-widest leading-relaxed",
                           children: [
-                            "Identity verification required ",
-                            x.jsx("br", {}),
-                            " to access armada controls.",
+                            "Masukkan kata laluan untuk mengurus duty",
                           ],
                         }),
                       ],
