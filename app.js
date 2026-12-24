@@ -544,6 +544,58 @@
     /name\s*taker/i.test([s.level, s.location, s.group].join(" "));
   const isMan = (t) => /^(sir|ust|ustaz)\b/i.test(t.name.trim());
   const mayDo = (s, t) => !menOnly(s) || isMan(t);
+  // Dismissal takes an hour and counts as two; every other duty counts as one.
+  const points = (s) => (s.categoryId === "dismissal" ? 2 : 1);
+  // Two teachers trade duties while that brings everyone's points closer. How many duties each one has does not
+  // change, nobody gets two duties on one day, and fixed duties stay. Teachers marked `light` get the fewer points.
+  const levelPoints = (slots, got, teachers) => {
+    const who = Object.fromEntries(teachers.map((t) => [t.id, t])),
+      sum = {},
+      day = {},
+      seats = [];
+    slots.forEach((s) =>
+      (got[s.id] || []).forEach((i, at) => {
+        day[i] = day[i] || {};
+        day[i][s.day] = 1;
+        if (s.categoryId === "arrival") return;
+        sum[i] = (sum[i] || 0) + points(s);
+        if (!fixedIn(s).includes(i)) seats.push([s, at]);
+      }),
+    );
+    const cost = (i, n) => 2 * n * n + (who[i].light ? n : 0),
+      free = (i, to, from) =>
+        to.day === from.day || !day[i][to.day]
+          ? !got[to.id].includes(i) && mayDo(to, who[i])
+          : false;
+    for (let again = true; again; ) {
+      again = false;
+      for (const [a, x] of seats)
+        for (const [b, y] of seats) {
+          const d = points(a) - points(b),
+            i = got[a.id][x],
+            j = got[b.id][y];
+          if (
+            d <= 0 ||
+            i === j ||
+            cost(i, sum[i] - d) + cost(j, sum[j] + d) >=
+              cost(i, sum[i]) + cost(j, sum[j]) ||
+            !free(i, b, a) ||
+            !free(j, a, b)
+          )
+            continue;
+          got[a.id][x] = j;
+          got[b.id][y] = i;
+          sum[i] -= d;
+          sum[j] += d;
+          delete day[i][a.day];
+          delete day[j][b.day];
+          day[i][b.day] = day[j][a.day] = 1;
+          again = true;
+        }
+    }
+    const v = teachers.map((t) => sum[t.id] || 0);
+    return Math.max(...v) - Math.min(...v);
+  };
   const susunDuty = (slots, teachers) => {
     if (!teachers.length) return null;
     const known = new Set(teachers.map((t) => t.id)),
@@ -588,7 +640,8 @@
         rest.filter((s) => s.day === b).length -
         rest.filter((s) => s.day === a).length,
     );
-    for (let attempt = 0; attempt < 400; attempt++) {
+    let best = null;
+    for (let attempt = 0, made = 0; attempt < 400 && made < 12; attempt++) {
       const order = mixUp(pool).sort(
           (a, b) =>
             (a.light ? 1 : 0) - (b.light ? 1 : 0) ||
@@ -680,6 +733,9 @@
         }
       }
       if (!ok || Object.values(left).some((v) => v)) continue;
+      made++;
+      const gap = levelPoints(slots, got, teachers);
+      if (best && best.gap <= gap) continue;
       const total = {};
       teachers.forEach((t) => (total[t.id] = 0));
       Object.values(got)
@@ -687,7 +743,8 @@
         .forEach((i) => total[i]++);
       const on = new Set(arr.flatMap((s) => got[s.id])),
         v = Object.values(total);
-      return {
+      best = {
+        gap,
         slots: slots.map((s) => ({ ...s, teacherIds: got[s.id] || [] })),
         teachers: teachers.map((t) => ({
           ...t,
@@ -697,8 +754,9 @@
         min: Math.min(...v),
         max: Math.max(...v),
       };
+      if (gap <= 1) break;
     }
-    return null;
+    return best;
   };
   // Arrival rotation: among those whose turn it is, prefer someone free that day with the fewest duties
   const pickArrival = (pool, slots, day) => {
