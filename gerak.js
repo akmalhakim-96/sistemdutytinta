@@ -513,8 +513,157 @@ gl_FragColor=vec4(col,1.);}`;
     );
   };
 
+  // ---- A small moving picture of the place ----
+  const PLACES = [
+    [
+      /field|padang/i,
+      "padang",
+      '<g class="layang"><path class="k" d="M40 6l11 12-13 13-8-15z"/><path d="M40 6l-2 25M30 16l21 2"/><path class="ekor" d="M38 31c-6 4 2 7-4 11s0 8-6 12"/></g><path class="awan" d="M7 20a5 5 0 0 1 6-6 6 6 0 0 1 10 4"/>',
+    ],
+    [
+      /hall|dewan/i,
+      "dewan",
+      '<path d="M8 56V32l24-13 24 13v24M4 56h56"/><path d="M18 56V40M46 56V40M27 56V44h10v12"/><path d="M32 19V5"/><path class="k kibar" d="M32 5c5-3 8 3 14 0v8c-6 3-9-3-14 0z"/>',
+    ],
+    [
+      /caf|kantin|canteen/i,
+      "kafe",
+      '<g class="payung"><path class="k" d="M8 24a24 17 0 0 1 48 0z"/><path d="M32 7v17M20 24c0-9 5-15 12-17 7 2 12 8 12 17"/></g><path d="M32 24v32M22 56h20M16 42h32"/>',
+    ],
+  ];
+  const Place = ({ name }) => {
+    const p = PLACES.find((q) => q[0].test(name || ""));
+    return p
+      ? h("svg", {
+          viewBox: "0 0 64 64",
+          className: "g-gambar g-tempat " + p[1],
+          "aria-hidden": true,
+          dangerouslySetInnerHTML: { __html: p[2] },
+        })
+      : null;
+  };
+  // A field has grass moving in the wind and a ball rolling through it
+  const Field = ({ name }) =>
+    PLACES[0][0].test(name || "")
+      ? h(
+          "div",
+          { className: "g-rumput", "aria-hidden": true },
+          h("i", { className: "jauh" }),
+          h(
+            "span",
+            null,
+            h("svg", {
+              viewBox: "0 0 24 24",
+              dangerouslySetInnerHTML: {
+                __html:
+                  '<circle cx="12" cy="12" r="10.500"/><path d="M12 7.500l4.300 3.100-1.600 5H9.300l-1.600-5zM12 1.500v6M22 9l-5.700 1.600M18.500 20.500l-3.800-4.900M5.500 20.500l3.800-4.900M2 9l5.700 1.600"/>',
+              },
+            }),
+          ),
+          h("i", { className: "dekat" }),
+        )
+      : null;
+
+  // ---- Swiping left or right between pages: the page follows the finger ----
+  const Swipe = (props) => {
+    const now = useRef(props);
+    now.current = props;
+    useEffect(() => {
+      const main = document.querySelector("main");
+      let from = null;
+      // Not where a sideways drag already means something else
+      const taken = (el) => {
+        for (; el && el !== main; el = el.parentElement) {
+          if (el.matches("input,textarea,[contenteditable]")) return true;
+          if (
+            el.scrollWidth > el.clientWidth + 1 &&
+            /auto|scroll/.test(getComputedStyle(el).overflowX)
+          )
+            return true;
+        }
+        return false;
+      };
+      const next = (dx) => {
+        const { pages, page } = now.current;
+        return pages[pages.indexOf(page) + (dx < 0 ? 1 : -1)];
+      };
+      const back = (dx) => {
+        main.style.transform = "";
+        if (dx && !still())
+          main.animate(
+            [{ transform: `translateX(${dx}px)` }, { transform: "none" }],
+            { duration: 420, easing: OUT },
+          );
+      };
+      const start = (e) => {
+        const t = e.touches[0];
+        // The outer edge belongs to the phone's own "go back"
+        from =
+          e.touches.length === 1 &&
+          !now.current.off &&
+          !queue &&
+          t.clientX > 20 &&
+          t.clientX < innerWidth - 20 &&
+          !taken(e.target)
+            ? { x: t.clientX, y: t.clientY, at: e.timeStamp, dx: 0 }
+            : null;
+      };
+      const drag = (e) => {
+        if (!from) return;
+        if (e.touches.length > 1) return (back(from.dx), (from = null));
+        const x = e.touches[0].clientX - from.x,
+          y = e.touches[0].clientY - from.y;
+        if (!from.on) {
+          if (Math.abs(x) < 10 && Math.abs(y) < 10) return;
+          if (Math.abs(x) < Math.abs(y) * 1.4) return (from = null);
+          from.on = true;
+        }
+        if (e.cancelable) e.preventDefault();
+        from.far = x;
+        from.dx = next(x) ? x * 0.85 : x * 0.18;
+        main.style.transform = `translateX(${from.dx}px)`;
+      };
+      const end = (e) => {
+        const f = from;
+        from = null;
+        if (!f || !f.on) return;
+        const to = next(f.far),
+          speed = Math.abs(f.far) / Math.max(1, e.timeStamp - f.at),
+          enough =
+            Math.abs(f.far) > Math.min(130, innerWidth * 0.24) ||
+            (speed > 0.45 && Math.abs(f.far) > 36);
+        if (e.type === "touchcancel" || !to || !enough) return back(f.dx);
+        root.style.setProperty("--mula", f.dx + "px");
+        now.current.go(to);
+        const clear = () => {
+          main.style.transform = "";
+        };
+        if (current) {
+          current.ready.then(clear, clear);
+          current.finished
+            .catch(() => {})
+            .then(() => root.style.removeProperty("--mula"));
+        } else clear();
+      };
+      main.addEventListener("touchstart", start, { passive: true });
+      main.addEventListener("touchmove", drag, { passive: false });
+      main.addEventListener("touchend", end);
+      main.addEventListener("touchcancel", end);
+      return () => {
+        main.removeEventListener("touchstart", start);
+        main.removeEventListener("touchmove", drag);
+        main.removeEventListener("touchend", end);
+        main.removeEventListener("touchcancel", end);
+      };
+    }, []);
+    return null;
+  };
+
   return {
     move,
+    Place,
+    Field,
+    Swipe,
     Tally,
     Ring,
     Pill,

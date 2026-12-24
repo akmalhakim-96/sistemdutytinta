@@ -1347,6 +1347,13 @@
         );
       }),
     );
+  const PAGES = [
+    "dashboard",
+    "arrival-duty",
+    "teacher-view",
+    "tracker",
+    "admin",
+  ];
   const useClock = () => {
     const [, set] = D.useState(0);
     D.useEffect(() => {
@@ -5878,21 +5885,13 @@ Lokasi: ${r}
         [subs, setSubs] = D.useState([]),
         [t, e] = D.useState("ALL"),
         [n, setPage] = D.useState("dashboard"),
-        r = (to) => {
-          const l = [
-            "dashboard",
-            "arrival-duty",
-            "teacher-view",
-            "tracker",
-            "admin",
-          ];
+        r = (to) =>
           to !== n &&
-            Gerak.move(
-              () => setPage(to),
-              "halaman",
-              l.indexOf(to) < l.indexOf(n) ? -1 : 1,
-            );
-        },
+          Gerak.move(
+            () => setPage(to),
+            "halaman",
+            PAGES.indexOf(to) < PAGES.indexOf(n) ? -1 : 1,
+          ),
         [i, a] = D.useState(NM),
         [s, l] = D.useState(Qf),
         [c, f] = D.useState(() => {
@@ -7828,6 +7827,14 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
               }),
             ],
           }),
+          // Swiping is off while admin is signed in there, so that a half-done change is not left behind by accident
+          D.createElement(Gerak.Swipe, {
+            key: "leret",
+            pages: PAGES,
+            page: n,
+            off: n === "admin" && b,
+            go: r,
+          }),
           x.jsxs("main", {
             className:
               "relative z-10 flex-1 max-w-7xl mx-auto w-full px-3 sm:px-4 py-4 sm:py-6",
@@ -8239,6 +8246,13 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                             className:
                                                               "px-3 sm:px-6 py-4 sm:py-5",
                                                             children: [
+                                                              D.createElement(
+                                                                Gerak.Field,
+                                                                {
+                                                                  key: "rumput",
+                                                                  name: Te.location,
+                                                                },
+                                                              ),
                                                               x.jsxs("div", {
                                                                 className:
                                                                   "dm-masa",
@@ -8329,16 +8343,22 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                           x.jsx("td", {
                                                             className:
                                                               "px-3 sm:px-6 py-4 sm:py-5 align-top",
-                                                            children: x.jsx(
-                                                              "span",
-                                                              {
+                                                            children: [
+                                                              x.jsx("span", {
                                                                 className:
                                                                   "px-2 py-1 bg-zinc-100 text-zinc-600 rounded-lg text-[7px] sm:text-[9px] font-black border border-zinc-200 uppercase tracking-tighter whitespace-normal break-words inline-block max-w-[80px] sm:max-w-none",
                                                                 children:
                                                                   Te.level ||
                                                                   "",
-                                                              },
-                                                            ),
+                                                              }),
+                                                              D.createElement(
+                                                                Gerak.Place,
+                                                                {
+                                                                  key: "g",
+                                                                  name: Te.location,
+                                                                },
+                                                              ),
+                                                            ],
                                                           }),
                                                         ],
                                                       },

@@ -4373,7 +4373,7 @@ html[data-gerak=halaman] main,html[data-gerak=tab] main{view-transition-name:hal
 ::view-transition-group(halaman){animation:none}
 ::view-transition-old(halaman){animation:pergi .17s ease-in both}
 ::view-transition-new(halaman){animation:datang .62s var(--out) .14s both}
-@keyframes pergi{from{transform:translateY(var(--naik,0))}to{opacity:0;transform:translate(calc(var(--arah,1)*-36px),var(--naik,0))}}
+@keyframes pergi{from{transform:translate(var(--mula,0px),var(--naik,0))}to{opacity:0;transform:translate(calc(var(--arah,1)*-36px + var(--mula,0px)*1.7),var(--naik,0))}}
 @keyframes datang{from{opacity:0;transform:translateX(calc(var(--arah,1)*52px))}}
 html[data-gerak=hari] .dm-senarai{view-transition-name:senarai}
 ::view-transition-group(senarai){animation:none}
@@ -4508,3 +4508,26 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 @media print{.g-beban ul::after{display:none}.g-beban .siapa{opacity:1;transform:none}}
 .g-zuhur{position:relative}.g-zuhur::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(105deg,#fff0 38%,#ffffffb3 50%,#fff0 62%) no-repeat 180% 0/250% 100%;animation:kilat 5s 2s ease-in-out infinite}.g-zuhur.hampir::after{opacity:.35;animation-duration:3s}@keyframes kilat{45%,to{background-position:-80% 0}}
 @media(prefers-reduced-motion:reduce){.g-zuhur,.g-zuhur::after{animation:none!important}}
+
+/* pictures of the place, and the field */
+.dm-tbl{overflow:hidden!important;--k1:84px;--k3:190px}.dm-tbl table{table-layout:fixed}.dm-tbl td:nth-child(2){position:relative}
+@media(max-width:639px){.dm-tbl{--k1:52px;--k3:96px}}
+.dm-tbl td:first-child{width:var(--k1)}.dm-tbl td:last-child{width:var(--k3)}
+.g-tempat{display:block;width:62px;height:62px;margin-top:12px;color:#33496a}
+.dm-tbl tr:has(.g-rumput) td{padding-bottom:58px!important}
+.g-rumput{position:absolute;left:calc(var(--k1)*-1);right:calc(var(--k3)*-1);bottom:0;height:44px;overflow:hidden;pointer-events:none}
+.g-rumput i{position:absolute;left:-14px;right:-14px;bottom:0;transform-origin:50% 100%;background-repeat:repeat-x;background-position:0 100%;animation:angin 3.4s ease-in-out infinite alternate}
+.g-rumput .jauh{height:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='34'%3E%3Cpath fill='%23a9dc9b' d='M0.9 34Q1.7 22.9 1.7 11.7Q4.3 22.9 4.5 34zM9.1 34Q9.9 23.5 7.4 13.0Q12.5 23.5 12.7 34zM14.4 34Q15.2 25.1 14.3 16.2Q17.8 25.1 18.0 34zM22.1 34Q22.9 26.3 23.7 18.6Q25.5 26.3 25.7 34zM31.0 34Q31.8 22.3 33.9 10.7Q34.4 22.3 34.6 34zM36.0 34Q36.8 23.6 40.7 13.1Q39.4 23.6 39.6 34zM44.2 34Q45.0 24.4 47.3 14.7Q47.6 24.4 47.8 34zM49.8 34Q50.6 24.5 52.4 15.0Q53.2 24.5 53.4 34zM57.6 34Q58.4 18.9 62.3 3.9Q61.0 18.9 61.2 34zM65.2 34Q66.0 24.2 70.0 14.4Q68.6 24.2 68.8 34zM73.0 34Q73.8 25.7 73.9 17.5Q76.4 25.7 76.6 34zM80.3 34Q81.1 22.1 85.6 10.2Q83.7 22.1 83.9 34zM87.6 34Q88.4 19.4 86.5 4.9Q91.0 19.4 91.2 34zM92.6 34Q93.4 26.1 93.9 18.2Q96.0 26.1 96.2 34zM100.9 34Q101.7 21.0 102.8 8.0Q104.3 21.0 104.5 34zM107.3 34Q108.1 21.4 109.7 8.8Q110.7 21.4 110.9 34zM114.9 34Q115.7 25.6 118.2 17.2Q118.3 25.6 118.5 34z'/%3E%3C/svg%3E");animation-duration:4.3s;animation-delay:-2s}
+.g-rumput .dekat{height:25px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='25'%3E%3Cpath fill='%234fae57' d='M0.8 25Q1.6 19.2 -0.4 13.3Q4.2 19.2 4.4 25zM9.0 25Q9.8 14.2 8.8 3.5Q12.4 14.2 12.6 25zM16.7 25Q17.5 14.9 19.7 4.9Q20.1 14.9 20.3 25zM21.9 25Q22.7 16.3 23.7 7.6Q25.3 16.3 25.5 25zM28.0 25Q28.8 18.4 26.5 11.8Q31.4 18.4 31.6 25zM34.9 25Q35.7 13.9 34.8 2.7Q38.3 13.9 38.5 25zM42.2 25Q43.0 18.8 43.1 12.6Q45.6 18.8 45.8 25zM48.2 25Q49.0 15.2 53.9 5.4Q51.6 15.2 51.8 25zM54.8 25Q55.6 17.2 55.7 9.5Q58.2 17.2 58.4 25zM63.5 25Q64.3 15.7 66.8 6.3Q66.9 15.7 67.1 25zM69.8 25Q70.6 17.4 74.8 9.8Q73.2 17.4 73.4 25zM76.9 25Q77.7 14.5 75.2 4.1Q80.3 14.5 80.5 25zM84.8 25Q85.6 16.5 84.1 8.0Q88.2 16.5 88.4 25zM91.6 25Q92.4 17.0 95.2 9.0Q95.0 17.0 95.2 25zM98.2 25Q99.0 15.4 98.9 5.7Q101.6 15.4 101.8 25zM105.0 25Q105.8 14.5 108.9 4.0Q108.4 14.5 108.6 25zM109.5 25Q110.3 17.6 112.9 10.3Q112.9 17.6 113.1 25zM118.9 25Q119.7 18.5 120.7 12.0Q122.3 18.5 122.5 25zM123.4 25Q124.2 14.6 125.5 4.2Q126.8 14.6 127.0 25zM131.2 25Q132.0 14.2 136.2 3.3Q134.6 14.2 134.8 25zM138.0 25Q138.8 17.7 137.6 10.4Q141.4 17.7 141.6 25zM144.0 25Q144.8 13.8 144.6 2.6Q147.4 13.8 147.6 25z'/%3E%3C/svg%3E")}
+@keyframes angin{from{transform:skewX(-11deg)}to{transform:skewX(13deg)}}
+.g-rumput span{position:absolute;inset:0 26px 0 0;animation:golek 11s cubic-bezier(.45,.05,.55,.95) infinite alternate}
+.g-rumput svg{position:absolute;left:0;bottom:7px;width:24px;height:24px;fill:#fff;stroke:#0a1f3d;stroke-width:1.5;stroke-linejoin:round;animation:pusingbola 11s cubic-bezier(.45,.05,.55,.95) infinite alternate}.g-rumput svg path:first-of-type{fill:none}
+@keyframes golek{from{transform:translateX(12px)}to{transform:translateX(100%)}}@keyframes pusingbola{to{transform:rotate(1440deg)}}
+.g-tempat .layang{transform-origin:34px 54px;animation:layang 4.6s ease-in-out infinite alternate}@keyframes layang{from{transform:rotate(-10deg) translateY(3px)}to{transform:rotate(11deg) translateY(-3px)}}
+.g-tempat .ekor{transform-box:fill-box;transform-origin:50% 0;animation:ayun 1.3s ease-in-out infinite alternate}
+.g-tempat .awan{animation:awan 7s ease-in-out infinite alternate}@keyframes awan{to{transform:translateX(9px)}}
+.g-tempat .kibar{transform-origin:32px 9px;animation:kibar 1.1s ease-in-out infinite alternate}@keyframes kibar{from{transform:skewY(-9deg)}to{transform:skewY(10deg) scaleX(.86)}}
+.g-tempat .payung{transform-origin:32px 24px;animation:payung 3.2s ease-in-out infinite alternate}@keyframes payung{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+@media(max-width:639px){.g-tempat{width:52px;height:52px}}
+@media(prefers-reduced-motion:reduce){.g-rumput *,.g-tempat *{animation:none!important}}
+@media(max-width:360px){.dm-tbl{--k1:44px;--k3:74px}.dm-tbl td{padding-left:10px!important;padding-right:4px!important}.dm-tbl .dm-names>span{font-size:14px!important;padding:8px 10px!important}.dm-tbl td:last-child span{font-size:12px!important}}
