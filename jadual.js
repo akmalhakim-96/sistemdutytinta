@@ -850,6 +850,32 @@ window.JadualGuru = (() => {
       }
     return { rows, file };
   };
+  // Put the pages of a new file beside the pages already kept, for the teachers who are not in the new one
+  const join = async (file, bytes, pages, fresh) => {
+    const old = Object.entries(file.pages).filter(([id]) => !fresh.has(id));
+    if (!old.length) return { bytes, pages };
+    const kept = await file.bytes();
+    if (!bytes) return { bytes: kept, pages: Object.fromEntries(old) };
+    const L = await import("./pdf-lib.min.mjs"),
+      out = await L.PDFDocument.create(),
+      all = {};
+    let n = 0;
+    for (const [from, list] of [
+      [kept, old],
+      [bytes, Object.entries(pages)],
+    ]) {
+      const src = await L.PDFDocument.load(from),
+        copies = await out.copyPages(
+          src,
+          list.map((q) => q[1] - 1),
+        );
+      list.forEach(([id], i) => {
+        out.addPage(copies[i]);
+        all[id] = ++n;
+      });
+    }
+    return { bytes: await out.save(), pages: all };
+  };
   const EXTRA = 64; // width of the column for duties after the last period
   const stamp = async (people, o) => {
     const [bytes, lib, L] = await Promise.all([
@@ -1180,6 +1206,7 @@ window.JadualGuru = (() => {
     makePdf,
     base64,
     pack,
+    join,
     unpack,
     Preview,
   };
