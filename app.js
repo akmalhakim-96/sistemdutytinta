@@ -567,7 +567,19 @@
     const cost = (i, n) => 2 * n * n + (who[i].light ? n : 0),
       free = (i, to, from) =>
         to.day === from.day || !day[i][to.day]
-          ? !got[to.id].includes(i) && mayDo(to, who[i])
+          ? !got[to.id].includes(i) &&
+            mayDo(to, who[i]) &&
+            // Name Taker once a week
+            !(
+              menOnly(to) &&
+              slots.some(
+                (s) =>
+                  menOnly(s) &&
+                  s !== to &&
+                  s !== from &&
+                  (got[s.id] || []).includes(i),
+              )
+            )
           : false;
     for (let again = true; again; ) {
       again = false;
@@ -672,8 +684,12 @@
         ...early,
       ].slice(0, extra);
       plus.forEach((t) => left[t.id]++);
+      // Name Taker once a week for each man; twice only when there are too few men
+      const taken = {},
+        again = (t) => attempt < 200 && taken[t.id];
       const give = (s, t) => {
         (got[s.id] = got[s.id] || []).push(t.id);
+        if (menOnly(s)) taken[t.id] = 1;
         off[t.id][s.day] = 1;
       };
       let ok = true;
@@ -709,7 +725,7 @@
             .filter((t) => left[t.id] > 0 && !off[t.id][day])
             .sort((a, b) => slack(a) - slack(b)),
           forMen = need.filter(menOnly).length,
-          men = can.filter(isMan).slice(0, forMen),
+          men = can.filter((t) => isMan(t) && !again(t)).slice(0, forMen),
           today = [...men, ...can.filter((t) => !men.includes(t))].slice(
             0,
             need.length,
@@ -726,7 +742,7 @@
               (kinds[b.id][s.categoryId] || 0),
           );
           const [t] = today.splice(
-            today.findIndex((q) => mayDo(s, q)),
+            today.findIndex((q) => mayDo(s, q) && !(menOnly(s) && again(q))),
             1,
           );
           give(s, t);
