@@ -544,13 +544,34 @@
     /name\s*taker/i.test([s.level, s.location, s.group].join(" "));
   const isMan = (t) => /^(sir|ust|ustaz)\b/i.test(t.name.trim());
   const mayDo = (s, t) => !menOnly(s) || isMan(t);
+  // Who stands in first for Name Taker, written in the group of those slots as "... standby:ID"
+  const STANDBY = /\s*standby:(\S+)/;
+  const standbyIn = (s) => (STANDBY.exec(s.group || "") || [])[1] || "";
+  const setStandby = (s, id) => ({
+    ...s,
+    group:
+      String(s.group || "").replace(STANDBY, "") + (id ? " standby:" + id : ""),
+  });
+  // Is this teacher in class during the duty? `rows` are the uploaded timetables.
+  const classClash = (rows) => {
+    const by = {};
+    (rows || []).forEach((q) => {
+      const k = q.who + "|" + q.hari;
+      (by[k] = by[k] || []).push(q);
+    });
+    return (s, id) => {
+      const l = s.categoryId !== "arrival" && by[id + "|" + s.day],
+        t = l && slotMins(s.time);
+      return !!t && l.some((q) => q.mula < t[1] && t[0] < q.tamat);
+    };
+  };
   // Dismissal takes an hour and counts as two. On Thursday teachers come to it late, after the meeting, so it
   // counts as one and a half. Every other duty counts as one.
   const points = (s) =>
     s.categoryId !== "dismissal" ? 1 : s.day === "Thursday" ? 1.5 : 2;
-  // Two teachers trade duties while that brings everyone's points closer. How many duties each one has does not
+  // Two teachers trade duties while that keeps someone out of class or brings everyone's points closer. How many duties each one has does not
   // change, nobody gets two duties on one day, and fixed duties stay. Teachers marked `light` get the fewer points.
-  const levelPoints = (slots, got, teachers) => {
+  const levelPoints = (slots, got, teachers, inClass) => {
     const who = Object.fromEntries(teachers.map((t) => [t.id, t])),
       sum = {},
       day = {},
@@ -588,15 +609,15 @@
           const d = points(a) - points(b),
             i = got[a.id][x],
             j = got[b.id][y];
-          if (
-            d <= 0 ||
-            i === j ||
-            cost(i, sum[i] - d) + cost(j, sum[j] + d) >=
-              cost(i, sum[i]) + cost(j, sum[j]) ||
-            !free(i, b, a) ||
-            !free(j, a, b)
-          )
-            continue;
+          if (a === b || i === j) continue;
+          const better =
+            1000 *
+              (inClass(b, i) + inClass(a, j) - inClass(a, i) - inClass(b, j)) +
+            cost(i, sum[i] - d) +
+            cost(j, sum[j] + d) -
+            cost(i, sum[i]) -
+            cost(j, sum[j]);
+          if (better >= 0 || !free(i, b, a) || !free(j, a, b)) continue;
           got[a.id][x] = j;
           got[b.id][y] = i;
           sum[i] -= d;
@@ -607,11 +628,24 @@
           again = true;
         }
     }
-    const v = teachers.map((t) => sum[t.id] || 0);
-    return Math.max(...v) - Math.min(...v);
+    const v = teachers.map((t) => sum[t.id] || 0),
+      low = Math.min(...v),
+      high = Math.max(...v),
+      clashes = slots.reduce(
+        (n, s) => n + (got[s.id] || []).filter((i) => inClass(s, i)).length,
+        0,
+      );
+    return { low, high, clashes, bad: 100 * clashes + high - low };
   };
-  const susunDuty = (slots, teachers) => {
+  // Arrival has its own turns, so whoever has it stays, and is given nothing else on that day.
+  const susunDuty = (slots, teachers, rows) => {
     if (!teachers.length) return null;
+    const clash = classClash(rows),
+      seen = {},
+      inClass = (s, i) => {
+        const k = s.id + "|" + i;
+        return k in seen ? seen[k] : (seen[k] = +clash(s, i));
+      };
     const known = new Set(teachers.map((t) => t.id)),
       held = slots
         .filter((s) => s.categoryId !== "arrival")
@@ -621,19 +655,20 @@
             .map((i) => [s, i]),
         ),
       holds = (t) => held.filter((q) => q[1] === t.id).length;
-    const seats = slots.flatMap((s) =>
-      Array.from(
-        {
-          length:
-            s.need === undefined
-              ? Math.max(1, s.teacherIds.length || 2)
-              : s.need,
-        },
-        () => s,
-      ),
-    );
-    const arr = seats.filter((s) => s.categoryId === "arrival"),
-      rest = seats.filter((s) => s.categoryId !== "arrival");
+    const arr = slots.filter((s) => s.categoryId === "arrival"),
+      rest = slots
+        .filter((s) => s.categoryId !== "arrival")
+        .flatMap((s) =>
+          Array.from(
+            {
+              length:
+                s.need === undefined
+                  ? Math.max(1, s.teacherIds.length || 2)
+                  : s.need,
+            },
+            () => s,
+          ),
+        );
     // whoever already holds more than an even share by fixed duties gets no more; the rest is shared by the others
     let pool = teachers,
       low,
@@ -649,7 +684,7 @@
       pool = next;
     }
     const n = pool.length;
-    const days = [...new Set(seats.map((s) => s.day))].sort(
+    const days = [...new Set(rest.map((s) => s.day))].sort(
       (a, b) =>
         rest.filter((s) => s.day === b).length -
         rest.filter((s) => s.day === a).length,
@@ -665,25 +700,12 @@
         kinds = {},
         got = {},
         off = {};
-      // the bigger shares: first people whose arrival turn is still to come do arrival, the others one more duty
-      const more = order
-          .slice(0, Math.min(n, extra + arr.length))
-          .sort(
-            (a, b) =>
-              (a.arrivalCompleted ? 1 : 0) - (b.arrivalCompleted ? 1 : 0),
-          ),
-        early = more.slice(0, arr.length);
       order.forEach((t) => {
         left[t.id] = low;
         kinds[t.id] = {};
         off[t.id] = {};
       });
-      const plus = [
-        ...more.slice(arr.length),
-        ...order.slice(more.length),
-        ...early,
-      ].slice(0, extra);
-      plus.forEach((t) => left[t.id]++);
+      order.slice(0, extra).forEach((t) => left[t.id]++);
       // Name Taker once a week for each man; twice only when there are too few men
       const taken = {},
         again = (t) => attempt < 200 && taken[t.id];
@@ -692,6 +714,13 @@
         if (menOnly(s)) taken[t.id] = 1;
         off[t.id][s.day] = 1;
       };
+      for (const s of arr)
+        for (const i of s.teacherIds)
+          if (known.has(i)) {
+            off[i] = off[i] || {};
+            (got[s.id] = got[s.id] || []).push(i);
+            off[i][s.day] = 1;
+          }
       let ok = true;
       const open = [...rest];
       for (const [s, i] of held) {
@@ -704,17 +733,6 @@
         if (left[i] === undefined) continue;
         left[i]--;
         kinds[i][s.categoryId] = (kinds[i][s.categoryId] || 0) + 1;
-      }
-      const queue = mixUp(early);
-      for (const s of mixUp(arr)) {
-        const k = queue.findIndex((q) => !off[q.id][s.day]);
-        let t = k < 0 ? null : queue.splice(k, 1)[0];
-        if (!t) t = order.find((q) => !off[q.id][s.day]);
-        if (!t) {
-          ok = false;
-          break;
-        }
-        give(s, t);
       }
       for (let d = 0; ok && d < days.length; d++) {
         const day = days[d],
@@ -738,8 +756,9 @@
         for (const s of mixUp(need).sort((a, b) => menOnly(b) - menOnly(a))) {
           today.sort(
             (a, b) =>
+              inClass(s, a.id) - inClass(s, b.id) ||
               (kinds[a.id][s.categoryId] || 0) -
-              (kinds[b.id][s.categoryId] || 0),
+                (kinds[b.id][s.categoryId] || 0),
           );
           const [t] = today.splice(
             today.findIndex((q) => mayDo(s, q) && !(menOnly(s) && again(q))),
@@ -752,27 +771,27 @@
       }
       if (!ok || Object.values(left).some((v) => v)) continue;
       made++;
-      const gap = levelPoints(slots, got, teachers);
-      if (best && best.gap <= gap) continue;
+      const how = levelPoints(slots, got, teachers, inClass);
+      if (best && best.bad <= how.bad) continue;
       const total = {};
       teachers.forEach((t) => (total[t.id] = 0));
-      Object.values(got)
-        .flat()
-        .forEach((i) => total[i]++);
-      const on = new Set(arr.flatMap((s) => got[s.id])),
-        v = Object.values(total);
+      slots.forEach(
+        (s) =>
+          s.categoryId !== "arrival" &&
+          (got[s.id] || []).forEach((i) => total[i]++),
+      );
+      const v = Object.values(total);
       best = {
-        gap,
+        ...how,
         slots: slots.map((s) => ({ ...s, teacherIds: got[s.id] || [] })),
         teachers: teachers.map((t) => ({
           ...t,
           dutyTotal: (t.dutyTotal || 0) + total[t.id],
-          arrivalCompleted: on.has(t.id) ? true : t.arrivalCompleted,
         })),
         min: Math.min(...v),
         max: Math.max(...v),
       };
-      if (gap <= 1) break;
+      if (how.bad <= 1) break;
     }
     return best;
   };
@@ -1656,6 +1675,13 @@
           !inClass(f.t.id, on, slotMins(s.time)) &&
           !inRelief(f.t.id, on, slotMins(s.time)),
       );
+    // for Name Taker the standby comes before everyone else
+    const first = (s, l) => {
+      const i = menOnly(s) && standbyIn(s);
+      return i
+        ? [...l.filter((f) => f.t.id === i), ...l.filter((f) => f.t.id !== i)]
+        : l;
+    };
     // One person for each duty; "" means nobody yet. A choice made by hand comes first.
     const chosen = {},
       used = new Set(Object.values(pick).filter(Boolean));
@@ -1664,7 +1690,9 @@
       .sort((a, b) => menOnly(b.s) - menOnly(a.s))
       .forEach((r) => {
         const f =
-          r.key in pick ? null : canDo(r.s).find((q) => !used.has(q.t.id));
+          r.key in pick
+            ? null
+            : first(r.s, canDo(r.s)).find((q) => !used.has(q.t.id));
         chosen[r.key] = r.key in pick ? pick[r.key] : f ? f.t.id : "";
         if (f) used.add(f.t.id);
       });
@@ -2320,7 +2348,7 @@
                 disabled: !!busy,
                 onChange: (e) => choose(r.key, e.target.value),
               },
-              canDo(r.s).map((f) =>
+              first(r.s, canDo(r.s)).map((f) =>
                 h("option", { key: f.t.id, value: f.t.id }, label(f)),
               ),
               h("option", { value: "" }, "Belum ada pengganti"),
@@ -2711,6 +2739,124 @@
           (teachers.find((t) => t.id === i) || {}).name,
         ),
       ),
+    );
+  };
+
+  // Does the roster on screen keep every rule? Shown above the slots, and it follows each change made by hand.
+  const RuleCheck = ({ slots, teachers, onChange }) => {
+    const G = useGuru();
+    D.useEffect(() => {
+      if (!guru) guruLoad().catch(() => {});
+    }, []);
+    const rows = (G && G.rows) || [],
+      clash = classClash(rows),
+      name = (i) => (teachers.find((t) => t.id === i) || {}).name || "?",
+      duty = slots.filter((s) => s.categoryId !== "arrival"),
+      at = (s) => `${HARI_BM[s.day]} ${DUTY_NAMES[s.categoryId]}`,
+      nt = duty.filter(menOnly),
+      mine = teachers.map((t) => {
+        const l = duty.filter((s) => s.teacherIds.includes(t.id));
+        return { t, n: l.length, p: l.reduce((n, s) => n + points(s), 0) };
+      }),
+      p = mine.map((q) => q.p),
+      low = Math.min(...p),
+      high = Math.max(...p);
+    const short = duty.filter(
+        (s) => s.need !== undefined && s.teacherIds.length !== s.need,
+      ),
+      days = teachers.flatMap((t) =>
+        DAYS.filter(
+          (d) =>
+            slots.filter((s) => s.day === d && s.teacherIds.includes(t.id))
+              .length > 1,
+        ).map((d) => `${t.name} (${HARI_BM[d]})`),
+      ),
+      women = nt.flatMap((s) =>
+        s.teacherIds
+          .filter((i) => !isMan({ name: name(i) }))
+          .map((i) => `${name(i)} (${HARI_BM[s.day]})`),
+      ),
+      twice = teachers
+        .filter((t) => nt.filter((s) => s.teacherIds.includes(t.id)).length > 1)
+        .map((t) => t.name),
+      busy = duty.flatMap((s) =>
+        s.teacherIds
+          .filter((i) => clash(s, i))
+          .map((i) => `${name(i)} (${at(s)})`),
+      );
+    const line = (label, wrong, note) =>
+      h(
+        "li",
+        { key: label, className: note ? "nota" : wrong.length ? "salah" : "" },
+        h("i", { "aria-hidden": true }, note ? "–" : wrong.length ? "!" : "✓"),
+        h(
+          "div",
+          null,
+          h("b", null, label),
+          h("span", null, note || (wrong.length ? wrong.join(", ") : "Betul")),
+        ),
+      );
+    const standby = nt.map(standbyIn).find(Boolean) || "";
+    return h(
+      "section",
+      { className: "dm-rule" },
+      h("h3", null, "Semakan peraturan"),
+      h(
+        "ul",
+        null,
+        line(
+          "Setiap slot cukup orang",
+          short.map((s) => `${at(s)}, ${s.location}`),
+        ),
+        line("3 atau 4 duty seminggu, Arrival tidak dikira", [
+          ...mine
+            .filter((q) => q.n < 3 || q.n > 4)
+            .map((q) => `${q.t.name} (${q.n})`),
+        ]),
+        line(
+          `Mata hampir sama: sekarang ${low} hingga ${high}`,
+          high - low > 1.5
+            ? mine
+                .filter((q) => q.p === low || q.p === high)
+                .map((q) => `${q.t.name} (${q.p})`)
+            : [],
+        ),
+        line("Paling banyak satu duty sehari", days),
+        line("Name Taker cikgu lelaki sahaja", women),
+        line("Name Taker sekali seminggu", twice),
+        line(
+          "Tidak bertembung dengan kelas",
+          busy,
+          rows.length ? "" : "Belum disemak. Muat naik jadual guru dahulu.",
+        ),
+      ),
+      h(
+        "p",
+        null,
+        "Dismissal 2 mata, dismissal Khamis 1.5 mata, duty lain 1 mata.",
+      ),
+      nt.length > 0 &&
+        h(
+          "label",
+          null,
+          "Pengganti pertama untuk Name Taker",
+          h(
+            "select",
+            {
+              value: standby,
+              onChange: (e) =>
+                onChange(
+                  slots.map((s) =>
+                    menOnly(s) ? setStandby(s, e.target.value) : s,
+                  ),
+                ),
+            },
+            h("option", { value: "" }, "Tiada, ikut giliran"),
+            teachers
+              .filter(isMan)
+              .map((t) => h("option", { key: t.id, value: t.id }, t.name)),
+          ),
+        ),
     );
   };
 
@@ -4731,11 +4877,13 @@ Lokasi: ${r}
         arrangeAll = async () => {
           if (
             !(await uiConfirm(
-              "Susun semula semua duty?\n\nSistem isi setiap slot ikut bilangan guru yang ditetapkan, dan paling banyak satu duty sehari untuk setiap guru. Nama dalam draf akan diganti.\n\nCikgu lain belum nampak perubahan ini.",
+              "Susun semula semua duty?\n\nSistem isi setiap slot ikut bilangan guru yang ditetapkan, dan paling banyak satu duty sehari untuk setiap guru. Arrival tidak berubah. Nama dalam draf akan diganti.\n\nCikgu lain belum nampak perubahan ini.",
             ))
           )
             return;
-          const j = susunDuty(Gt, Xt);
+          if (!guru) await guruLoad().catch(() => {});
+          const table = (guru && guru.rows) || [],
+            j = susunDuty(Gt, Xt, table);
           if (!j)
             return void uiAlert(
               "Guru tidak cukup untuk susunan ini. Tambah guru atau kurangkan slot.",
@@ -4755,7 +4903,13 @@ Lokasi: ${r}
               Ia(Y),
               E("synced"),
               uiAlert(
-                `Siap. Setiap guru dapat ${j.min} hingga ${j.max} duty seminggu.\n\nSeterusnya, tekan Pratonton Draf untuk semak.`,
+                `Siap. Setiap guru dapat ${j.min} hingga ${j.max} duty seminggu, iaitu ${j.low} hingga ${j.high} mata.\n\n${
+                  !table.length
+                    ? "Jadual kelas belum dimuat naik, jadi pertembungan dengan kelas tidak disemak."
+                    : j.clashes
+                      ? `${j.clashes} duty masih bertembung dengan kelas. Namanya ada dalam Semakan peraturan.`
+                      : "Tiada duty bertembung dengan kelas."
+                }\n\nSeterusnya, tekan Pratonton Draf untuk semak.`,
               ));
           } catch (ee) {
             (E("error"),
@@ -7273,6 +7427,12 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           save: VM,
                           undo: wp,
                         },
+                      }),
+                    M === "slots" &&
+                      D.createElement(RuleCheck, {
+                        slots: Gt,
+                        teachers: Xt,
+                        onChange: yr,
                       }),
                     M === "slots" &&
                       x.jsx("div", {
