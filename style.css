@@ -4200,3 +4200,4 @@ dialog.dm-lihat{width:min(1100px,calc(100vw - 24px));max-height:calc(100dvh - 24
 .dm-adm em{position:absolute;top:-4px;right:-2px;padding:4px 8px;border-radius:10px;background:#fde68a;color:#713f12;font:700 11px/1 Inter,sans-serif}
 @media(max-width:719px){.dm-adm{grid-template-columns:repeat(3,minmax(0,1fr))}.dm-adm button{min-height:66px;font-size:13px}}
 .dm-lihat canvas{display:block;width:100%;min-width:760px;height:auto}.dm-lihat canvas[hidden]{display:none}.dm-lihat p{padding:40px 16px;text-align:center;font:500 15px/1.5 Inter,sans-serif;color:#3f3f46}
+.dm-tetap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;margin-top:10px;font:500 13px/1.4 Inter,sans-serif;color:#3f3f46}.dm-tetap label{display:inline-flex;align-items:center;gap:8px;min-height:40px;font-weight:600;cursor:pointer}.dm-tetap input{width:18px;height:18px;accent-color:#1d4ed8}

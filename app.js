@@ -527,9 +527,29 @@
     }
     return a;
   };
+  // Someone who always holds a slot is written in its group, as "... tetap:ID,ID". "Susun Semua Duty" leaves them there.
+  const FIXED = /\s*tetap:(\S+)/;
+  const fixedIn = (s) => {
+    const m = FIXED.exec(s.group || "");
+    return m ? m[1].split(",").filter((i) => s.teacherIds.includes(i)) : [];
+  };
+  const setFixed = (s, ids) => ({
+    ...s,
+    group:
+      String(s.group || "").replace(FIXED, "") +
+      (ids.length ? " tetap:" + ids.join(",") : ""),
+  });
   const susunDuty = (slots, teachers) => {
-    const n = teachers.length;
-    if (!n) return null;
+    if (!teachers.length) return null;
+    const known = new Set(teachers.map((t) => t.id)),
+      held = slots
+        .filter((s) => s.categoryId !== "arrival")
+        .flatMap((s) =>
+          fixedIn(s)
+            .filter((i) => known.has(i))
+            .map((i) => [s, i]),
+        ),
+      holds = (t) => held.filter((q) => q[1] === t.id).length;
     const seats = slots.flatMap((s) =>
       Array.from(
         {
@@ -542,16 +562,29 @@
       ),
     );
     const arr = seats.filter((s) => s.categoryId === "arrival"),
-      rest = seats.filter((s) => s.categoryId !== "arrival"),
-      low = Math.floor(rest.length / n),
-      extra = rest.length % n;
+      rest = seats.filter((s) => s.categoryId !== "arrival");
+    // whoever already holds more than an even share by fixed duties gets no more; the rest is shared by the others
+    let pool = teachers,
+      low,
+      extra;
+    for (;;) {
+      const over = teachers.filter((t) => !pool.includes(t)),
+        open = rest.length - over.reduce((n, t) => n + holds(t), 0);
+      low = Math.floor(open / pool.length);
+      extra = open % pool.length;
+      const next = pool.filter((t) => holds(t) <= low);
+      if (next.length === pool.length) break;
+      if (!next.length) return null;
+      pool = next;
+    }
+    const n = pool.length;
     const days = [...new Set(seats.map((s) => s.day))].sort(
       (a, b) =>
         rest.filter((s) => s.day === b).length -
         rest.filter((s) => s.day === a).length,
     );
     for (let attempt = 0; attempt < 400; attempt++) {
-      const order = mixUp(teachers).sort(
+      const order = mixUp(pool).sort(
           (a, b) =>
             (a.light ? 1 : 0) - (b.light ? 1 : 0) ||
             (a.dutyTotal || 0) - (b.dutyTotal || 0),
@@ -584,9 +617,22 @@
         off[t.id][s.day] = 1;
       };
       let ok = true;
+      const open = [...rest];
+      for (const [s, i] of held) {
+        const t = teachers.find((q) => q.id === i),
+          at = open.indexOf(s);
+        if (at < 0) continue;
+        open.splice(at, 1);
+        off[i] = off[i] || {};
+        give(s, t);
+        if (left[i] === undefined) continue;
+        left[i]--;
+        kinds[i][s.categoryId] = (kinds[i][s.categoryId] || 0) + 1;
+      }
       const queue = mixUp(early);
       for (const s of mixUp(arr)) {
-        let t = queue.shift();
+        const k = queue.findIndex((q) => !off[q.id][s.day]);
+        let t = k < 0 ? null : queue.splice(k, 1)[0];
         if (!t) t = order.find((q) => !off[q.id][s.day]);
         if (!t) {
           ok = false;
@@ -596,7 +642,7 @@
       }
       for (let d = 0; ok && d < days.length; d++) {
         const day = days[d],
-          need = rest.filter((s) => s.day === day),
+          need = open.filter((s) => s.day === day),
           slack = (t) =>
             days.slice(d).filter((q) => !off[t.id][q]).length - left[t.id];
         const today = mixUp(order)
@@ -2541,6 +2587,34 @@
                   ),
             );
           }),
+        ),
+      ),
+    );
+  };
+
+  // Under a slot: who keeps it when all duties are arranged again
+  const FixedRow = ({ slot, teachers, onChange }) => {
+    const on = fixedIn(slot);
+    return h(
+      "div",
+      { className: "dm-tetap" },
+      h("span", null, "Kekal di sini bila Susun Semua Duty:"),
+      slot.teacherIds.map((i) =>
+        h(
+          "label",
+          { key: i },
+          h("input", {
+            type: "checkbox",
+            checked: on.includes(i),
+            onChange: () =>
+              onChange(
+                setFixed(
+                  slot,
+                  on.includes(i) ? on.filter((q) => q !== i) : [...on, i],
+                ),
+              ),
+          }),
+          (teachers.find((t) => t.id === i) || {}).name,
         ),
       ),
     );
@@ -7478,6 +7552,18 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                 }),
                                               ],
                                             }),
+                                            j.id !== "arrival" &&
+                                              Y.teacherIds.length > 0 &&
+                                              D.createElement(FixedRow, {
+                                                slot: Y,
+                                                teachers: Xt,
+                                                onChange: (q) =>
+                                                  yr(
+                                                    Gt.map((de) =>
+                                                      de.id === Y.id ? q : de,
+                                                    ),
+                                                  ),
+                                              }),
                                             j.id === "arrival" &&
                                               Y.date &&
                                               x.jsxs("div", {
