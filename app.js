@@ -544,6 +544,11 @@
     /name\s*taker/i.test([s.level, s.location, s.group].join(" "));
   const isMan = (t) => /^(sir|ust|ustaz)\b/i.test(t.name.trim());
   const mayDo = (s, t) => !menOnly(s) || isMan(t);
+  // Play Time for the lower level has a man and a woman together where possible
+  const needsBoth = (s) =>
+    s.categoryId === "playtime" && /lower/i.test(s.level || "");
+  const oneSided = (s, people) =>
+    needsBoth(s) && people.length > 1 && new Set(people.map(isMan)).size < 2;
   // Who stands in first for Name Taker, written in the group of those slots as "... standby:ID"
   const STANDBY = /\s*standby:(\S+)/;
   const standbyIn = (s) => (STANDBY.exec(s.group || "") || [])[1] || "";
@@ -602,6 +607,11 @@
               )
             )
           : false;
+    const lopsided = (s, out, into) =>
+      +oneSided(
+        s,
+        got[s.id].map((k) => who[k === out ? into : k]),
+      );
     for (let again = true; again; ) {
       again = false;
       for (const [a, x] of seats)
@@ -613,6 +623,11 @@
           const better =
             1000 *
               (inClass(b, i) + inClass(a, j) - inClass(a, i) - inClass(b, j)) +
+            30 *
+              (lopsided(a, i, j) +
+                lopsided(b, j, i) -
+                lopsided(a) -
+                lopsided(b)) +
             cost(i, sum[i] - d) +
             cost(j, sum[j] + d) -
             cost(i, sum[i]) -
@@ -635,7 +650,8 @@
         (n, s) => n + (got[s.id] || []).filter((i) => inClass(s, i)).length,
         0,
       );
-    return { low, high, clashes, bad: 100 * clashes + high - low };
+    const odd = slots.filter((s) => got[s.id] && lopsided(s)).length;
+    return { low, high, clashes, bad: 100 * clashes + 10 * odd + high - low };
   };
   // Arrival has its own turns, so whoever has it stays, and is given nothing else on that day.
   const susunDuty = (slots, teachers, rows) => {
@@ -2824,6 +2840,17 @@
         line("Paling banyak satu duty sehari", days),
         line("Name Taker cikgu lelaki sahaja", women),
         line("Name Taker sekali seminggu", twice),
+        line(
+          "Play Time Lower Level ada lelaki dan perempuan, jika boleh",
+          duty
+            .filter((s) =>
+              oneSided(
+                s,
+                s.teacherIds.map((i) => ({ name: name(i) })),
+              ),
+            )
+            .map((s) => HARI_BM[s.day]),
+        ),
         line(
           "Tidak bertembung dengan kelas",
           busy,
