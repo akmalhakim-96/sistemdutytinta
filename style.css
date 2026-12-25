@@ -4068,7 +4068,7 @@ footer{opacity:1!important;letter-spacing:.08em}footer *{letter-spacing:.08em!im
 @media(max-width:639px){.dm-days{grid-template-columns:repeat(3,minmax(0,1fr))}.dm-days button{position:relative}.dm-days button>span:nth-child(3){position:absolute;top:-7px;right:4px;background:#fbbf24!important;color:#422006!important;padding:1px 6px;margin:0}}
 /* roster table */
 .dm-tbl{margin-inline:0!important}.dm-tbl table{min-width:0!important}
-.dm-tbl th:last-child{width:190px}.dm-tbl td:last-child span{white-space:nowrap}
+.dm-tbl th:last-child{width:190px}.dm-tbl td:last-child span{white-space:normal}
 @media(max-width:639px){.dm-tbl th,.dm-tbl td{padding-inline:10px!important}.dm-tbl th:first-child{width:52px}.dm-tbl th:last-child{width:104px}.dm-tbl td:last-child span{white-space:normal;display:inline-block;line-height:1.25;letter-spacing:0!important;font-size:10px!important;padding-inline:6px!important}}
 /* arrival banner */
 @media(max-width:639px){.dm-arr{padding:22px!important;gap:12px}.dm-arr h2{font-size:25px!important;white-space:nowrap}.dm-arr p{letter-spacing:.03em!important}.dm-arr .p-4.bg-black\/5{display:none}.dm-arr button span{display:inline!important}.dm-arr button{padding:12px!important}.dm-arr button span{font-size:0!important}.dm-arr button span::after{content:"PDF";font-size:12px}}
@@ -4510,7 +4510,7 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 @media(prefers-reduced-motion:reduce){.g-zuhur,.g-zuhur::after{animation:none!important}}
 
 /* pictures of the place, and the field */
-.dm-tbl{overflow:hidden!important;--k1:84px;--k3:190px}.dm-tbl table{table-layout:fixed}.dm-tbl td:nth-child(2){position:relative}
+.dm-tbl{overflow:hidden!important;--k1:84px;--k3:210px}.dm-tbl table{table-layout:fixed}.dm-tbl td:nth-child(2){position:relative}
 @media(max-width:639px){.dm-tbl{--k1:52px;--k3:96px}}
 .dm-tbl td:first-child{width:var(--k1)}.dm-tbl td:last-child{width:var(--k3)}
 .g-tempat{display:block;width:62px;height:62px;margin-top:12px;color:#33496a}
