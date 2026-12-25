@@ -950,7 +950,13 @@ window.JadualGuru = (() => {
       const from = g.heads[0].t && g.heads[0].t[0],
         last = g.heads[g.heads.length - 1],
         until = last.t && last.t[1],
-        out_ = (q) => from === null || !q || q[0] >= until || q[1] <= from,
+        // a duty between two periods, like lunch, shares no time with any column, so it goes to the side
+        gap = (q) =>
+          g.heads.every(
+            (k) => !k.t || Math.min(k.t[1], q[1]) - Math.max(k.t[0], q[0]) <= 0,
+          ),
+        out_ = (q) =>
+          from === null || !q || q[0] >= until || q[1] <= from || gap(q),
         far = every.filter((q) => out_(q.t));
       // sides of the period columns
       const mid = g.heads.slice(1).map((k, i) => (k.cx + g.heads[i].cx) / 2),
@@ -971,6 +977,7 @@ window.JadualGuru = (() => {
         top = Math.max(...cross.map((l) => l[2]), g.heads[0].y + 20),
         foot = Math.min(...g.area.map((a) => a.lo)),
         rowTop = g.area[0].hi;
+      let when = "";
       if (far.length) {
         const { x, y, width, height } = pg.getMediaBox();
         pg.setMediaBox(x, y, width + EXTRA, height);
@@ -987,8 +994,8 @@ window.JadualGuru = (() => {
         line(end, foot, end + EXTRA, foot, 1.4);
         line(end + EXTRA, top + 0.7, end + EXTRA, foot - 0.7, 1.4);
         g.area.slice(1).forEach((a) => line(end, a.hi, end + EXTRA, a.hi, 0.5));
-        const one = (l) => (new Set(l).size === 1 ? l[0] : ""),
-          when = one(far.map((q) => (q.t ? q.t.map(show).join(" - ") : "")));
+        const one = (l) => (new Set(l).size === 1 ? l[0] : "");
+        when = one(far.map((q) => (q.t ? q.t.map(show).join(" - ") : "")));
         put(
           [[one(far.map((q) => q.jenis)) || "Duty", 11]],
           end + 2,
@@ -1055,7 +1062,10 @@ window.JadualGuru = (() => {
                 ],
                 h2 > 26 && [q.tempat, i < 0 ? 9 : 8, i < 0],
                 h2 > 40 && level && [level, 6.5],
-                h2 > 14 && i >= 0 && q.t && [q.t.map(show).join("-"), 6.5],
+                // at the side the time is on the box, unless one time above says it for all
+                h2 > 14 &&
+                  q.t &&
+                  (i >= 0 || !when) && [q.t.map(show).join("-"), i < 0 ? 7.5 : 6.5],
               ].filter((v) => v && v[0]),
               x + 1.5,
               y + 0.5,

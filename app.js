@@ -1798,28 +1798,56 @@
   // Words that come before the name a teacher is called by
   const FORENAME =
     /^(siti|nur|nor|nurul|noor|wan|nik|muhammad|muhamad|mohammad|mohamad|mohamed|mohd|muhd|md|ahmad|abdul|putera|puteri|intan|ku|tengku|syed|sharifah|syarifah)$/i;
+  // A teacher is called by the first word of their name, or the first word after Siti, Nur, Muhammad and the
+  // like. Both count, and the rest of the name tells apart two teachers whose first word is the same.
   const callNames = (teachers) =>
     teachers
       .filter((t) => !/\(/.test(t.name))
       .map((t) => {
-        const w = t.name.split(/\s+/);
+        const w = (t.name.match(/[A-Za-z']+/g) || []).filter(
+          (x) => !TITLES.test(x.toLowerCase()),
+        );
+        const own = w.find((x) => !FORENAME.test(x)) || w[0] || "";
         return {
           id: t.id,
-          key: sound(TITLES.test(w[0].toLowerCase()) && w[1] ? w[1] : w[0]),
+          key: sound(w[0] || ""),
+          own: sound(own),
+          words: w.map(sound),
         };
       });
+  const hasKey = (q, k) => k && (q.key === k || q.own === k);
+  // Of the teachers a word points to, keep the ones whose whole name is in the full name; with more than
+  // one left, the longest name that fits.
+  const narrow = (who, words) => {
+    if (who.length < 2) return who;
+    const fit = who.filter((q) => q.words.every((x) => words.includes(x)));
+    if (!fit.length) return who;
+    const most = Math.max(...fit.map((q) => q.words.length));
+    return fit.filter((q) => q.words.length === most);
+  };
+  // The words of a name before bin / binti; the father's name does not tell teachers apart
+  const ownWords = (w) => {
+    const b = w.findIndex(
+      (x, i) => /^(bin|binti|bt|bte|b|bn)$/i.test(x) || (i && TITLES.test(x.toLowerCase())),
+    );
+    return (b < 0 ? w : w.slice(0, b)).map(sound);
+  };
   // Whose full name is this? The first word that is a teacher's name counts, also when written as one with
   // Nur or Noor. A name after some other name may be the father's, so then it is not sure.
   const whoIs = (full, people) => {
     const w = (full.match(/[A-Za-z']+/g) || []).filter(
       (x) => !TITLES.test(x.toLowerCase()),
     );
+    const mine = ownWords(w);
     let at = -1,
       who = [];
     while (!who.length && ++at < w.length) {
       const k = sound(w[at]);
-      who = people.filter(
-        (q) => q.key === k || q.key === k.replace(/^(nur|nor)/, ""),
+      who = narrow(
+        people.filter(
+          (q) => hasKey(q, k) || hasKey(q, k.replace(/^(nur|nor)/, "")),
+        ),
+        mine,
       );
     }
     return {
@@ -1858,19 +1886,28 @@
         // a father's name is not the teacher's
         if (/^(bin|binti|bt|bte)$/.test(prev)) return;
         const k = sound(word),
-          sure = people.filter((q) => q.key === k);
+          sure = narrow(
+            people.filter((q) => hasKey(q, k)),
+            ownWords(w.slice(i, i + 5)),
+          );
         if (sure.length) {
-          if (k.length > 2 || titled) sure.forEach((q) => ids.add(q.id));
+          if (k.length > 2 || titled) {
+            // two teachers with this name and nothing else to tell them apart: both need a look
+            if (sure.length === 1) ids.add(sure[0].id);
+            else sure.forEach((q) => unsure.set(q.id, word));
+          }
           return;
         }
         const near = people.filter(
           (q) =>
-            (titled && k.length > 2 && q.key.startsWith(k)) ||
+            (titled &&
+              k.length > 2 &&
+              (q.key.startsWith(k) || q.own.startsWith(k))) ||
             (k.length > 4 &&
               q.key.length > 4 &&
               /^[A-Z]/.test(word) &&
               !/^harus$/i.test(word) &&
-              oneOff(k, q.key)),
+              (oneOff(k, q.key) || oneOff(k, q.own))),
         );
         if (near.length === 1)
           unsure.set(near[0].id, titled ? w[i - 1] + " " + word : word);
@@ -5019,8 +5056,18 @@
         if (bytes) send.push(...(await J.pack(bytes, pages)));
         guruSet(await call({ aksi: "simpanJadualGuru", token, rows: send }));
         setDraft(null);
+        // say how many teachers the duties went to, not more
+        const names = Object.keys(draft.map),
+          got = new Set(names.map((n) => draft.map[n]).filter(Boolean)).size,
+          left = names.filter((n) => !draft.map[n]).length;
         setNote({
-          text: "Jadual guru sudah disimpan. Duty semasa sudah dimasukkan ke dalam jadual setiap cikgu.",
+          bad: !got,
+          text: !got
+            ? "Jadual guru sudah disimpan, tetapi tiada nama dalam fail ini dipadankan dengan cikgu dalam sistem, jadi duty belum dimasukkan ke jadual sesiapa. Muat naik semula dan pilih cikgu bagi setiap nama."
+            : `Jadual guru sudah disimpan. Duty semasa sudah dimasukkan ke dalam jadual ${got} cikgu.` +
+              (left
+                ? ` ${left} nama tidak dipadankan dengan mana-mana cikgu, jadi jadual mereka tiada duty.`
+                : ""),
         });
       });
 
