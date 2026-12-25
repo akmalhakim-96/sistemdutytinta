@@ -649,6 +649,8 @@
     peraturan_lain: "Mata duty lain",
     peraturan_lelaki: "Name Taker lelaki sahaja",
     peraturan_campur: "Play Time lelaki dan perempuan",
+    cuaca_lokasi: "Lokasi cuaca",
+    gambar_bot: "Gambar Sir Akmal Bot",
     zuhur_masa: "Waktu Zuhur",
     muzik_aras: "Suara asal muzik",
     zuhur_awal: "Kiraan Zuhur",
@@ -764,15 +766,25 @@
           const v = neu.settings[k];
           return [
             SETTING_WORDS[k] + ":",
-            k === "muzik_aras"
-              ? `kini ${v}%`
-              : k === "zuhur_masa"
-                ? +v
-                  ? `kini ${clock(+v)}`
-                  : "ikut waktu solat"
-                : k === "zuhur_awal"
-                  ? `bermula ${v} minit sebelum`
-                  : say(v),
+            k === "gambar_bot"
+              ? v
+                ? "ditukar"
+                : "kembali kepada robot"
+              : k === "cuaca_lokasi"
+                ? v === "tutup"
+                  ? "ditutup"
+                  : String(v).startsWith("lat ")
+                    ? "ikut lokasi peranti"
+                    : `kini ${v || HOME_TOWN}`
+                : k === "muzik_aras"
+                  ? `kini ${v}%`
+                  : k === "zuhur_masa"
+                    ? +v
+                      ? `kini ${clock(+v)}`
+                      : "ikut waktu solat"
+                    : k === "zuhur_awal"
+                      ? `bermula ${v} minit sebelum`
+                      : say(v),
           ];
         }),
     );
@@ -4379,6 +4391,366 @@
       label: (val ? val + "%" : "Senyap") + (val === usual ? " (Asal)" : ""),
     }));
   };
+  // ---- Weather now, from Open-Meteo (free, no key). Only the rounded place of the school is sent. ----
+  const TOWNS = {
+    "Kuala Lumpur": [3.14, 101.69],
+    "Petaling Jaya": [3.11, 101.61],
+    "Shah Alam": [3.07, 101.52],
+    "Subang Jaya": [3.05, 101.58],
+    Klang: [3.04, 101.45],
+    Puchong: [3.03, 101.62],
+    Kajang: [2.99, 101.79],
+    Bangi: [2.93, 101.77],
+    Cyberjaya: [2.92, 101.65],
+    Putrajaya: [2.93, 101.69],
+    Sepang: [2.69, 101.75],
+    Ampang: [3.15, 101.76],
+    Gombak: [3.25, 101.65],
+    Rawang: [3.32, 101.58],
+    "Sungai Buloh": [3.21, 101.56],
+    "Kuala Selangor": [3.34, 101.25],
+    Seremban: [2.73, 101.94],
+  };
+  const HOME_TOWN = "Kuala Lumpur";
+  // Kept as a town's name or as "lat 3.14 lon 101.69"; "tutup" turns the weather off
+  const placeOf = (settings) => {
+    const v = String(settings.cuaca_lokasi || HOME_TOWN),
+      m = v.match(/lat (-?[\d.]+) lon (-?[\d.]+)/);
+    return v === "tutup" ? null : m ? [+m[1], +m[2]] : TOWNS[v] || null;
+  };
+  const WEATHER_WORDS = {
+    cerah: "Cerah",
+    berawan: "Berawan",
+    mendung: "Mendung",
+    hujan: "Hujan",
+    ribut: "Ribut petir",
+  };
+  const PHASE_WORDS = {
+    pagi: "Pagi",
+    tengahari: "Tengah hari",
+    petang: "Petang",
+    malam: "Malam",
+  };
+  const phaseOf = (mins) =>
+    mins < 420 || mins >= 1160
+      ? "malam"
+      : mins < 660
+        ? "pagi"
+        : mins < 930
+          ? "tengahari"
+          : "petang";
+  // WMO weather code -> what to draw, and how hard it rains
+  const weatherOf = (code) =>
+    code >= 95
+      ? ["ribut", 1]
+      : code >= 51
+        ? [
+            "hujan",
+            [65, 67, 82].includes(code)
+              ? 1
+              : [55, 63, 81].includes(code)
+                ? 0.65
+                : 0.3,
+          ]
+        : code >= 3
+          ? ["mendung", 0]
+          : code === 2
+            ? ["berawan", 0]
+            : ["cerah", 0];
+  const FRESH = 10 * 60e3,
+    STALE = 90 * 60e3;
+  const useWeather = (settings) => {
+    const place = placeOf(settings),
+      key = place && place.join(),
+      read = () => {
+        try {
+          const q = JSON.parse(LS.getItem("cuaca"));
+          return q && q.key === key && Date.now() - q.at < STALE ? q : null;
+        } catch {
+          return null;
+        }
+      };
+    const [got, set] = D.useState(read);
+    D.useEffect(() => {
+      let live = true;
+      const load = async () => {
+        if (document.hidden) return;
+        const old = key ? read() : null;
+        if (live) set(old);
+        if (!key || (old && Date.now() - old.at < FRESH)) return;
+        try {
+          const r = await fetch(
+            `https://api.open-meteo.com/v1/forecast?latitude=${place[0]}&longitude=${place[1]}&current=weather_code,temperature_2m`,
+            {
+              referrerPolicy: "no-referrer",
+              signal: AbortSignal.timeout(12000),
+            },
+          );
+          const { current: q } = await r.json();
+          if (!r.ok || !Number.isFinite(q.weather_code)) return;
+          const now = {
+            key,
+            at: Date.now(),
+            code: q.weather_code,
+            temp: Math.round(q.temperature_2m),
+          };
+          LS.setItem("cuaca", JSON.stringify(now));
+          if (live) set(now);
+        } catch {
+          // no internet or the service is down: the heading follows the time of day alone
+        }
+      };
+      load();
+      const t = setInterval(load, 5 * 60e3);
+      document.addEventListener("visibilitychange", load);
+      return () => {
+        live = false;
+        clearInterval(t);
+        document.removeEventListener("visibilitychange", load);
+      };
+    }, [key]);
+    if (!got || got.key !== key) return null;
+    const [kind, power] = weatherOf(got.code);
+    return { kind, power, temp: got.temp };
+  };
+  // No sun in a picture at night
+  const skyPicture = (phase, kind) =>
+    phase !== "malam"
+      ? kind
+      : { cerah: "rehat", berawan: "mendung" }[kind] || kind;
+  const WeatherLine = ({ weather, phase }) =>
+    weather
+      ? h(
+          "span",
+          { className: "g-cuaca" },
+          h(Gerak.Picture, {
+            key: weather.kind,
+            id: skyPicture(phase, weather.kind),
+          }),
+          `${WEATHER_WORDS[weather.kind]}, ${weather.temp}°C`,
+        )
+      : null;
+  // ---- Admin: where the school is, and a look at every kind of sky ----
+  const WeatherCard = ({ settings, onChange }) => {
+    const now = klNow(),
+      real = useWeather(settings),
+      [phase, setPhase] = D.useState(phaseOf(now.mins)),
+      [kind, setKind] = D.useState(null),
+      [busy, setBusy] = D.useState(false);
+    const v = String(settings.cuaca_lokasi || HOME_TOWN),
+      shown = kind || (real ? real.kind : "cerah"),
+      set = (x) => onChange({ ...settings, cuaca_lokasi: x });
+    const here = () => {
+      setBusy(true);
+      navigator.geolocation.getCurrentPosition(
+        (p) => {
+          setBusy(false);
+          set(
+            `lat ${p.coords.latitude.toFixed(2)} lon ${p.coords.longitude.toFixed(2)}`,
+          );
+        },
+        () => {
+          setBusy(false);
+          uiAlert(
+            "Lokasi tidak dapat dibaca.\n\nBenarkan lokasi dalam browser, atau pilih bandar dalam senarai.",
+          );
+        },
+        { timeout: 15000, maximumAge: 600000 },
+      );
+    };
+    const picks = (words, on, fn) =>
+      h(
+        "div",
+        { className: "pilih" },
+        Object.entries(words).map(([k, w]) =>
+          h(
+            "button",
+            {
+              key: k,
+              type: "button",
+              "aria-pressed": on === k,
+              onClick: () => fn(k),
+            },
+            w,
+          ),
+        ),
+      );
+    return h(
+      "section",
+      { className: "dm-rule dm-cuaca md:col-span-2" },
+      h("h3", null, "Cuaca di banner"),
+      h(
+        "div",
+        { className: "mata" },
+        h(
+          "label",
+          null,
+          "Lokasi sekolah",
+          h(
+            "select",
+            { value: v, onChange: (e) => set(e.target.value) },
+            v.startsWith("lat ") &&
+              h("option", { value: v }, "Lokasi dari peranti ini"),
+            Object.keys(TOWNS).map((n) => h("option", { key: n, value: n }, n)),
+            h("option", { value: "tutup" }, "Tutup cuaca, ikut waktu sahaja"),
+          ),
+        ),
+        navigator.geolocation &&
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sini",
+              disabled: busy,
+              onClick: here,
+            },
+            busy ? "Mencari lokasi..." : "Saya di sekolah sekarang",
+          ),
+      ),
+      h(
+        "p",
+        { className: "kini" },
+        real
+          ? `Sekarang di sana: ${WEATHER_WORDS[real.kind].toLowerCase()}, ${real.temp}°C.`
+          : v === "tutup"
+            ? "Cuaca ditutup. Banner ikut waktu sahaja."
+            : "Cuaca belum dapat dibaca. Banner ikut waktu dahulu.",
+      ),
+      h(
+        "div",
+        { className: "dm-hero cuba" },
+        h(Gerak.Ink, { tone: Gerak.skyTone(phase, shown) }),
+        h(Gerak.Sky, {
+          kind: shown,
+          phase,
+          power: 0.7,
+          at: { pagi: 510, tengahari: 780, petang: 1080, malam: 1260 }[phase],
+        }),
+        h(
+          "strong",
+          null,
+          PHASE_WORDS[phase] + ", " + WEATHER_WORDS[shown].toLowerCase(),
+        ),
+      ),
+      h("p", null, "Cuba tengok (tidak mengubah apa-apa):"),
+      picks(PHASE_WORDS, phase, setPhase),
+      picks(WEATHER_WORDS, shown, setKind),
+      h(
+        "p",
+        null,
+        "Simpan dan terbitkan supaya semua cikgu ikut lokasi ini. Data cuaca: ",
+        h(
+          "a",
+          {
+            href: "https://open-meteo.com/",
+            target: "_blank",
+            rel: "noreferrer",
+          },
+          "Open-Meteo.com",
+        ),
+        ".",
+      ),
+    );
+  };
+  // ---- The helper's face: a picture set by admin, or the robot ----
+  // Cuts away the empty edge of a drawing and keeps the top square, where the face is
+  const facePicture = async (file) => {
+    const img = await createImageBitmap(file),
+      k = Math.min(1, 900 / Math.max(img.width, img.height)),
+      c = document.createElement("canvas"),
+      x = c.getContext("2d", { willReadFrequently: true });
+    c.width = Math.round(img.width * k);
+    c.height = Math.round(img.height * k);
+    x.drawImage(img, 0, 0, c.width, c.height);
+    const { data } = x.getImageData(0, 0, c.width, c.height);
+    let l = c.width,
+      r = 0,
+      t = c.height,
+      b = 0;
+    for (let j = 0; j < c.height; j++)
+      for (let i = 0; i < c.width; i++)
+        if (data[(j * c.width + i) * 4 + 3] > 20) {
+          l = Math.min(l, i);
+          r = Math.max(r, i + 1);
+          t = Math.min(t, j);
+          b = Math.max(b, j + 1);
+        }
+    if (r <= l) throw new Error("empty");
+    const side = Math.min(r - l, b - t),
+      o = document.createElement("canvas");
+    o.width = o.height = 320;
+    o.getContext("2d").drawImage(
+      c,
+      (l + r - side) / 2,
+      t,
+      side,
+      side,
+      0,
+      0,
+      320,
+      320,
+    );
+    const small = o.toDataURL("image/webp", 0.85);
+    return small.startsWith("data:image/webp")
+      ? small
+      : o.toDataURL("image/png");
+  };
+  const BotCard = ({ settings, onChange }) => {
+    const src = settings.gambar_bot,
+      set = (v) => onChange({ ...settings, gambar_bot: v });
+    return h(
+      "section",
+      { className: "dm-rule dm-muka md:col-span-2" },
+      h("h3", null, "Gambar Sir Akmal Bot"),
+      h(
+        "div",
+        { className: "baris" },
+        h(
+          "span",
+          { className: "muka" },
+          src
+            ? h("img", { src, alt: "Gambar bot sekarang" })
+            : h(PM, { size: 44 }),
+        ),
+        h(
+          "div",
+          null,
+          h(
+            "label",
+            { className: "muat" },
+            src ? "Tukar gambar" : "Pilih gambar",
+            h("input", {
+              type: "file",
+              accept: "image/*",
+              onChange: async (e) => {
+                const file = e.target.files[0];
+                e.target.value = "";
+                if (!file) return;
+                try {
+                  set(await facePicture(file));
+                } catch {
+                  uiAlert(
+                    "Gambar itu tidak dapat dibaca.\n\nCuba gambar PNG atau JPG yang lain.",
+                  );
+                }
+              },
+            }),
+          ),
+          src &&
+            h(
+              "button",
+              { type: "button", onClick: () => set("") },
+              "Guna robot semula",
+            ),
+        ),
+      ),
+      h(
+        "p",
+        null,
+        "Paling cantik: PNG tanpa latar belakang. Bahagian atas gambar (muka) yang dipakai. Simpan dan terbitkan supaya semua cikgu nampak.",
+      ),
+    );
+  };
   // ---- Admin: when Zuhur is, and how early the countdown starts ----
   const ZuhurCard = ({ settings, onChange }) => {
     const { date } = klNow(),
@@ -6029,6 +6401,9 @@ Lokasi: ${r}
           order.find((q) => q.state === "now") ||
           order.find((q) => q.state === "next"),
         running = !!soon && soon.state === "now",
+        weather = useWeather(c),
+        phase = phaseOf(now.mins),
+        sky = weather ? weather.kind : "cerah",
         Cr = En ? (Kt ? { ...c, ...Kt, ...(rt || {}) } : rt || c) : c,
         ruled = useRules(b ? { ...c, ...rt } : c),
         Li = () => {
@@ -7966,7 +8341,14 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       children: [
                         D.createElement(Gerak.Ink, {
                           key: "ink",
-                          tone: running ? "jalan" : "dakwat",
+                          tone: running ? "jalan" : Gerak.skyTone(phase, sky),
+                        }),
+                        D.createElement(Gerak.Sky, {
+                          key: "langit",
+                          kind: sky,
+                          phase,
+                          power: weather ? weather.power : 0,
+                          at: now.mins,
                         }),
                         x.jsxs("div", {
                           className: "relative z-10 text-center sm:text-left",
@@ -7982,6 +8364,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                               className:
                                 "text-[8px] sm:text-[10px] font-bold text-zinc-500 uppercase tracking-[0.2em] mt-1 sm:mt-2",
                               children: c.masterSubtitle,
+                            }),
+                            D.createElement(WeatherLine, {
+                              key: "cuaca",
+                              weather,
+                              phase,
                             }),
                             D.createElement(NowLine, {
                               slots: seen,
@@ -8073,8 +8460,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           "div",
                           { key: "gambar", className: "g-besar" },
                           D.createElement(Gerak.Picture, {
-                            key: soon ? soon.id : "rehat",
-                            id: soon ? soon.id : "rehat",
+                            key: soon ? soon.id : phase + sky,
+                            id: soon ? soon.id : skyPicture(phase, sky),
                           }),
                         ),
                         D.createElement(Gerak.DayLine, {
@@ -9813,6 +10200,16 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         children: x.jsxs("div", {
                           className: "grid grid-cols-1 md:grid-cols-2 gap-10",
                           children: [
+                            D.createElement(WeatherCard, {
+                              key: "cuaca",
+                              settings: rt,
+                              onChange: fn,
+                            }),
+                            D.createElement(BotCard, {
+                              key: "muka",
+                              settings: rt,
+                              onChange: fn,
+                            }),
                             D.createElement(ZuhurCard, {
                               key: "zuhur",
                               settings: rt,
@@ -10609,6 +11006,13 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       className: "opacity-50",
                       children: "HAK MILIK TERPELIHARA SIR AKMAL",
                     }),
+                    x.jsx("a", {
+                      className: "g-sumber",
+                      href: "https://open-meteo.com/",
+                      target: "_blank",
+                      rel: "noreferrer",
+                      children: "Data cuaca: Open-Meteo.com",
+                    }),
                   ],
                 }),
               }),
@@ -10735,6 +11139,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
           x.jsxs("button", {
             onClick: () => Ln(!Ta),
             className:
+              (Cr.gambar_bot && !Ta ? "berwajah " : "") +
               "dm-bot fixed bottom-8 right-8 z-[101] w-16 h-16 bg-zinc-900 text-white rounded-2xl flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all group no-print border-4 border-white ring-8 ring-zinc-900/5 overflow-hidden",
             children: [
               x.jsx("div", {
@@ -10743,7 +11148,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
               }),
               Ta
                 ? x.jsx(Ap, { size: 28, className: "relative z-10" })
-                : x.jsx(PM, { size: 28, className: "relative z-10" }),
+                : Cr.gambar_bot
+                  ? x.jsx("img", { src: Cr.gambar_bot, alt: "Sir Akmal Bot" })
+                  : x.jsx(PM, { size: 28, className: "relative z-10" }),
             ],
           }),
           x.jsx("div", {
@@ -10767,7 +11174,13 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           className:
                             "w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center border border-white/10 relative",
                           children: [
-                            x.jsx(PM, { size: 24 }),
+                            Cr.gambar_bot
+                              ? x.jsx("img", {
+                                  src: Cr.gambar_bot,
+                                  alt: "",
+                                  className: "dm-muka-kecil",
+                                })
+                              : x.jsx(PM, { size: 24 }),
                             x.jsx("div", {
                               className:
                                 "absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-zinc-900 animate-pulse",

@@ -265,12 +265,7 @@ gl_FragColor=vec4(col,1.);}`;
           gl.getUniformLocation(p, k),
         ]),
       );
-      const flat = (n) => [
-        ...TONES[n][0],
-        ...TONES[n][1],
-        ...TONES[n][2],
-        TONES[n][3],
-      ];
+      const flat = (n) => (typeof n === "string" ? TONES[n] : n).flat();
       let col = flat(want.current),
         aim = [0.7, 0.5],
         mouse = [0.7, 0.5],
@@ -339,6 +334,298 @@ gl_FragColor=vec4(col,1.);}`;
     return h("canvas", { ref, className: "g-ink", "aria-hidden": true });
   };
 
+  // ---- The sky over the main heading: time of day and weather ----
+  const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+  const SKY = {
+    pagi: [[0.06, 0.2, 0.47], [0.24, 0.42, 0.7], [1, 0.7, 0.42], 0.6],
+    tengahari: [[0.01, 0.24, 0.55], [0.05, 0.42, 0.76], [0.62, 0.86, 1], 0.3],
+    petang: [[0.17, 0.08, 0.32], [0.6, 0.24, 0.24], [1, 0.6, 0.2], 0.7],
+    malam: [[0.02, 0.05, 0.14], [0.06, 0.2, 0.45], [0.5, 0.65, 0.95], 0.2],
+  };
+  const COVER = {
+    cerah: [SKY.malam, 0],
+    berawan: [
+      [[0.05, 0.17, 0.33], [0.2, 0.37, 0.55], [0.8, 0.88, 1], 0.3],
+      0.4,
+    ],
+    mendung: [
+      [[0.09, 0.14, 0.2], [0.25, 0.32, 0.4], [0.6, 0.67, 0.74], 0.3],
+      0.82,
+    ],
+    hujan: [
+      [[0.03, 0.09, 0.16], [0.12, 0.25, 0.36], [0.45, 0.6, 0.72], 0.25],
+      0.86,
+    ],
+    ribut: [
+      [[0.03, 0.03, 0.1], [0.15, 0.13, 0.31], [0.6, 0.6, 0.95], 0.2],
+      0.92,
+    ],
+  };
+  const skyTone = (phase, kind) => {
+    const a = SKY[phase],
+      [b, k] = COVER[kind],
+      dim = phase === "malam" ? 0.55 : 1;
+    return [0, 1, 2]
+      .map((i) =>
+        mix(
+          a[i],
+          b[i].map((v) => v * dim),
+          k,
+        ),
+      )
+      .concat(a[3] + (b[3] - a[3]) * k);
+  };
+  // Cloud colours by weather: top, underside
+  const CLOUD = {
+    cerah: ["#ffffff", "#dcebfa"],
+    berawan: ["#ffffff", "#cfdfee"],
+    mendung: ["#c3ccd6", "#8593a2"],
+    hujan: ["#9babba", "#55677a"],
+    ribut: ["#7f7ea3", "#35345a"],
+  };
+  const NIGHT = ["#6d83a8", "#2c3d5e"];
+  const puff = (top, under, seed) => {
+    const c = document.createElement("canvas"),
+      x = c.getContext("2d"),
+      r = (n) => (Math.sin(seed * 91.7 + n * 47.3) + 1) / 2;
+    c.width = 360;
+    c.height = 170;
+    x.beginPath();
+    x.roundRect(20, 104, 320, 56, 28);
+    [70, 125, 185, 240, 292].forEach((at, i) => {
+      const big = [30, 48, 62, 50, 32][i] * (0.86 + r(i) * 0.24);
+      x.moveTo(at + big, 112 - big * 0.25);
+      x.arc(at + r(i + 9) * 12, 112 - big * 0.25, big, 0, 7);
+    });
+    const f = x.createLinearGradient(0, 36, 0, 160);
+    f.addColorStop(0.15, top);
+    f.addColorStop(1, under);
+    x.fillStyle = f;
+    x.fill();
+    return c;
+  };
+  // `at` is minutes after midnight, so that the sun really crosses the heading during the day
+  const Sky = ({ kind, phase, power = 0.6, at }) => {
+    const ref = useRef(),
+      want = useRef({});
+    want.current = { kind, phase, power, at };
+    useEffect(() => {
+      const cv = ref.current,
+        x = cv.getContext("2d"),
+        rnd = Math.random;
+      let W = 0,
+        H = 0,
+        id = 0,
+        last = 0,
+        t = 0,
+        seen = true,
+        look = "",
+        puffs = [],
+        flash = 0,
+        bolt = null,
+        nextBolt = 1.5;
+      const stars = Array.from({ length: 46 }, () => [rnd(), rnd(), rnd()]),
+        drops = Array.from({ length: 150 }, () => [rnd(), rnd(), rnd()]);
+      const NUM = { cerah: 2, berawan: 5, mendung: 9, hujan: 7, ribut: 8 };
+      const build = () => {
+        const { kind, phase } = want.current,
+          [a, b] = phase === "malam" ? NIGHT : CLOUD[kind],
+          art = [1, 2, 3].map((q) => puff(a, b, q)),
+          n = NUM[kind];
+        puffs = Array.from({ length: n }, (_, i) => ({
+          art: art[i % 3],
+          x: (i + 0.5) / n + (rnd() - 0.5) * 0.08,
+          y: kind === "cerah" ? 0.16 + i * 0.16 : (i % 3) * 0.13 - 0.06,
+          z: (kind === "cerah" ? 0.42 : 0.62) + ((i * 7) % 5) * 0.12,
+          v: 0.006 + ((i * 3) % 4) * 0.003,
+        })).sort((p, q) => p.z - q.z);
+      };
+      const zigzag = () => {
+        const l = [[W * (0.45 + rnd() * 0.45), 0]];
+        while (l[l.length - 1][1] < H * 0.78) {
+          const [a, b] = l[l.length - 1];
+          l.push([a + (rnd() - 0.5) * 46, b + H * (0.07 + rnd() * 0.09)]);
+        }
+        return l;
+      };
+      const draw = (dt) => {
+        const { kind, phase, power, at } = want.current,
+          key = kind + phase;
+        if (key !== look) {
+          look = key;
+          build();
+        }
+        const small = W < 640,
+          night = phase === "malam",
+          unit = small ? 0.5 : 0.72;
+        x.clearRect(0, 0, W, H);
+        if (night && (kind === "cerah" || kind === "berawan"))
+          stars.forEach(([a, b, c]) => {
+            x.globalAlpha =
+              0.25 + 0.65 * Math.abs(Math.sin(t * (0.4 + c) + c * 9));
+            x.fillStyle = "#fff";
+            x.beginPath();
+            x.arc(a * W, b * H * 0.8, 0.7 + c * 1.3, 0, 7);
+            x.fill();
+          });
+        if (!night && (kind === "cerah" || kind === "berawan")) {
+          const k = Math.max(0, Math.min(1, (at - 420) / 740)),
+            sx = W * (small ? 0.42 + k * 0.16 : 0.45 + k * 0.2),
+            sy =
+              H * (small ? 0.2 : 0.46) -
+              Math.sin(k * Math.PI) * H * (small ? 0.1 : 0.2),
+            R = (small ? 19 : 31) * (1 + Math.sin(t * 1.1) * 0.025),
+            hot =
+              phase === "petang"
+                ? "255,150,60"
+                : phase === "pagi"
+                  ? "255,190,90"
+                  : "255,221,92";
+          const glow = x.createRadialGradient(sx, sy, R * 0.5, sx, sy, R * 5.5);
+          glow.addColorStop(0, `rgba(${hot},.6)`);
+          glow.addColorStop(0.35, `rgba(${hot},.2)`);
+          glow.addColorStop(1, `rgba(${hot},0)`);
+          x.globalAlpha = 1;
+          x.fillStyle = glow;
+          x.fillRect(sx - R * 6, sy - R * 6, R * 12, R * 12);
+          x.save();
+          x.translate(sx, sy);
+          x.rotate(t * 0.12);
+          x.strokeStyle = x.fillStyle = `rgb(${hot})`;
+          x.lineWidth = small ? 2.6 : 4;
+          x.lineCap = "round";
+          for (let i = 0; i < 12; i++) {
+            x.rotate(Math.PI / 6);
+            const far = R * (1.62 + 0.13 * Math.sin(t * 2 + i * 1.7));
+            x.beginPath();
+            x.moveTo(R * 1.3, 0);
+            x.lineTo(far, 0);
+            x.stroke();
+          }
+          x.beginPath();
+          x.arc(0, 0, R, 0, 7);
+          x.fill();
+          x.restore();
+        }
+        // The storm first lights the sky behind the clouds
+        if (kind === "ribut") {
+          nextBolt -= dt;
+          if (nextBolt < 0) {
+            flash = 1;
+            bolt = zigzag();
+            nextBolt = 3.5 + rnd() * 4.5;
+          }
+          flash = Math.max(0, flash - dt * 1.7);
+          if (flash > 0) {
+            x.globalAlpha = flash * flash * 0.4;
+            x.fillStyle = "#cfd4ff";
+            x.fillRect(0, 0, W, H);
+            x.globalAlpha = Math.min(1, flash * 1.6);
+            x.strokeStyle = "#fff6cf";
+            x.lineJoin = "round";
+            x.lineWidth = small ? 2.4 : 3.6;
+            x.beginPath();
+            bolt.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b)));
+            x.stroke();
+          }
+        }
+        x.globalAlpha = night ? 0.7 : kind === "cerah" ? 0.75 : 0.88;
+        puffs.forEach((p) => {
+          p.x += p.v * dt * (kind === "ribut" ? 2.4 : 1);
+          const w = 360 * p.z * unit,
+            span = W + w * 2;
+          if (p.x * W > W + w * 0.1) p.x -= span / W;
+          x.drawImage(
+            p.art,
+            p.x * W - w * 0.1,
+            p.y * H * (small ? 0.62 : 1) + Math.sin(t * 0.5 + p.z * 20) * 3,
+            w,
+            w * (170 / 360),
+          );
+        });
+        if (kind === "hujan" || kind === "ribut") {
+          const heavy = kind === "ribut" ? 1 : power,
+            lean = kind === "ribut" ? 0.3 : 0.14,
+            n = Math.round((small ? 60 : 150) * (0.35 + heavy * 0.65)),
+            top = H * 0.16;
+          x.strokeStyle = "#cfe6ff";
+          x.lineWidth = small ? 1.3 : 1.6;
+          x.lineCap = "round";
+          x.globalAlpha = 0.5;
+          x.beginPath();
+          for (let i = 0; i < n; i++) {
+            const d = drops[i];
+            d[1] += dt * (0.9 + d[2] * 0.7) * (0.75 + heavy * 0.6);
+            if (d[1] > 1) {
+              d[1] -= 1;
+              d[0] = rnd();
+            }
+            const len = 10 + d[2] * 14,
+              py = top + d[1] * (H - top),
+              px = d[0] * (W + 80) - py * lean + 20;
+            x.moveTo(px, py);
+            x.lineTo(px - len * lean, py + len);
+          }
+          x.stroke();
+          // rings where drops land
+          x.globalAlpha = 0.35;
+          x.beginPath();
+          for (let i = 0; i < n; i += 5) {
+            const d = drops[i],
+              q = (d[1] + d[2]) % 1,
+              cx = ((d[2] * 7.3 + i * 0.13) % 1) * W,
+              cy = H - 5 - (i % 3) * 5;
+            x.moveTo(cx + 9 * q, cy);
+            x.ellipse(cx, cy, 9 * q, 2.6 * q, 0, 0, 7);
+          }
+          x.stroke();
+        }
+        x.globalAlpha = 1;
+      };
+      const size = () => {
+        const k = Math.min(1.5, devicePixelRatio || 1);
+        W = cv.clientWidth;
+        H = cv.clientHeight;
+        cv.width = W * k;
+        cv.height = H * k;
+        x.setTransform(k, 0, 0, k, 0, 0);
+        draw(0);
+      };
+      const loop = (now) => {
+        id = seen && !still() ? requestAnimationFrame(loop) : 0;
+        const dt = Math.min(0.06, (now - last) / 1000);
+        // rain needs every frame; slow clouds and stars do not
+        if (now - last < (/hujan|ribut/.test(want.current.kind) ? 14 : 30))
+          return;
+        last = now;
+        t += dt;
+        draw(dt);
+      };
+      const wake = () => {
+        if (!id && seen && !still()) id = requestAnimationFrame(loop);
+      };
+      const io = new IntersectionObserver(([e]) => {
+        seen = e.isIntersecting;
+        wake();
+      });
+      io.observe(cv);
+      const ro = new ResizeObserver(size);
+      ro.observe(cv);
+      document.addEventListener("visibilitychange", wake);
+      cv.redraw = () => still() && draw(0);
+      return () => {
+        cancelAnimationFrame(id);
+        io.disconnect();
+        ro.disconnect();
+        document.removeEventListener("visibilitychange", wake);
+      };
+    }, []);
+    useEffect(() => {
+      if (ref.current.redraw) ref.current.redraw();
+    }, [kind, phase, at]);
+    return h("canvas", { ref, className: "g-langit", "aria-hidden": true });
+  };
+
   // ---- A small moving picture for each duty ----
   const PICTURES = {
     arrival:
@@ -353,6 +640,16 @@ gl_FragColor=vec4(col,1.);}`;
       '<g class="wap"><path d="M26 20c-3-4 3-6 0-11"/><path d="M38 20c-3-4 3-6 0-11"/></g><path class="k" d="M10 34a22 22 0 0 0 44 0z"/><path d="M7 34h50M25 57h14"/><path class="sudu" d="M44 33l9-16"/>',
     dismissal:
       '<g class="jalan"><path d="M2 58h10M20 58h14M42 58h10M60 58h14"/></g><g class="bas"><path class="k" d="M9 18h40a7 7 0 0 1 7 7v23H9z"/><path d="M9 34h47M22 18v16M36 18v16"/><g class="roda"><circle cx="20" cy="49" r="5.500"/><path d="M20 45.500v7"/></g><g class="roda"><circle cx="45" cy="49" r="5.500"/><path d="M45 45.500v7"/></g></g>',
+    cerah:
+      '<circle class="k matahari" cx="32" cy="32" r="12"/><g class="sinar keliling"><path d="M32 12V5M32 59v-7M12 32H5M59 32h-7M17.900 17.900l-5-5M51.100 51.100l-5-5M46.100 17.900l5-5M12.900 51.100l5-5"/></g>',
+    berawan:
+      '<g class="sinar keliling kecil"><path d="M24 8V4M24 40v-4M8 24H4M12.500 12.500L9.500 9.500M35.500 12.500l3-3M9.500 38.500l3-3"/></g><circle class="k matahari" cx="24" cy="24" r="10"/><g class="hanyut"><path class="p" d="M22 54a9 9 0 0 1-1-17.900 13 13 0 0 1 25-2.100 10 10 0 0 1 3 20z"/></g>',
+    mendung:
+      '<g class="hanyut balik"><path class="p samar" d="M32 34a7 7 0 0 1 1-14 10 10 0 0 1 19-1 8 8 0 0 1 1 15z"/></g><g class="hanyut"><path class="p" d="M16 52a10 10 0 0 1-1-19.900 14 14 0 0 1 27-2.100 11 11 0 0 1 3 22z"/></g>',
+    hujan:
+      '<path class="p" d="M18 40a10 10 0 0 1-1-19.900 14 14 0 0 1 27-2.100 11 11 0 0 1 3 22z"/><g class="titik"><path class="t1" d="M20 46l-3 7"/><path class="t2" d="M32 46l-3 7"/><path class="t3" d="M44 46l-3 7"/></g>',
+    ribut:
+      '<path class="p" d="M18 38a10 10 0 0 1-1-19.900 14 14 0 0 1 27-2.100 11 11 0 0 1 3 22z"/><path class="k kilat" d="M34 34l-10 14h8l-4 12 13-17h-8l5-9z"/>',
     rehat:
       '<g class="bulan"><path class="k" d="M40 12a21 21 0 1 0 14 30A18 18 0 0 1 40 12z"/></g><path class="b" d="M50 12l1.600 3.400L55 17l-3.400 1.600L50 22l-1.600-3.400L45 17l3.400-1.600z"/><path class="b dua" d="M12 10l1.200 2.500 2.500 1.200-2.500 1.200L12 17.500l-1.200-2.600-2.500-1.200 2.500-1.200z"/>',
   };
@@ -679,6 +976,8 @@ gl_FragColor=vec4(col,1.);}`;
 
   return {
     move,
+    Sky,
+    skyTone,
     Place,
     Field,
     Swipe,
