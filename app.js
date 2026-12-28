@@ -767,9 +767,11 @@
           return [
             SETTING_WORDS[k] + ":",
             k === "gambar_bot"
-              ? v
-                ? "ditukar"
-                : "kembali kepada robot"
+              ? v === "robot"
+                ? "kini robot"
+                : v
+                  ? "ditukar"
+                  : "kini kartun Sir Akmal"
               : k === "cuaca_lokasi"
                 ? v === "tutup"
                   ? "ditutup"
@@ -4695,8 +4697,12 @@
       ? small
       : o.toDataURL("image/png");
   };
+  // The helper's face: the cartoon unless Tetapan holds a picture or "robot".
+  const CARTOON = "akmal.svg?v=29";
+  const botFace = (settings) =>
+    settings.gambar_bot === "robot" ? "" : settings.gambar_bot || CARTOON;
   const BotCard = ({ settings, onChange }) => {
-    const src = settings.gambar_bot,
+    const src = botFace(settings),
       set = (v) => onChange({ ...settings, gambar_bot: v });
     return h(
       "section",
@@ -4736,11 +4742,17 @@
               },
             }),
           ),
-          src &&
+          src !== CARTOON &&
             h(
               "button",
               { type: "button", onClick: () => set("") },
-              "Guna robot semula",
+              "Guna kartun Sir Akmal",
+            ),
+          src &&
+            h(
+              "button",
+              { type: "button", onClick: () => set("robot") },
+              "Guna robot",
             ),
         ),
       ),
@@ -11139,7 +11151,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
           x.jsxs("button", {
             onClick: () => Ln(!Ta),
             className:
-              (Cr.gambar_bot && !Ta ? "berwajah " : "") +
+              (botFace(Cr) && !Ta ? "berwajah " : "") +
+              (botFace(Cr) === CARTOON ? "kartun " : "") +
               "dm-bot fixed bottom-8 right-8 z-[101] w-16 h-16 bg-zinc-900 text-white rounded-2xl flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all group no-print border-4 border-white ring-8 ring-zinc-900/5 overflow-hidden",
             children: [
               x.jsx("div", {
@@ -11148,8 +11161,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
               }),
               Ta
                 ? x.jsx(Ap, { size: 28, className: "relative z-10" })
-                : Cr.gambar_bot
-                  ? x.jsx("img", { src: Cr.gambar_bot, alt: "Sir Akmal Bot" })
+                : botFace(Cr)
+                  ? x.jsx("img", { src: botFace(Cr), alt: "Sir Akmal Bot" })
                   : x.jsx(PM, { size: 28, className: "relative z-10" }),
             ],
           }),
@@ -11174,9 +11187,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           className:
                             "w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center border border-white/10 relative",
                           children: [
-                            Cr.gambar_bot
+                            botFace(Cr)
                               ? x.jsx("img", {
-                                  src: Cr.gambar_bot,
+                                  src: botFace(Cr),
                                   alt: "",
                                   className: "dm-muka-kecil",
                                 })

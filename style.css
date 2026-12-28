@@ -4556,6 +4556,8 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 @keyframes salam{0%,62%,100%{transform:none}66%{transform:translateY(-7%) rotate(-7deg)}71%{transform:translateY(0) rotate(7deg)}76%{transform:translateY(-5%) rotate(-6deg)}81%{transform:rotate(4deg)}30%{transform:translateY(3%) scale(1.03)}}
 .dm-bot.berwajah:hover img{animation-duration:2.2s}
 @media(max-width:767px){.dm-bot.berwajah{width:64px!important;height:64px!important}body:has(.dm-bot.berwajah) .dm-up{margin-bottom:12px}}
+/* the cartoon moves by itself, so its button stays still */
+.dm-bot.kartun.berwajah img{animation:none}
 .dm-muka-kecil{width:100%;height:100%;border-radius:inherit;object-fit:cover;background:#fbc93a}
 .dm-muka .baris{display:flex;flex-wrap:wrap;align-items:center;gap:18px}.dm-muka .muka{display:grid;place-items:center;width:104px;height:104px;border-radius:50%;overflow:hidden;background:#edf3fa;color:var(--ink)}.dm-muka .muka img{width:100%;height:100%;object-fit:cover;background:#fbc93a}
 .dm-muka .baris>div{display:flex;flex-wrap:wrap;gap:10px}.dm-muka .muat,.dm-muka .baris button{display:inline-flex!important;align-items:center;min-height:46px;margin:0!important;padding:0 18px;border-radius:12px;background:var(--blue);color:#fff!important;font:700 15px/1.2 Figtree,sans-serif;cursor:pointer}.dm-muka .baris button{background:#edf3fa;color:var(--ink)!important}
