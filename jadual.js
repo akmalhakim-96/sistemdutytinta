@@ -5,6 +5,7 @@ window.JadualGuru = (() => {
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
     HARI = ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat"],
     DUTY = {
+      kahfi: "Al-Kahfi",
       breakfast: "Breakfast",
       playtime: "Play Time",
       zuhur: "Zuhur",

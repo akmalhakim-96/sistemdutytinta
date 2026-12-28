@@ -69,6 +69,8 @@
     };
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
+  // Shown at the bottom of every page. Goes up by one with every big update.
+  const VERSION = "V12";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -120,6 +122,24 @@
   // the places), and ganti|cuti|date a day without school, with the reason in the group column.
   const Turns = window.Giliran;
   const isSub = (s) => String(s.id).startsWith("ganti|");
+  // The script behind the Sheet only knows the first six duties and drops rows of any other. A newer duty is
+  // therefore written as Breakfast with "jenis:..." in the group column, and turned back here.
+  const NEWER = ["kahfi"],
+    KIND = /\s*jenis:(\S+)/;
+  const fromSheet = (s) => {
+    const kind = (KIND.exec(s.group || "") || [])[1];
+    return NEWER.includes(kind)
+      ? { ...s, categoryId: kind, group: s.group.replace(KIND, "") }
+      : s;
+  };
+  const toSheet = (s) =>
+    NEWER.includes(s.categoryId)
+      ? {
+          ...s,
+          categoryId: "breakfast",
+          group: `${s.group || ""} jenis:${s.categoryId}`.trim(),
+        }
+      : s;
   const takeState = (st) => {
     const subs = [],
       plan = {},
@@ -133,7 +153,7 @@
     });
     return {
       ...st,
-      slots: st.slots.filter((s) => !isSub(s)),
+      slots: st.slots.filter((s) => !isSub(s)).map(fromSheet),
       subs,
       plan,
       cuti,
@@ -193,7 +213,7 @@
           date: d,
           group: cuti[d],
         })),
-    ];
+    ].map(toSheet);
   };
   const watchers = new Set();
   const publicDoc = () => ({
@@ -279,7 +299,7 @@
       token,
       data: {
         teachers: v.draftTeachers,
-        slots: v.draftSlots,
+        slots: v.draftSlots.map(toSheet),
         settings: v.draftSettings,
         masa: v.draftLastSaved,
       },
@@ -475,6 +495,7 @@
     Friday: "Jumaat",
   };
   const DUTY_WORDS = {
+    kahfi: /kahfi|kahf|kafi/,
     arrival: /arrival|pagi|sampai/,
     breakfast: /breakfast|sarapan/,
     playtime: /play ?time|main|rehat/,
@@ -484,6 +505,7 @@
   };
   const DUTY_NAMES = {
     arrival: "Arrival",
+    kahfi: "Al-Kahfi",
     breakfast: "Breakfast",
     playtime: "Play Time",
     zuhur: "Zuhur",
@@ -1236,6 +1258,7 @@
       Math.min(...l.map((s) => (slotMins(s.time) || [9999])[0]));
     const out = [
       "arrival",
+      "kahfi",
       "breakfast",
       "playtime",
       "zuhur",
@@ -6010,6 +6033,11 @@
         color: "bg-yellow-400 border-yellow-600",
       },
       {
+        id: "kahfi",
+        name: "Al-Kahfi",
+        color: "bg-emerald-100 border-emerald-300",
+      },
+      {
         id: "playtime",
         name: "Play Time Duty",
         color: "bg-purple-100 border-purple-300",
@@ -7439,7 +7467,14 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
             Ce = Y.internal.pageSize.getHeight(),
             de = 10,
             Te = 20,
-            ke = ["breakfast", "playtime", "zuhur", "lunch", "dismissal"],
+            ke = [
+              "kahfi",
+              "breakfast",
+              "playtime",
+              "zuhur",
+              "lunch",
+              "dismissal",
+            ],
             Le = ps.filter((je) => _n.some((yt) => yt.day === je)),
             ze = async (je, yt = 800) => {
               const ct = document.createElement("div");
@@ -11012,7 +11047,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   className:
                     "text-[8px] font-black uppercase tracking-[0.5em] text-zinc-900 leading-loose",
                   children: [
-                    "DUTY SEKOLAH TINTA V11 ",
+                    `DUTY SEKOLAH TINTA ${VERSION} `,
                     x.jsx("br", {}),
                     x.jsx("span", {
                       className: "opacity-50",

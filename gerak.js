@@ -630,6 +630,8 @@ gl_FragColor=vec4(col,1.);}`;
   const PICTURES = {
     arrival:
       '<circle class="k matahari" cx="32" cy="36" r="11"/><g class="sinar"><path d="M32 17v-6M45.4 22.6l4.3-4.3M18.6 22.6l-4.3-4.3M51 36h6M13 36H7"/></g><path class="tanah" d="M6 47h52v11H6z"/><path d="M6 47h52M16 54h12M36 54h14"/>',
+    kahfi:
+      '<g class="cahaya"><path d="M32 16V7M20 19l-5-7M44 19l5-7"/></g><path class="k" d="M32 28c-6-5-14-6-23-5v25c9-1 17 0 23 5 6-5 14-6 23-5V23c-9-1-17 0-23 5z"/><path d="M32 28v25M16 31c4 0 7 1 10 2.500M16 38c4 0 7 1 10 2.500M48 31c-4 0-7 1-10 2.500"/><path class="helai" d="M32 28c5-5 11-7 17-7v24c-6 0-12 3-17 8z"/>',
     breakfast:
       '<g class="wap"><path d="M24 22c-3-4 3-6 0-11"/><path d="M32 22c-3-4 3-6 0-11"/><path d="M40 22c-3-4 3-6 0-11"/></g><path class="k" d="M14 28h36v10a14 14 0 0 1-14 14h-8a14 14 0 0 1-14-14z"/><path d="M50 31h3a6 6 0 0 1 0 12h-3M12 58h40"/>',
     playtime:

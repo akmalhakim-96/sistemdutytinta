@@ -4342,6 +4342,8 @@ main .space-y-6{view-transition-name:none}
 @keyframes wap{0%{opacity:0;transform:translateY(5px)}45%{opacity:1}100%{opacity:0;transform:translateY(-6px)}}
 .g-gambar .bola{animation:bola 1.15s cubic-bezier(.3,0,.7,1) infinite alternate;transform-origin:50% 100%}@keyframes bola{0%{transform:translateY(0) rotate(0)}88%{transform:translateY(20px) rotate(60deg)}100%{transform:translateY(20px) rotate(64deg) scale(1.08,.9)}}
 .g-gambar .bayang{fill:currentColor;stroke:none;opacity:.25;transform-box:fill-box;transform-origin:center;animation:bayang 1.15s cubic-bezier(.3,0,.7,1) infinite alternate}@keyframes bayang{from{transform:scale(.55)}}
+.g-gambar .cahaya{animation:cahaya 2.8s ease-in-out infinite alternate}@keyframes cahaya{from{opacity:.25;transform:translateY(2px)}to{opacity:1}}
+.g-gambar .helai{transform-origin:32px 40px;animation:helai 6s ease-in-out infinite}@keyframes helai{0%,45%{transform:scaleX(1)}70%,75%{transform:scaleX(-1)}76%,100%{transform:scaleX(1);opacity:1}72%{opacity:1}75.500%{opacity:0}}
 .g-gambar .bulan{animation:ayun 5s ease-in-out infinite alternate}@keyframes ayun{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}
 .g-gambar .sudu{transform-box:fill-box;transform-origin:0 100%;animation:sudu 2.2s ease-in-out infinite alternate}@keyframes sudu{from{transform:rotate(-16deg)}to{transform:rotate(14deg)}}
 .g-gambar .roda{animation:pusing 1s linear infinite}.g-gambar .roda circle{fill:#fff}.g-gambar .roda path{stroke:#0a1f3d}@keyframes pusing{to{transform:rotate(1turn)}}
