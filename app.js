@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V16";
+  const VERSION = "V18";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -4967,16 +4967,11 @@
               ? "PDF ini ialah gambar atau hasil scan, jadi jadualnya tidak dapat dibaca. Guna fail XML atau PDF terus dari aSc."
               : "Tiada jadual guru dijumpai dalam fail ini. Setiap muka PDF perlu ada seorang guru, dengan hari di tepi dan waktu di atas.",
           );
-        const map = {},
-          used = {},
-          check = [];
-        [...new Set(r.names.concat(r.rows.map((q) => q.nama)))].forEach((n) => {
-          const w = whoIs(n, people),
-            id = w.ids.length === 1 && !used[w.ids[0]] ? w.ids[0] : "";
-          map[n] = id;
-          if (id) used[id] = 1;
-          if (!id || !w.sure) check.push(n);
-        });
+        const { map, guess } = window.Nama.matchAll(
+            [...new Set(r.names.concat(r.rows.map((q) => q.nama)))],
+            teachers,
+          ),
+          check = Object.keys(map).filter((n) => !map[n] || guess.includes(n));
         const bells = {};
         r.rows.forEach((q) => {
           if (q.mula === null || q.tamat === null || q.mula === undefined)

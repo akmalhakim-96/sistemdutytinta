@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=4">
+<link rel="stylesheet" href="relief.css?v=5">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
@@ -48,17 +48,18 @@
 <main id="jadual" hidden><section class="card"><h2>Jadual cikgu terkini</h2><p id="ada" class="hint"></p><p id="tiada" class="warn" hidden></p>
 <p>Muat naik PDF atau XML dari aSc Timetables. Satu muka PDF untuk seorang cikgu, macam yang selalu dicetak.</p>
 <label class="up" for="file">Pilih fail jadual</label><input id="file" type="file" accept=".pdf,.xml,application/pdf,text/xml">
+<button id="semak" hidden>Semak padanan nama</button>
 <div id="baru"></div></section>
 <section class="card"><h2>Semak jadual seorang cikgu</h2><label for="siapa">Cikgu</label><select id="siapa"></select><div id="lihat"></div></section></main>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
-<script src="../config.js?v=33"></script>
-<script src="../nama.js?v=33"></script>
+<script src="../config.js?v=36"></script>
+<script src="../nama.js?v=36"></script>
 <script src="../jspdf.umd.min.js"></script>
-<script src="../jadual.js?v=33"></script>
-<script src="../giliran.js?v=33"></script>
+<script src="../jadual.js?v=36"></script>
+<script src="../giliran.js?v=36"></script>
 <script src="arahan.js?v=1"></script>
 <script src="gerak.js?v=1"></script>
-<script src="relief.js?v=5"></script>
+<script src="relief.js?v=6"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

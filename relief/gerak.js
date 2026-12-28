@@ -331,14 +331,14 @@
   const stamp = () => {
     const paper = $("paper"),
       c = document.querySelector("header .logo").cloneNode(true),
-      size = innerWidth < 600 ? 92 : 128;
+      size = innerWidth < 600 ? 78 : 128;
     c.classList.add("cop");
     c.querySelectorAll("img").forEach((x) => (x.width = x.height = size));
     c.querySelectorAll("img").forEach(
       (x) => (x.style.cssText = `width:${size}px;height:${size}px`),
     );
-    c.style.top = paper.offsetTop + 14 + "px";
-    c.style.right = "14px";
+    c.style.top = paper.offsetTop - 16 + "px";
+    c.style.right = "4px";
     paper.after(c);
     c.animate(
       [

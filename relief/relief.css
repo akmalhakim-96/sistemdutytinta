@@ -1358,6 +1358,24 @@ td small {
   outline: 3px solid light-dark(#b07d00, #f9cd23);
   outline-offset: 2px;
 }
+#semak {
+  margin-top: 12px;
+  width: 100%;
+}
+#baru {
+  scroll-margin-top: 130px;
+}
+#baru h3 {
+  margin: 20px 0 2px;
+  font-size: 19px;
+  line-height: 1.2;
+}
+#baru details {
+  margin-top: 16px;
+}
+#baru summary {
+  font-weight: 600;
+}
 #baru > div {
   margin-top: 14px;
 }
