@@ -680,3 +680,94 @@ button:not(.go).tunggu::after {
   border-color: #167a45;
   color: #fff;
 }
+
+#arah {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#cakap {
+  flex: 1 1 100%;
+  min-height: 64px;
+}
+#arah .go {
+  flex: 1;
+}
+#mic {
+  width: 52px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+#mic.dengar {
+  background: #b3261e;
+  border-color: #b3261e;
+  color: #fff;
+  animation: dengar 1.2s ease-in-out infinite;
+}
+@keyframes dengar {
+  50% {
+    box-shadow: 0 0 0 9px #b3261e33;
+  }
+}
+#arahan {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+#arahan li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 6px 8px 14px;
+  border-radius: 12px;
+  background: light-dark(#dbe8ff, #1c3457);
+  font-weight: 600;
+  font-size: 15px;
+  animation: naik 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#arahan li.tiada {
+  background: light-dark(#fbe3a4, #6b4f0c);
+}
+#arahan small {
+  display: block;
+  font-weight: 500;
+  font-size: 13px;
+}
+#arahan button {
+  border: 0;
+  background: none;
+  min-width: 44px;
+  font-size: 20px;
+  color: inherit;
+}
+#tanya {
+  margin-top: 10px;
+}
+#tanya p {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.dua {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+aside section details {
+  margin-top: 10px;
+}
+aside section summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  min-height: 32px;
+}
+aside section details ul {
+  margin: 0;
+  padding-left: 18px;
+}

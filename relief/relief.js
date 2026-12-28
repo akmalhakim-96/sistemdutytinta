@@ -153,6 +153,7 @@
     noK: [],
     noD: [],
     tick: {},
+    rules: [], // instructions for this day only
   });
   let date = "",
     st = blank(),
@@ -194,9 +195,10 @@
       ...out.got.map((g) => ["c", g.i, g.why, partOf(g), dikira(g)]),
       ...out.cls
         .filter(filled)
-        .map((r) => ["k", r.i, r.t[0], MARK[r.v] || r.v, st.note[r.k] || ""]),
+        .map((r) => ["k", r.i, r.t[0], MARK[r.v] || r.v, noteOf(r)]),
       ...out.dut.filter(filled).map((r) => ["d", r.slot, r.i, r.v]),
     ]);
+  const noteOf = (r) => st.note[r.k] ?? r.nota ?? "";
   const filled = (r) => r.v !== "" && r.v !== NO;
   const partOf = (g) => (g.part ? `P${g.part[0]}-P${g.part[1]}` : "");
   const open = (d) => {
@@ -209,6 +211,7 @@
         ...blank(),
         noK: (mine && mine.noK) || [],
         noD: (mine && mine.noD) || [],
+        rules: (mine && mine.rules) || [],
       };
       const lines = guru.cuti
           .filter((g) => g.tarikh === d && byId[g.id])
@@ -246,6 +249,8 @@
         });
       st.text = lines.join("\n");
     }
+    $("tanya").hidden = true;
+    say2("");
     fields();
     list();
     draw();
@@ -344,6 +349,232 @@
     return isCounted(g.why) && !long ? "Ya" : "Tidak";
   };
 
+  // ---- Instructions for this day ----
+  // The times an instruction is about
+  const spanOf = (u) => {
+    if (u.t) return u.t;
+    if (!u.p) return [0, 1440];
+    const l = guru.rows.filter(
+      (q) => +label[q.mula] >= u.p[0] && +label[q.mula] <= u.p[1],
+    );
+    return l.length
+      ? [Math.min(...l.map((q) => q.mula)), Math.max(...l.map((q) => q.tamat))]
+      : [0, 0];
+  };
+  const classesOf = (k) => k.split(/\s*,\s*/);
+  // Carry them out on the rows nobody has chosen by hand. Gives how many rows each one settled, and why not
+  const obey = ({ lessons, cls, dut, free, gone, away, busy, load }) =>
+    st.rules.map((u) => {
+      const at = spanOf(u),
+        open = cls.filter((r) => cross(r.t, at)),
+        has = (k) => classesOf(k).some((c) => u.cls.includes(c)),
+        out = u.who.filter((i) => away.has(i)),
+        here = u.who.filter((i) => !away.has(i));
+      let n = 0,
+        why = "";
+      const mark = (r, v, nota) => {
+        r.rule = u;
+        if (v !== undefined) r.v = v;
+        if (nota) r.nota = nota;
+        n++;
+      };
+      const give = (r, i) => {
+        mark(r, i);
+        busy[i].push(r.t);
+        load[i] = (load[i] || 0) + 1;
+      };
+      if (u.kind === "gabung") {
+        const lead = {};
+        for (const r of open) {
+          if (!has(r.kls) || (out.length && !out.includes(r.i))) continue;
+          const own = classesOf(r.kls);
+          if (r.v !== undefined) {
+            if (byId[r.v]) lead[r.t[0]] = lead[r.t[0]] || r;
+            continue;
+          }
+          // the other class has its teacher: both sit together there
+          const next = lessons.filter(
+              (q) =>
+                cross([q.mula, q.tamat], r.t) &&
+                !gone(q.who, r.t) &&
+                classesOf(q.kelas).some(
+                  (c) => u.cls.includes(c) && !own.includes(c),
+                ),
+            ),
+            q = next.find((x) => here.includes(x.who)) || next[0];
+          if (q) {
+            mark(r, "Combine", `Gabung ${q.kelas} (${byId[q.who].name})`);
+            continue;
+          }
+          const first = lead[r.t[0]];
+          if (first) {
+            if (first.kls !== r.kls) {
+              mark(r, "Combine", `Gabung ${first.kls}`);
+              if (first.rule === u) first.nota = `Gabung ${r.kls}`;
+            }
+            continue;
+          }
+          // neither has a teacher: one stand-in takes both
+          if (
+            cls.some(
+              (o) =>
+                o !== r && o.t[0] === r.t[0] && has(o.kls) && o.kls !== r.kls,
+            )
+          ) {
+            lead[r.t[0]] = r;
+            const i = here.find((x) => free(r).includes(x));
+            if (i) give(r, i);
+            else {
+              mark(r);
+              if (here.length)
+                why = `${byId[here[0]].name} ada kelas atau duty lain waktu itu`;
+            }
+          }
+        }
+      } else if (u.kind === "batal")
+        for (const r of open)
+          if (
+            r.v === undefined &&
+            (!u.cls.length || has(r.kls)) &&
+            (!out.length || out.includes(r.i))
+          )
+            mark(r, "Cancelled");
+      if (u.kind === "beri") {
+        const duty = /duty/i.test(u.text) && !u.cls.length;
+        for (const r of duty ? dut.filter((d) => cross(d.t, at)) : open) {
+          if (
+            r.v !== undefined ||
+            (u.cls.length && !has(r.kls)) ||
+            (out.length && !out.includes(r.i))
+          )
+            continue;
+          const i = here.find((x) => free(r).includes(x));
+          if (i) give(r, i);
+          else why = `${byId[here[0]].name} ada kelas atau duty lain waktu itu`;
+        }
+      }
+      return { n, why };
+    });
+  const say2 = (t) => {
+    $("jawab").hidden = !t;
+    $("jawab").textContent = t || "";
+  };
+  const allClasses = () =>
+    [...new Set(guru.rows.flatMap((q) => classesOf(q.kelas)))]
+      .filter((c) => /\d/.test(c) && /\s/.test(c))
+      .sort();
+  const whenOf = (u) =>
+    u.p
+      ? u.p[0] === u.p[1]
+        ? `P${u.p[0]}`
+        : `P${u.p[0]}-P${u.p[1]}`
+      : u.t
+        ? u.t[1] - u.t[0] > 1
+          ? `${J.show(u.t[0])}-${J.show(u.t[1])}`
+          : J.show(u.t[0])
+        : "sehari";
+  const inWords = (u) => {
+    const who = u.who.map((i) => (byId[i] || { name: "?" }).name).join(", "),
+      cls = u.cls.join(" + "),
+      of = [cls && "kelas " + cls, who].filter(Boolean).join(", ");
+    return (
+      {
+        gabung: `Gabung ${cls}${who ? ` (${who})` : ""}`,
+        batal: `Batal ${of || "semua kelas"}`,
+        sibuk: `Jangan bagi ${who}`,
+        beri: `${who}${cls ? ": " + cls : ""}`,
+      }[u.kind] + `, ${whenOf(u)}`
+    );
+  };
+  // Rows this instruction settles must follow it again, whatever was chosen or saved for them before
+  const release = (u) => {
+    const pick = st.pick;
+    st.pick = {};
+    const o = solve();
+    st.pick = { ...pick };
+    [...o.cls, ...o.dut]
+      .filter((r) => r.rule === u)
+      .forEach((r) => {
+        delete st.pick[r.k];
+        if (/^Gabung /.test(st.note[r.k] || "")) delete st.note[r.k];
+      });
+    if (u.kind === "sibuk")
+      Object.keys(st.pick).forEach(
+        (k) => u.who.includes(st.pick[k]) && delete st.pick[k],
+      );
+  };
+  const addRule = (u) => {
+    st.rules.push(u);
+    release(u);
+  };
+  const need2 = (u) => {
+    // a class name is easily misheard, so the two can be picked
+    const l = allClasses(),
+      sel = (n) =>
+        `<select aria-label="Kelas ${n + 1}"><option value="">Pilih kelas</option>${l.map((c) => `<option${u.cls[n] === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+    $("tanya").innerHTML =
+      `<p>Kelas mana yang nak digabung?</p><div class="dua">${sel(0)}<span>dengan</span>${sel(1)}</div><button type="button" id="ok2">Gabung</button>`;
+    $("tanya").hidden = false;
+    $("ok2").onclick = () => {
+      const c = [...$("tanya").querySelectorAll("select")].map((x) => x.value);
+      if (!c[0] || !c[1] || c[0] === c[1])
+        return say2("Pilih dua kelas yang berlainan.");
+      $("tanya").hidden = true;
+      $("cakap").value = "";
+      say2("");
+      addRule({ ...u, cls: c });
+      draw();
+    };
+  };
+  const hear = (text) => {
+    $("tanya").hidden = true;
+    const classes = allClasses(),
+      bad = [];
+    let ask = null,
+      names = "";
+    for (const t of window.Arahan.split(text)) {
+      const u = window.Arahan.read(t, {
+        classes,
+        find: who,
+        exact: (w) =>
+          people
+            .filter((p) => !p.post && words(bare(p.name)).join() === w)
+            .map((p) => p.id),
+        isAway: (i) => out.away.has(i),
+      });
+      const un = u.unsure[0];
+      delete u.unsure;
+      if (un)
+        bad.push(
+          `"${un.word}" boleh jadi ${un.l
+            .slice(0, 3)
+            .map((i) => byId[i].name)
+            .join(" atau ")}. Sebut nama yang lebih penuh.`,
+        );
+      else if (!u.kind)
+        bad.push(
+          `Saya tak faham "${t}". Contoh: gabung kelas 3 INV dengan 3 ENG P4.`,
+        );
+      else if (u.kind === "cuti") names += "\n" + t;
+      else if (u.kind === "gabung" && u.cls.length < 2) ask = u;
+      else if (
+        u.kind === "beri" &&
+        !u.cls.length &&
+        !u.who.some((i) => out.away.has(i))
+      )
+        bad.push(
+          `Sebut kelas atau nama yang tidak hadir untuk ${u.who.map((i) => byId[i].name).join(", ")}.`,
+        );
+      else addRule(u);
+    }
+    if (names) st.text = (st.text.trimEnd() + names).trimStart();
+    $("cakap").value = bad.length || ask ? text : "";
+    say2(bad.join(" "));
+    if (ask) need2(ask);
+    fields();
+    draw();
+  };
+
   // ---- Find stand-ins ----
   const solve = () => {
     const { got, odd } = readList(),
@@ -400,6 +631,10 @@
     subs.forEach((g) => {
       if (g.date !== date) past[g.in] = (past[g.in] || 0) + 1;
     });
+    // told not to be given anything, for the day or for a while
+    st.rules
+      .filter((u) => u.kind === "sibuk")
+      .forEach((u) => u.who.forEach((i) => busy[i] && busy[i].push(spanOf(u))));
     const byName = (a, b) => byId[a.i].full.localeCompare(byId[b.i].full);
     const cls = got
       .flatMap((g) =>
@@ -474,6 +709,7 @@
         load[v] = (load[v] || 0) + 1;
       }
     }
+    const effect = obey({ lessons, cls, dut, free, gone, away, busy, load });
     // STEM has two teachers: with one there, nobody is needed; with both away, one stand-in is enough
     for (const r of cls)
       if (r.v === undefined && /^stem$/i.test(r.sub)) {
@@ -556,7 +792,7 @@
       );
       if (b) b.push(r.t);
     }
-    return { got, odd, cls, dut, load, nk, away };
+    return { got, odd, cls, dut, load, nk, away, effect };
   };
 
   // ---- Draw ----
@@ -604,7 +840,7 @@
     const cells = (r) =>
       duty
         ? `<td>${J.show(r.t[0])} - ${J.show(r.t[1])}</td><td>${r.duty}</td><td>${esc(r.place)}${r.men ? "<small>lelaki sahaja</small>" : ""}</td><td class="sub">${choice(r)}</td>`
-        : `<td class="n">${esc(r.p)}<small>${J.show(r.t[0])}</small></td><td>${esc(r.sub)}</td><td>${esc(r.kls)}${r.co.length ? `<small>bersama ${r.co.map((c) => esc(byId[c].name)).join(", ")}</small>` : ""}</td><td class="sub">${choice(r)}</td><td class="nota"><input data-n="${esc(r.k)}" aria-label="Nota" placeholder="Nota" value="${esc(st.note[r.k] || "")}"></td>`;
+        : `<td class="n">${esc(r.p)}<small>${J.show(r.t[0])}</small></td><td>${esc(r.sub)}</td><td>${esc(r.kls)}${r.co.length ? `<small>bersama ${r.co.map((c) => esc(byId[c].name)).join(", ")}</small>` : ""}</td><td class="sub">${choice(r)}</td><td class="nota"><input data-n="${esc(r.k)}" aria-label="Nota" placeholder="Nota" value="${esc(noteOf(r))}"></td>`;
     return `<table class="${duty ? "duty" : ""}"><colgroup>${cols.map((w) => `<col style="width:${w}%">`).join("")}</colgroup><thead><tr>${heads.map((x) => `<th>${x}</th>`).join("")}</tr></thead>${[
       ...new Set(rows.map((r) => r.i)),
     ]
@@ -632,6 +868,18 @@
         const y = dikira(g) === "Ya",
           n = esc(byId[g.i].name);
         return `<li>${n}${g.part ? ` (${partOf(g)})` : ""}${g.why ? `, ${esc(g.why)}` : ""}<button class="kira ${y ? "ya" : ""}" data-t="${esc(g.i)}" aria-label="${n}: ${y ? "dikira" : "tidak dikira"}. Tekan untuk tukar.">${y ? "Dikira" : "Tidak dikira"}</button><button data-x="${g.n}" aria-label="Buang ${n}">×</button></li>`;
+      })
+      .join("");
+    $("arahan").innerHTML = st.rules
+      .map((u, n) => {
+        const e = (out.effect || [])[n] || { n: 0 };
+        return `<li class="${u.kind === "sibuk" || e.n ? "" : "tiada"}"><span>${esc(inWords(u))}<small>${
+          u.kind === "sibuk"
+            ? "Tidak akan dipilih"
+            : e.n
+              ? `${e.n} kelas atau duty ikut arahan ini`
+              : ""
+        }${e.why ? `${e.n ? ". " : ""}${esc(e.why)}` : u.kind === "sibuk" || e.n ? "" : "Tiada kelas yang perlu relief kena dengan arahan ini"}</small></span><button data-r="${n}" aria-label="Buang arahan: ${esc(inWords(u))}">×</button></li>`;
       })
       .join("");
     $("odd").innerHTML = out.odd
@@ -749,7 +997,7 @@
       if (!filled(r)) continue;
       const w = byId[r.v] ? byId[r.v].name : r.v,
         place = r.duty ? `${r.duty} ${r.place}` : r.kls,
-        note = (!r.duty && st.note[r.k]) || "",
+        note = r.duty ? "" : noteOf(r),
         p = l.find(
           (o) =>
             o.w === w && o.place === place && o.b === r.t[0] && o.note === note,
@@ -841,7 +1089,7 @@
         out.cls,
         ["Absent", "Lesson", "Subject", "Class", "Substitutes", "Note"],
         [8, 48, 60, 84, 112, 170, 202],
-        (r) => [r.p, r.sub, r.kls, shown(r), st.note[r.k] || ""],
+        (r) => [r.p, r.sub, r.kls, shown(r), noteOf(r)],
       );
     if (out.dut.length) {
       if (y > 235) {
@@ -969,7 +1217,6 @@
   const save = async () => {
     const d = date,
       now = out,
-      note = { ...st.note },
       gone = (l, key, kept) =>
         l.filter((g) => g.tarikh === d && !kept.has(key(g))).map(key);
     const leave = now.got.map((g) => ({
@@ -991,7 +1238,7 @@
         kelas: r.kls,
         in: MARK[r.v] || r.v,
         inNama: byId[r.v] ? byId[r.v].name : r.v,
-        nota: note[r.k] || "",
+        nota: noteOf(r),
       })),
       duty = now.dut
         .filter(filled)
@@ -1021,9 +1268,10 @@
     );
     // what is in the Sheet now is what was chosen, so it stays even if a list changes later
     if (date === d) {
-      [...now.cls, ...now.dut]
-        .filter(filled)
-        .forEach((r) => (st.pick[r.k] = r.v));
+      [...now.cls, ...now.dut].filter(filled).forEach((r) => {
+        st.pick[r.k] = r.v;
+        if (r.nota) st.note[r.k] = noteOf(r);
+      });
       draw();
     }
     say(
@@ -1103,6 +1351,52 @@
       (cut ? " " + cut.input.slice(cut.index).trim() : "");
     setText(l.join("\n"));
   };
+  $("arah").onsubmit = (e) => {
+    e.preventDefault();
+    if ($("cakap").value.trim()) hear($("cakap").value);
+  };
+  $("arahan").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const u = st.rules[b.dataset.r];
+    release(u);
+    st.rules.splice(b.dataset.r, 1);
+    draw();
+  };
+  const Mic = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (Mic) {
+    let on = null;
+    $("mic").hidden = false;
+    $("mic").onclick = () => {
+      if (on) return on.stop();
+      on = new Mic();
+      on.lang = "ms-MY";
+      on.interimResults = true;
+      let last = "";
+      on.onresult = (e) => {
+        last = [...e.results].map((r) => r[0].transcript).join(" ");
+        $("cakap").value = last;
+      };
+      on.onerror = (e) =>
+        say2(
+          e.error === "not-allowed"
+            ? "Benarkan mikrofon untuk website ini, atau taip arahan."
+            : e.error === "aborted"
+              ? ""
+              : "Suara tak dapat didengar. Cuba lagi, atau taip arahan.",
+        );
+      on.onend = () => {
+        on = null;
+        $("mic").classList.remove("dengar");
+        $("mic").setAttribute("aria-label", "Cakap");
+        if (last.trim()) hear(last);
+      };
+      say2("");
+      $("mic").classList.add("dengar");
+      $("mic").setAttribute("aria-label", "Berhenti mendengar");
+      on.start();
+    };
+  }
   $("redo").onclick = () => {
     st.pick = {};
     draw();
