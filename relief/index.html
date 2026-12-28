@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<title>Relief Class</title>
+<meta name="description" content="Relief kelas dan duty Sekolah Tinta">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a1f3d">
+<meta name="apple-mobile-web-app-title" content="Relief Class">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="relief.css?v=1">
+</head>
+<body>
+<header><img src="logo.png" alt="" width="52" height="52"><h1>Relief Class</h1>
+<nav id="nav" hidden><button data-v="hari" aria-current="page">Relief</button><button data-v="jadual">Jadual cikgu</button></nav>
+<button id="keluar" hidden>Keluar</button></header>
+
+<main id="masuk"><form class="card" id="borang"><img src="logo.png" alt="" width="150" height="150"><h2>Masuk</h2><p class="hint">Guna password admin Duty Master.</p>
+<input type="text" name="username" autocomplete="username" value="Relief Class" hidden><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><button class="go" id="buka">Masuk</button><p id="silap" class="warn" role="alert" hidden></p></form>
+<section class="card" id="pasang"><h2>Simpan sebagai app</h2><button class="go" id="install" hidden>Pasang Relief Class</button><p class="hint" id="cara"></p></section></main>
+
+<main id="hari" hidden><aside>
+<section class="card"><h2>Siapa tidak hadir?</h2><p class="hint">Tampal senarai dari WhatsApp atau taip satu nama sebaris. Hasil terus keluar.</p>
+<label for="date">Tarikh</label><input id="date" type="date">
+<label for="names">Nama</label><textarea id="names" spellcheck="false" placeholder="1. TC Nama - mc&#10;2. Sir Nama time off (P1-P4)"></textarea>
+<label for="add">Atau pilih nama</label><select id="add"></select>
+<ul class="chips" id="chips" aria-label="Tidak hadir"></ul><div id="odd"></div></section>
+<details class="card" id="skip"><summary><h2>Jangan bagi relief</h2><span id="cnt"></span></summary><p class="hint">Tick cikgu yang sistem tak boleh pilih hari itu.</p>
+<input id="find" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="lh"><b>Cikgu</b><span>Kelas</span><span>Duty</span></div><div id="list"></div></details>
+</aside><section>
+<div class="tools"><p id="sum" role="status"></p><span id="saved"></span><button id="save" class="go">Simpan</button><button id="pdf">Hantar PDF</button><a id="wa" class="btn" target="_blank" rel="noopener">WhatsApp</a><button id="redo">Susun semula</button><span id="say" role="status"></span></div>
+<div id="paper"></div>
+<div class="card" id="after"><h2>Siapa dapat berapa</h2><p class="hint">Yang paling kurang kelas hari itu didahulukan. Semua dapat 1 dahulu, kalau tak cukup baru 2, kemudian baru 3. Yang dapat 0 ada kelas pada waktu itu, atau relief sudah cukup.</p><table><thead><tr><th>Cikgu</th><th>Kelas sendiri</th><th>Relief</th></tr></thead><tbody id="fair"></tbody></table></div>
+</section></main>
+
+<main id="jadual" hidden><section class="card"><h2>Jadual cikgu terkini</h2><p id="ada" class="hint"></p><p id="tiada" class="warn" hidden></p>
+<p>Muat naik PDF atau XML dari aSc Timetables. Satu muka PDF untuk seorang cikgu, macam yang selalu dicetak.</p>
+<label class="up" for="file">Pilih fail jadual</label><input id="file" type="file" accept=".pdf,.xml,application/pdf,text/xml">
+<div id="baru"></div></section>
+<section class="card"><h2>Semak jadual seorang cikgu</h2><label for="siapa">Cikgu</label><select id="siapa"></select><div id="lihat"></div></section></main>
+<noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
+<script src="../config.js?v=33"></script>
+<script src="../nama.js?v=33"></script>
+<script src="../jspdf.umd.min.js"></script>
+<script src="../jadual.js?v=33"></script>
+<script src="../giliran.js?v=33"></script>
+<script src="relief.js?v=1"></script>
+<script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
+</body>
+</html>

@@ -4567,3 +4567,5 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 .dm-muka .baris>div{display:flex;flex-wrap:wrap;gap:10px}.dm-muka .muat,.dm-muka .baris button{display:inline-flex!important;align-items:center;min-height:46px;margin:0!important;padding:0 18px;border-radius:12px;background:var(--blue);color:#fff!important;font:700 15px/1.2 Figtree,sans-serif;cursor:pointer}.dm-muka .baris button{background:#edf3fa;color:var(--ink)!important}
 .dm-muka .muat input{position:absolute;width:1px;height:1px;opacity:0}.dm-muka .muat:focus-within{outline:3px solid var(--sun);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.dm-bot img{animation:none!important}}
+
+.dm-ganti .dm-relief{color:#1550ad;font-weight:700;text-decoration:underline;text-underline-offset:3px;display:inline-block;padding:8px 0}

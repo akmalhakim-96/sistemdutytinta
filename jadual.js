@@ -2,6 +2,8 @@
    Dari PDF: muka asal kekal, duty ditambah di atasnya. Dari XML: jadual dilukis di sini. */
 "use strict";
 window.JadualGuru = (() => {
+  // this folder, also when a page in another folder uses this file
+  const HOME = document.currentScript.src;
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
     HARI = ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat"],
     DUTY = {
@@ -372,7 +374,7 @@ window.JadualGuru = (() => {
     const lib = await import("./pdf.min.mjs");
     lib.GlobalWorkerOptions.workerSrc = new URL(
       "pdf.worker.min.mjs",
-      document.baseURI,
+      HOME,
     ).href;
     return lib;
   };

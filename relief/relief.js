@@ -1,0 +1,1406 @@
+/* Relief Class: who is away on one day, and who takes their classes and duties.
+   Reads and writes the same Google Sheet as the duty site, through the same script and passwords. No names in this file. */
+"use strict";
+{
+  const $ = (i) => document.getElementById(i),
+    J = window.JadualGuru,
+    Turns = window.Giliran,
+    { sound, oneOff, callNames, whoIs, SICK, isCounted } = window.Nama;
+  const esc = (s) =>
+    String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+  const HARI = J.HARI,
+    DUTY = {
+      arrival: "Arrival",
+      kahfi: "Al-Kahfi",
+      breakfast: "Breakfast",
+      playtime: "Play Time",
+      zuhur: "Zuhur",
+      lunch: "Lunch",
+      dismissal: "Dismissal",
+    },
+    MONTH =
+      "January February March April May June July August September October November December".split(
+        " ",
+      );
+  const NO = "Tak perlu ganti",
+    MARK = { Cancelled: "x", Combine: "c" };
+  const cross = (a, b) => a[0] < b[1] && b[0] < a[1];
+  const today = () => new Date(Date.now() + 288e5).toISOString().slice(0, 10); // Malaysia is 8 hours ahead all year
+
+  // ---- Google Sheet ----
+  let token = null,
+    site = null, // the published roster, as the Sheet gives it
+    guru = null; // { rows, relief, cuti, file }
+  try {
+    token = sessionStorage.getItem("relief-t");
+  } catch {}
+  const call = async (body) => {
+    let r;
+    try {
+      r = await fetch(
+        window.DUTY_API,
+        body
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "text/plain;charset=utf-8" },
+              body: JSON.stringify(body),
+            }
+          : { cache: "no-store" },
+      );
+      r = await r.json();
+    } catch {
+      throw new Error(
+        "Google Sheet tidak dapat dihubungi. Semak internet dan cuba lagi.",
+      );
+    }
+    if (r.ok) return r;
+    if (r.sesiTamat)
+      door(
+        "Sesi sudah tamat. Masuk semula; kerja yang belum disimpan masih ada.",
+      );
+    throw new Error(r.ralat || "Ralat tidak diketahui.");
+  };
+  const post = (aksi, more) => call({ aksi, token, ...more });
+
+  // ---- The roster ----
+  const KIND = /\s*jenis:(\S+)/,
+    isExtra = (s) => String(s.id).startsWith("ganti|");
+  let people = [], // { id, name, full, man, out }: `out` for someone who is only in the timetable
+    byId = {},
+    weekly = [],
+    plan = {},
+    cuti = {},
+    subs = [],
+    label = {}; // start of a period -> its number
+  const takeSite = (r) => {
+    site = r.state;
+    plan = {};
+    cuti = {};
+    subs = [];
+    site.slots.filter(isExtra).forEach((s) => {
+      const [, slot, date, out] = s.id.split("|");
+      if (slot === "giliran") plan[date] = s.teacherIds;
+      else if (slot === "cuti") cuti[date] = s.group || "Cuti sekolah";
+      else if (s.teacherIds.length)
+        subs.push({ slotId: slot, date, out, in: s.teacherIds[0] });
+    });
+    // newer duties are kept as Breakfast with their real kind in the group column
+    weekly = site.slots
+      .filter((s) => !isExtra(s))
+      .map((s) => {
+        const k = (KIND.exec(s.group || "") || [])[1];
+        return DUTY[k] ? { ...s, categoryId: k } : s;
+      });
+  };
+  const takeGuru = (r) => {
+    const time = (q) => ({
+      ...q,
+      mula: J.mins(q.mula),
+      tamat: J.mins(q.tamat),
+    });
+    const t = r.rows && J.unpack(r.rows);
+    guru = {
+      ...guru,
+      ...(t && {
+        rows: t.rows.map((q) => ({ ...time(q), who: q.id || "n:" + q.nama })),
+        file: t.file,
+      }),
+      ...(r.relief && { relief: r.relief.map(time) }),
+      ...(r.cuti && { cuti: r.cuti }),
+    };
+  };
+  const plain = (n) => n.replace(/^(teacher|cikgu)\s+/i, "");
+  const known = () => {
+    const full = {};
+    guru.rows.forEach((q) => (full[q.who] = plain(q.nama)));
+    people = [
+      ...site.teachers.map((t) => ({
+        id: t.id,
+        name: t.name,
+        full: full[t.id] || t.name,
+        man: /^(sir|ust|ustaz)\b/i.test(t.name.trim()),
+        post: /\(/.test(t.name), // a post without a person yet
+      })),
+      ...Object.keys(full)
+        .filter((i) => i.startsWith("n:"))
+        .map((id) => ({ id, name: full[id], full: full[id], out: true })),
+    ].sort((a, b) => bare(a.name).localeCompare(bare(b.name)));
+    byId = Object.fromEntries(people.map((p) => [p.id, p]));
+    const seen = {};
+    guru.rows.forEach((q) => {
+      const c = (seen[q.mula] = seen[q.mula] || {});
+      c[q.waktu] = (c[q.waktu] || 0) + 1;
+    });
+    label = Object.fromEntries(
+      Object.entries(seen).map(([m, c]) => [
+        m,
+        Object.keys(c).sort((a, b) => c[b] - c[a])[0],
+      ]),
+    );
+  };
+  const bare = (n) => n.replace(/^(tc|sir|ustzh|ust)\s+/i, "");
+  const span = (t) =>
+    String(t)
+      .split(/\s*[-–]\s*/)
+      .map(J.mins);
+  const weekday = (d) => new Date(d + "T00:00:00Z").getUTCDay() - 1;
+
+  // ---- One day's work, kept on this device until it is saved ----
+  const blank = () => ({
+    text: "",
+    pick: {},
+    note: {},
+    noK: [],
+    noD: [],
+    tick: {},
+  });
+  let date = "",
+    st = blank(),
+    out = null;
+  const KEY = "relief-kerja";
+  const drafts = () => {
+    try {
+      return JSON.parse(localStorage.getItem(KEY)) || {};
+    } catch {
+      return {};
+    }
+  };
+  const keep = () => {
+    const from = Turns.plus(today(), -14),
+      all = Object.fromEntries(
+        Object.entries(drafts()).filter(([d]) => d >= from),
+      );
+    all[date] = { ...st, base: inSheet(date) };
+    try {
+      localStorage.setItem(KEY, JSON.stringify(all));
+    } catch {}
+  };
+  // What the Sheet holds for a date, written the same way as `result` below so that the two can be compared
+  const text = (l) => JSON.stringify(l.map((x) => JSON.stringify(x)).sort());
+  const inSheet = (d) =>
+    text([
+      ...guru.cuti
+        .filter((g) => g.tarikh === d)
+        .map((g) => ["c", g.id, g.sebab, g.waktu, g.dikira]),
+      ...guru.relief
+        .filter((g) => g.tarikh === d)
+        .map((g) => ["k", g.out, g.mula, g.in, g.nota || ""]),
+      ...subs
+        .filter((g) => g.date === d)
+        .map((g) => ["d", g.slotId, g.out, g.in]),
+    ]);
+  const result = () =>
+    text([
+      ...out.got.map((g) => ["c", g.i, g.why, partOf(g), dikira(g)]),
+      ...out.cls
+        .filter(filled)
+        .map((r) => ["k", r.i, r.t[0], MARK[r.v] || r.v, st.note[r.k] || ""]),
+      ...out.dut.filter(filled).map((r) => ["d", r.slot, r.i, r.v]),
+    ]);
+  const filled = (r) => r.v !== "" && r.v !== NO;
+  const partOf = (g) => (g.part ? `P${g.part[0]}-P${g.part[1]}` : "");
+  const open = (d) => {
+    date = d;
+    const mine = drafts()[d];
+    if (mine && mine.base === inSheet(d)) st = { ...blank(), ...mine };
+    else {
+      // begin with what is saved, whoever saved it
+      st = {
+        ...blank(),
+        noK: (mine && mine.noK) || [],
+        noD: (mine && mine.noD) || [],
+      };
+      const lines = guru.cuti
+          .filter((g) => g.tarikh === d && byId[g.id])
+          .map((g) => {
+            st.tick[g.id] = g.dikira !== "Tidak";
+            return (
+              byId[g.id].name +
+              (g.sebab ? ` - ${g.sebab}` : "") +
+              (g.waktu ? ` (${g.waktu})` : "")
+            );
+          }),
+        named = new Set(
+          guru.cuti.filter((g) => g.tarikh === d).map((g) => g.id),
+        );
+      guru.relief
+        .filter((g) => g.tarikh === d)
+        .forEach((g) => {
+          const k = `k|${g.out}|${g.mula}`;
+          st.pick[k] =
+            g.in === "x" ? "Cancelled" : g.in === "c" ? "Combine" : g.in;
+          if (g.nota) st.note[k] = g.nota;
+          if (!named.has(g.out) && byId[g.out]) {
+            named.add(g.out);
+            lines.push(byId[g.out].name);
+          }
+        });
+      subs
+        .filter((g) => g.date === d)
+        .forEach((g) => {
+          st.pick[`d|${g.slotId}|${g.out}`] = g.in;
+          if (!named.has(g.out) && byId[g.out]) {
+            named.add(g.out);
+            lines.push(byId[g.out].name);
+          }
+        });
+      st.text = lines.join("\n");
+    }
+    fields();
+    list();
+    draw();
+  };
+
+  // ---- Names as people type them ----
+  const words = (s) =>
+    (s.match(/[A-Za-z'’]+/g) || []).map((w) => sound(w.replace(/['’]/g, "")));
+  const who = (w) => {
+    const keys = people.map((p) => ({
+        id: p.id,
+        s: words(bare(p.name)),
+        f: words(p.full),
+      })),
+      by = (f) => keys.filter(f).map((k) => k.id);
+    for (const f of [
+      (k) => w.join() === k.s.join() || w.join() === k.f.join(),
+      (k) => w.every((x) => k.s.includes(x) || k.f.includes(x)),
+      (k) => w[0].length > 2 && k.s[0] === w[0],
+      (k) => w.every((x) => x.length > 2 && k.f.some((y) => y.startsWith(x))),
+    ]) {
+      const l = by(f);
+      if (l.length) return { l, sure: l.length === 1 };
+    }
+    return {
+      l: w[0].length > 3 ? by((k) => k.s.some((y) => oneOff(w[0], y))) : [],
+      sure: false,
+    };
+  };
+  const WHY =
+    /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|kecemasan|el|al|sakit|sick|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|warded|demam|medical|annual|rasmi|temu ?janji|appointment|check.?up)\b/i;
+  const readList = () => {
+    const got = [],
+      odd = [];
+    st.text.split("\n").forEach((raw, n) => {
+      const line = raw
+          .replace(/[\u200b-\u200f\u2060\ufeff*_]/g, "")
+          .replace(/\u00a0/g, " ")
+          .trim(),
+        item = /^(\d{1,2}\s*[.)]|[-•])\s*/.exec(line);
+      if (
+        !line ||
+        (!item &&
+          (/relief|tidak hadir|absent|^tarikh/i.test(line) ||
+            /\b\d{1,2}\s*[/.]\s*\d{1,2}\b/.test(line)))
+      )
+        return;
+      const full = line.slice(item ? item[0].length : 0),
+        p =
+          /\bp\s*(\d{1,2})(?:\s*(?:-|–|to|hingga|sampai)\s*p?\s*(\d{1,2}))?/i.exec(
+            full,
+          ),
+        name = full.replace(
+          /^(tc|t|teacher|cikgu|cik|sir|ustzh|ustazah|ustaz|ust)\.?\s+/i,
+          "",
+        ),
+        cut = WHY.exec(name),
+        w = words(cut ? name.slice(0, cut.index) : name);
+      if (!w.length) return;
+      const why = (cut ? name.slice(cut.index) : "")
+        .replace(/\(?\s*\bp\s*\d.*$/i, "")
+        .replace(/[()]/g, "")
+        .replace(/^[\s\-–:,]+|\s+$/g, "");
+      const r = who(w);
+      if (!r.sure) return void odd.push({ n, line: full, l: r.l.slice(0, 5) });
+      if (!got.some((g) => g.i === r.l[0]))
+        got.push({
+          i: r.l[0],
+          n,
+          why,
+          part: p ? [+p[1], +(p[2] || p[1])].sort((a, b) => a - b) : null,
+        });
+    });
+    return { got, odd };
+  };
+  // Is this leave counted in the turns of the duty site? The third school day of MC in a row is not
+  const dikira = (g) => {
+    if (st.tick[g.i] !== undefined) return st.tick[g.i] ? "Ya" : "Tidak";
+    const before = [];
+    for (
+      let d = Turns.plus(date, -1), n = 0;
+      before.length < 2 && n < 60;
+      n++
+    ) {
+      if (Turns.dayName(d) && !cuti[d]) before.push(d);
+      d = Turns.plus(d, -1);
+    }
+    const long =
+      SICK.test(g.why) &&
+      before.length === 2 &&
+      before.every((d) =>
+        guru.cuti.some(
+          (c) => c.id === g.i && c.tarikh === d && SICK.test(c.sebab),
+        ),
+      );
+    return isCounted(g.why) && !long ? "Ya" : "Tidak";
+  };
+
+  // ---- Find stand-ins ----
+  const solve = () => {
+    const { got, odd } = readList(),
+      day = weekday(date);
+    const none = {
+      got,
+      odd,
+      cls: [],
+      dut: [],
+      load: {},
+      nk: {},
+      away: new Set(),
+    };
+    if (day < 0 || day > 4)
+      return { ...none, off: "Pilih tarikh Isnin hingga Jumaat." };
+    if (cuti[date]) return { ...none, off: `Cuti sekolah: ${cuti[date]}.` };
+    const lessons = guru.rows.filter((q) => q.hari === J.DAYS[day]),
+      duties = Turns.weekly(weekly, plan, cuti, Turns.weekOf(date))
+        .filter(
+          (s) =>
+            s.day === J.DAYS[day] &&
+            (s.categoryId !== "arrival" || s.date === date),
+        )
+        .map((s) => ({ ...s, t: span(s.time) }))
+        .filter((s) => s.t[0] !== null && s.t[1]);
+    const part = Object.fromEntries(got.map((g) => [g.i, g.part])),
+      away = new Set(got.map((g) => g.i));
+    const at = (p) => Object.keys(label).filter((m) => +label[m] === p)[0];
+    const gone = (i, t) => {
+      if (!away.has(i)) return false;
+      const p = part[i];
+      if (!p) return true;
+      const a = at(p[0]),
+        z = at(p[1]),
+        end = z && guru.rows.find((q) => q.mula === +z);
+      return !a || !end || cross([+a, end.tamat], t);
+    };
+    const busy = {},
+      nk = {},
+      load = {},
+      past = {};
+    people.forEach(({ id }) => {
+      const mine = lessons.filter((q) => q.who === id);
+      nk[id] = mine.length;
+      busy[id] = [
+        ...mine.map((q) => [q.mula, q.tamat]),
+        ...duties.filter((s) => s.teacherIds.includes(id)).map((s) => s.t),
+      ];
+    });
+    // among equals, whoever stood in least over the last 60 days
+    guru.relief.forEach((g) => {
+      if (g.tarikh !== date) past[g.in] = (past[g.in] || 0) + 1;
+    });
+    subs.forEach((g) => {
+      if (g.date !== date) past[g.in] = (past[g.in] || 0) + 1;
+    });
+    const byName = (a, b) => byId[a.i].full.localeCompare(byId[b.i].full);
+    const cls = got
+      .flatMap((g) =>
+        lessons
+          .filter((q) => q.who === g.i && gone(g.i, [q.mula, q.tamat]))
+          .map((q) => ({
+            i: g.i,
+            p: label[q.mula],
+            sub: q.subjek,
+            kls: q.kelas,
+            t: [q.mula, q.tamat],
+            k: `k|${g.i}|${q.mula}`,
+            co: lessons
+              .filter(
+                (o) =>
+                  o.who !== g.i &&
+                  o.mula === q.mula &&
+                  o.subjek === q.subjek &&
+                  o.kelas === q.kelas &&
+                  !gone(o.who, [q.mula, q.tamat]),
+              )
+              .map((o) => o.who),
+          })),
+      )
+      .sort((a, b) => byName(a, b) || a.t[0] - b.t[0]);
+    const strict = (site.settings.peraturan_lelaki || "ya") === "ya";
+    const dut = got
+      .flatMap((g) =>
+        duties
+          .filter((s) => s.teacherIds.includes(g.i) && gone(g.i, s.t))
+          .map((s) => {
+            const lv = String(s.level || "").split(" · ")[0];
+            return {
+              i: g.i,
+              slot: s.id,
+              t: s.t,
+              duty: DUTY[s.categoryId],
+              place:
+                s.location +
+                (lv && lv.toUpperCase() !== s.location.toUpperCase()
+                  ? ` (${lv})`
+                  : ""),
+              men:
+                strict &&
+                /name\s*taker/i.test([s.level, s.location, s.group].join(" ")),
+              k: `d|${s.id}|${g.i}`,
+            };
+          }),
+      )
+      .sort((a, b) => byName(a, b) || a.t[0] - b.t[0]);
+    const free = (r) =>
+      people
+        .filter(
+          (p) =>
+            !away.has(p.id) &&
+            !p.post &&
+            !(r.duty && p.out) &&
+            !(r.men && !p.man) &&
+            !(r.duty ? st.noD : st.noK).includes(p.id) &&
+            !busy[p.id].some((b) => cross(b, r.t)),
+        )
+        .map((p) => p.id);
+    const all = [...cls, ...dut];
+    // chosen by hand
+    for (const r of all) {
+      const v = st.pick[r.k];
+      if (v === undefined) continue;
+      if (!byId[v]) r.v = v;
+      else if (free(r).includes(v)) {
+        r.v = v;
+        busy[v].push(r.t);
+        load[v] = (load[v] || 0) + 1;
+      }
+    }
+    // STEM has two teachers: with one there, nobody is needed; with both away, one stand-in is enough
+    for (const r of cls)
+      if (r.v === undefined && /^stem$/i.test(r.sub)) {
+        const pair = cls.filter(
+          (o) =>
+            o !== r && o.t[0] === r.t[0] && o.kls === r.kls && o.sub === r.sub,
+        );
+        if (
+          r.co.length ||
+          pair.some((o) => (o.v !== undefined && o.v !== NO) || o.lead)
+        )
+          r.v = NO;
+        else if (pair.length) r.lead = true;
+      }
+    // Fewest classes of their own that day come first. Nobody gets a second before all who can have one,
+    // nor a third before a second.
+    const auto = all.filter((r) => r.v === undefined),
+      can = new Map(auto.map((r) => [r, free(r)])),
+      mine = {};
+    people.forEach((p) => (mine[p.id] = []));
+    const less = (a, b) => a.reduce((n, v, i) => n || v - b[i], 0) < 0,
+      cost = (i, n) => [(load[i] || 0) + n, nk[i], past[i] || 0];
+    const give = (r, i) => {
+      r.v = i;
+      mine[i].push(r);
+      load[i] = (load[i] || 0) + 1;
+    };
+    const take = (r) => {
+      mine[r.v] = mine[r.v].filter((x) => x !== r);
+      load[r.v]--;
+      r.v = "";
+    };
+    // look for a better teacher for a row, also by letting others pass a row of theirs along
+    const better = (row) => {
+      const now = row.v === "" ? null : cost(row.v, 0),
+        seen = new Set([row]),
+        queue = [{ r: row, up: null }];
+      let best = null;
+      for (const x of queue)
+        for (const i of can.get(x.r)) {
+          if (i === row.v) continue;
+          const hit = mine[i].filter((o) => cross(o.t, x.r.t));
+          if (!hit.length) {
+            const c = cost(i, 1);
+            if ((!now || less(c, now)) && (!best || less(c, best.c)))
+              best = { c, i, x };
+          }
+          if (hit.length < 2)
+            for (const o of hit.length ? hit : mine[i])
+              if (!seen.has(o)) {
+                seen.add(o);
+                queue.push({ r: o, up: x, i });
+              }
+        }
+      if (!best) return false;
+      const steps = [];
+      for (let x = best.x, i = best.i; x; i = x.i, x = x.up)
+        steps.push([x.r, i]);
+      // a teacher may stand in the chain once only; otherwise two of the rows could clash
+      if (new Set(steps.map((z) => z[1])).size < steps.length) return false;
+      steps.forEach(([r]) => r.v !== "" && take(r));
+      steps.forEach(([r, i]) => give(r, i));
+      return true;
+    };
+    for (const r of auto) r.v = "";
+    [...auto]
+      .sort((a, b) => can.get(a).length - can.get(b).length)
+      .forEach(better);
+    for (let n = 0, go = true; go && n < 200; n++)
+      go = auto.map(better).some(Boolean);
+    auto.forEach((r) => r.v !== "" && busy[r.v].push(r.t));
+    for (const r of all) {
+      const b = byId[r.v] && busy[r.v];
+      if (b) b.splice(b.indexOf(r.t), 1);
+      r.opt = free(r).sort(
+        (x, y) =>
+          (load[x] || 0) - (load[y] || 0) ||
+          nk[x] - nk[y] ||
+          byId[x].full.localeCompare(byId[y].full),
+      );
+      if (b) b.push(r.t);
+    }
+    return { got, odd, cls, dut, load, nk, away };
+  };
+
+  // ---- Draw ----
+  const title = () => {
+    const [y, m, d] = date.split("-").map(Number);
+    return `${J.DAYS[weekday(date)]} ${d}. ${MONTH[m - 1]} ${y}`;
+  };
+  const awayNames = () => {
+    const l = out.got.map(
+      (g) => byId[g.i].full + (g.part ? ` (${partOf(g)})` : ""),
+    );
+    return l.length > 1
+      ? l.slice(0, -1).join(", ") + " and " + l.at(-1)
+      : l[0] || "";
+  };
+  const shown = (r) => (byId[r.v] ? byId[r.v].full : r.v);
+  const choice = (r) => {
+    const o = (v, t, on) =>
+      `<option value="${esc(v)}"${on ? " selected" : ""}>${esc(t)}</option>`;
+    return `<select data-k="${esc(r.k)}" aria-label="Pengganti ${esc(byId[r.i].name)} ${r.duty || "P" + r.p}" class="${r.v === "" ? "no" : byId[r.v] ? "" : "x"} ${r.k in st.pick ? "by" : ""}">${o("", "Belum ada pengganti", r.v === "")}${(r.duty
+      ? []
+      : [...(/^stem$/i.test(r.sub) ? [NO] : []), "Cancelled", "Combine"]
+    )
+      .map((v) => o(v, v, r.v === v))
+      .join("")}${r.opt
+      .map((i) =>
+        o(
+          i,
+          byId[i].full +
+            (r.v === i
+              ? ""
+              : ` (${out.load[i] || 0} relief, ${out.nk[i]} kelas)`),
+          r.v === i,
+        ),
+      )
+      .join(
+        "",
+      )}</select>${byId[r.v] && byId[r.v].full.length > 30 ? `<small>${esc(byId[r.v].full)}</small>` : ""}`;
+  };
+  const sheet = (rows, duty) => {
+    const cols = duty ? [18, 14, 11, 20, 37] : [16, 7, 9, 13, 42, 13],
+      heads = duty
+        ? ["Absent", "Time", "Duty", "Place", "Substitutes"]
+        : ["Absent", "Lesson", "Subject", "Class", "Substitutes", "Note"];
+    const cells = (r) =>
+      duty
+        ? `<td>${J.show(r.t[0])} - ${J.show(r.t[1])}</td><td>${r.duty}</td><td>${esc(r.place)}${r.men ? "<small>lelaki sahaja</small>" : ""}</td><td class="sub">${choice(r)}</td>`
+        : `<td class="n">${esc(r.p)}<small>${J.show(r.t[0])}</small></td><td>${esc(r.sub)}</td><td>${esc(r.kls)}${r.co.length ? `<small>bersama ${r.co.map((c) => esc(byId[c].name)).join(", ")}</small>` : ""}</td><td class="sub">${choice(r)}</td><td class="nota"><input data-n="${esc(r.k)}" aria-label="Nota" placeholder="Nota" value="${esc(st.note[r.k] || "")}"></td>`;
+    return `<table class="${duty ? "duty" : ""}"><colgroup>${cols.map((w) => `<col style="width:${w}%">`).join("")}</colgroup><thead><tr>${heads.map((x) => `<th>${x}</th>`).join("")}</tr></thead>${[
+      ...new Set(rows.map((r) => r.i)),
+    ]
+      .map((i) => {
+        const l = rows.filter((r) => r.i === i);
+        return `<tbody>${l.map((r, n) => `<tr>${n ? "" : `<td class="who" rowspan="${l.length}">${esc(byId[i].full)}</td>`}${cells(r)}</tr>`).join("")}</tbody>`;
+      })
+      .join("")}</table>`;
+  };
+  const marks = () => {
+    const same = result() === inSheet(date),
+      any = out.got.length > 0;
+    $("saved").hidden = same && !any;
+    $("saved").className = same ? "ok" : "";
+    $("saved").textContent = same ? "Sudah disimpan" : "Belum disimpan";
+    $("save").disabled = same || !!out.off;
+  };
+  const draw = () => {
+    out = solve();
+    const all = [...out.cls, ...out.dut],
+      left = all.filter((r) => r.v === "").length,
+      skip = out.cls.filter((r) => r.v === NO).length;
+    $("chips").innerHTML = out.got
+      .map((g) => {
+        const y = dikira(g) === "Ya",
+          n = esc(byId[g.i].name);
+        return `<li>${n}${g.part ? ` (${partOf(g)})` : ""}${g.why ? `, ${esc(g.why)}` : ""}<button class="kira ${y ? "ya" : ""}" data-t="${esc(g.i)}" aria-label="${n}: ${y ? "dikira" : "tidak dikira"}. Tekan untuk tukar.">${y ? "Dikira" : "Tidak dikira"}</button><button data-x="${g.n}" aria-label="Buang ${n}">×</button></li>`;
+      })
+      .join("");
+    $("odd").innerHTML = out.odd
+      .map(
+        (o) =>
+          `<div class="warn">${
+            o.l.length
+              ? `"${esc(o.line)}" ini siapa?<br>` +
+                o.l
+                  .map(
+                    (i) =>
+                      `<button data-n="${o.n}" data-i="${esc(i)}">${esc(byId[i].name)}</button>`,
+                  )
+                  .join("")
+              : `"${esc(o.line)}" tiada dalam senarai cikgu.`
+          }</div>`,
+      )
+      .join("");
+    $("sum").textContent = out.off
+      ? out.off
+      : all.length
+        ? `${HARI[weekday(date)]}: ${out.cls.length - skip} kelas dan ${out.dut.length} duty perlu diganti` +
+          (skip ? `, ${skip} kelas STEM tak perlu` : "") +
+          (left ? `, ${left} belum ada pengganti` : ", semua sudah disusun")
+        : out.got.length
+          ? "Tiada kelas atau duty yang perlu diganti"
+          : "Belum ada yang tidak hadir";
+    $("pdf").disabled = $("redo").disabled = !all.length;
+    all.some(filled)
+      ? $("wa").removeAttribute("aria-disabled")
+      : $("wa").setAttribute("aria-disabled", "true");
+    $("paper").innerHTML = out.off
+      ? `<p class="empty">${esc(out.off)}</p>`
+      : (guru.rows.length
+          ? ""
+          : '<p class="empty">Jadual cikgu belum dimuat naik, jadi hanya duty boleh diganti. Buka Jadual cikgu di atas.</p>') +
+        (!out.got.length
+          ? '<p class="empty">Taip nama cikgu yang tidak hadir. Jadual relief akan keluar di sini.</p>'
+          : `<h3>Substitution</h3><p class="d">${title()}</p><p class="a">Unfortunately, following teachers will not teach today:<br><b>${esc(awayNames())}</b></p>${out.cls.length ? sheet(out.cls) : ""}${out.dut.length ? "<h4>Duty</h4>" + sheet(out.dut, true) : ""}`);
+    const has = new Set(guru.rows.map((q) => q.who)),
+      noTable = (i) => has.size > 0 && !has.has(i);
+    const no = (i) =>
+        st.noK.includes(i) && st.noD.includes(i)
+          ? "tidak diberi"
+          : st.noK.includes(i)
+            ? "duty sahaja"
+            : st.noD.includes(i)
+              ? "kelas sahaja"
+              : "",
+      nx = new Set([...st.noK, ...st.noD]).size;
+    $("cnt").textContent = nx ? nx + " cikgu" : "";
+    $("after").hidden = !all.length;
+    $("fair").innerHTML = people
+      .filter((p) => !out.away.has(p.id) && !p.post)
+      .sort((a, b) => out.nk[a.id] - out.nk[b.id])
+      .map(
+        (p) =>
+          `<tr><td>${esc(p.name)}${no(p.id) ? `<small>${no(p.id)}</small>` : ""}${noTable(p.id) ? "<small>belum ada jadual</small>" : ""}</td><td>${out.nk[p.id]}</td><td><b class="r${out.load[p.id] || 0}">${out.load[p.id] || 0}</b></td></tr>`,
+      )
+      .join("");
+    $("wa").href = "https://wa.me/?text=" + encodeURIComponent(message());
+    marks();
+    keep();
+  };
+  const list = () => {
+    const q = $("find").value.toLowerCase();
+    $("list").innerHTML = people
+      .filter(
+        (p) => !p.post && (p.name + " " + p.full).toLowerCase().includes(q),
+      )
+      .map(
+        (p) =>
+          `<div><span>${esc(p.name)}${p.full === p.name ? "" : `<small>${esc(p.full)}</small>`}</span>${[
+            ["noK", "kelas"],
+            ["noD", "duty"],
+          ]
+            .map(([k, w]) =>
+              k === "noD" && p.out
+                ? "<label></label>"
+                : `<label><input type="checkbox" data-w="${k}" data-i="${esc(p.id)}" aria-label="Jangan bagi ${w} kepada ${esc(p.name)}"${st[k].includes(p.id) ? " checked" : ""}></label>`,
+            )
+            .join("")}</div>`,
+      )
+      .join("");
+  };
+  const fields = () => {
+    $("date").value = date;
+    $("names").value = st.text;
+  };
+  const setText = (t) => {
+    st.text = t;
+    fields();
+    draw();
+  };
+  let hush;
+  const say = (t, bad) => {
+    $("say").textContent = t;
+    $("say").style.color = bad ? "var(--bad)" : "";
+    clearTimeout(hush);
+    if (!bad) hush = setTimeout(() => ($("say").textContent = ""), 7000);
+  };
+  const work = async (b, f) => {
+    if (b.classList.contains("tunggu")) return;
+    b.classList.add("tunggu");
+    try {
+      await f();
+    } finally {
+      b.classList.remove("tunggu");
+    }
+  };
+
+  // ---- Out: WhatsApp text and PDF ----
+  const message = () => {
+    if (!out || out.off) return "";
+    const [, m, d] = date.split("-").map(Number),
+      l = [];
+    for (const r of [...out.cls, ...out.dut].sort((a, b) => a.t[0] - b.t[0])) {
+      if (!filled(r)) continue;
+      const w = byId[r.v] ? byId[r.v].name : r.v,
+        place = r.duty ? `${r.duty} ${r.place}` : r.kls,
+        note = (!r.duty && st.note[r.k]) || "",
+        p = l.find(
+          (o) =>
+            o.w === w && o.place === place && o.b === r.t[0] && o.note === note,
+        );
+      if (p) p.b = r.t[1];
+      else l.push({ w, place, note, a: r.t[0], b: r.t[1] });
+    }
+    return (
+      `*RELIEF ${HARI[weekday(date)].toUpperCase()} (${d}/${m})*\n\n` +
+      l
+        .map(
+          (o) =>
+            `*${o.w}*: ${J.show(o.a)}-${J.show(o.b)}, ${o.place}${o.note ? ` (${o.note})` : ""}`,
+        )
+        .join("\n")
+    );
+  };
+  const makePdf = () => {
+    const doc = new jspdf.jsPDF({ unit: "mm", format: "a4", compress: true }),
+      W = 210,
+      X0 = 8,
+      X1 = 202,
+      H = 13.5;
+    let y = 0;
+    const put = (s, x, at, size, bold, w) => {
+      doc.setFont("helvetica", bold ? "bold" : "normal");
+      doc.setFontSize(size);
+      const l = w ? doc.splitTextToSize(String(s), w) : [String(s)];
+      doc.text(l, x, at - ((l.length - 1) * size * 0.4) / 2, {
+        align: "center",
+        baseline: "middle",
+        lineHeightFactor: 1.13,
+      });
+    };
+    put("Substitution", W / 2, 14, 17, true);
+    put(title(), W / 2, 21, 12.5);
+    put(
+      "Unfortunately, following teachers will not teach today:",
+      W / 2,
+      27,
+      10,
+    );
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    const names = doc.splitTextToSize(awayNames(), 190);
+    doc.text(names, W / 2, 32.5, { align: "center" });
+    y = 34 + names.length * 3.8;
+    const table = (rows, heads, cols, cells) => {
+      const mid = (i) => (cols[i] + cols[i + 1]) / 2,
+        wide = (i) => cols[i + 1] - cols[i] - 3;
+      const head = () => {
+        heads.forEach((s, i) => put(s, mid(i), y + 3, 9, true));
+        y += 6.5;
+        doc.setLineWidth(0.35);
+        doc.line(X0, y, X1, y);
+      };
+      const next = () => {
+        doc.addPage();
+        y = 12;
+        head();
+      };
+      head();
+      for (const i of new Set(rows.map((r) => r.i))) {
+        let l = rows.filter((r) => r.i === i);
+        while (l.length) {
+          const n = Math.min(l.length, Math.floor((278 - y) / H));
+          if (n < 1 || (n < 2 && l.length > 1)) {
+            next();
+            continue;
+          }
+          const top = y;
+          l.slice(0, n).forEach((r, j) => {
+            cells(r).forEach(
+              (c, q) =>
+                c !== "" &&
+                put(c, mid(q + 1), y + H / 2, 11.5, false, wide(q + 1)),
+            );
+            y += H;
+            doc.setLineWidth(j === n - 1 ? 0.35 : 0.2);
+            doc.line(j === n - 1 ? X0 : cols[1], y, X1, y);
+          });
+          put(byId[i].full, mid(0), (top + y) / 2, 11.5, false, wide(0));
+          l = l.slice(n);
+        }
+      }
+    };
+    if (out.cls.length)
+      table(
+        out.cls,
+        ["Absent", "Lesson", "Subject", "Class", "Substitutes", "Note"],
+        [8, 48, 60, 84, 112, 170, 202],
+        (r) => [r.p, r.sub, r.kls, shown(r), st.note[r.k] || ""],
+      );
+    if (out.dut.length) {
+      if (y > 235) {
+        doc.addPage();
+        y = 5;
+      }
+      y += 9;
+      if (out.cls.length) put("Duty", W / 2, y, 14, true);
+      y += 6;
+      table(
+        out.dut,
+        ["Absent", "Time", "Duty", "Place", "Substitutes"],
+        [8, 48, 78, 106, 146, 202],
+        (r) => [
+          `${J.show(r.t[0])} - ${J.show(r.t[1])}`,
+          r.duty,
+          r.place,
+          shown(r),
+        ],
+      );
+    }
+    const n = doc.getNumberOfPages();
+    for (let p = 1; p <= n; p++) {
+      doc.setPage(p);
+      doc.setLineWidth(0.3);
+      doc.line(X0, 286, X1, 286);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.text("Relief Class, Sekolah Tinta", X0, 290);
+      doc.text(`${p} / ${n}`, X1, 290, { align: "right" });
+    }
+    return doc;
+  };
+  $("pdf").onclick = async () => {
+    const [y, m, d] = date.split("-").map(Number),
+      name = `Relief ${d}-${m}-${y}.pdf`,
+      blob = makePdf().output("blob"),
+      file = new File([blob], name, { type: "application/pdf" });
+    // on a phone the share sheet opens, where WhatsApp can be picked
+    if (
+      matchMedia("(pointer:coarse)").matches &&
+      navigator.canShare &&
+      navigator.canShare({ files: [file] })
+    )
+      try {
+        return void (await navigator.share({ files: [file] }));
+      } catch (e) {
+        if (e.name === "AbortError") return;
+      }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say("PDF sudah dimuat turun.");
+  };
+
+  // ---- Save: leave, class relief, and the duties, which every teacher then sees on the duty site ----
+  const canon = (d) =>
+    JSON.stringify(
+      [d.teachers, d.slots.filter((s) => !isExtra(s)), d.settings],
+      (k, o) =>
+        o && typeof o === "object" && !Array.isArray(o)
+          ? Object.fromEntries(
+              Object.keys(o)
+                .sort()
+                .filter(
+                  (q) =>
+                    o[q] !== "" && o[q] != null && o[q] !== false && o[q] !== 0,
+                )
+                .map((q) => [q, o[q]]),
+            )
+          : o,
+    );
+  const saveDuties = async (d, want) => {
+    const [live, { draf }] = await Promise.all([call(), post("draf")]);
+    const { teachers, slots, settings, masa } = live.state;
+    const mine = (s) => {
+      const [, slot, on] = s.id.split("|");
+      return isExtra(s) && on === d && slot !== "giliran" && slot !== "cuti";
+    };
+    const rows = want.flatMap((g) => {
+      const b = slots.find((s) => s.id === g.slotId),
+        o = teachers.find((t) => t.id === g.out);
+      if (!b) return [];
+      const kind = KIND.exec(b.group || "");
+      return {
+        id: ["ganti", g.slotId, d, g.out].join("|"),
+        categoryId: b.categoryId,
+        day: b.day,
+        time: b.time,
+        location: b.location,
+        level: b.level,
+        teacherIds: [g.in],
+        need: 1,
+        date: d,
+        group: `Ganti ${o ? o.name : ""}${kind ? " jenis:" + kind[1] : ""}`,
+      };
+    });
+    const next = await post("terbit", {
+      data: {
+        teachers,
+        slots: [...slots.filter((s) => !mine(s)), ...rows],
+        settings,
+        masa,
+      },
+    });
+    // work on the roster that is not published yet is put back
+    if (draf && canon(draf) !== canon(live.state))
+      await post("simpanDraf", { data: draf });
+    takeSite(next);
+  };
+  const save = async () => {
+    const d = date,
+      now = out,
+      note = { ...st.note },
+      gone = (l, key, kept) =>
+        l.filter((g) => g.tarikh === d && !kept.has(key(g))).map(key);
+    const leave = now.got.map((g) => ({
+        tarikh: d,
+        id: g.i,
+        nama: byId[g.i].name,
+        sebab: g.why,
+        waktu: partOf(g),
+        dikira: dikira(g),
+      })),
+      relief = now.cls.filter(filled).map((r) => ({
+        tarikh: d,
+        waktu: r.p,
+        mula: J.hhmm(r.t[0]),
+        tamat: J.hhmm(r.t[1]),
+        out: r.i,
+        outNama: byId[r.i].name,
+        subjek: r.sub,
+        kelas: r.kls,
+        in: MARK[r.v] || r.v,
+        inNama: byId[r.v] ? byId[r.v].name : r.v,
+        nota: note[r.k] || "",
+      })),
+      duty = now.dut
+        .filter(filled)
+        .map((r) => ({ slotId: r.slot, out: r.i, in: r.v }));
+    const same = (l) =>
+      JSON.stringify(l.map((g) => [g.slotId, g.out, g.in].join("|")).sort());
+    if (same(duty) !== same(subs.filter((g) => g.date === d)))
+      await saveDuties(d, duty);
+    const ck = (g) => g.tarikh + "|" + g.id,
+      rk = (g) =>
+        [
+          g.tarikh,
+          typeof g.mula === "number" ? J.hhmm(g.mula) : g.mula,
+          g.out,
+        ].join("|");
+    takeGuru(
+      await post("simpanCuti", {
+        tambah: leave,
+        buang: gone(guru.cuti, ck, new Set(leave.map(ck))),
+      }),
+    );
+    takeGuru(
+      await post("simpanRelief", {
+        tambah: relief,
+        buang: gone(guru.relief, rk, new Set(relief.map(rk))),
+      }),
+    );
+    // what is in the Sheet now is what was chosen, so it stays even if a list changes later
+    if (date === d) {
+      [...now.cls, ...now.dut]
+        .filter(filled)
+        .forEach((r) => (st.pick[r.k] = r.v));
+      draw();
+    }
+    say(
+      duty.length
+        ? "Sudah disimpan. Duty yang diganti sudah nampak di website duty."
+        : "Sudah disimpan.",
+    );
+  };
+  $("save").onclick = (e) =>
+    work(e.currentTarget, () => save().catch((x) => say(x.message, true)));
+
+  // ---- Events ----
+  const dateIn = (t) =>
+    (
+      /^(?!\s*\d+\s*[.)]\s*[A-Za-z]).*?\b(\d{1,2})\s*[/.]\s*(\d{1,2})\b/m.exec(
+        t,
+      ) || []
+    ).slice(1);
+  $("names").oninput = (e) => {
+    const before = dateIn(st.text).join();
+    const t = e.target.value,
+      [d, m] = dateIn(t);
+    // a date at the top of a pasted list moves the page to that day
+    if (d && [d, m].join() !== before) {
+      const near = [0, 1, -1]
+        .map(
+          (n) =>
+            `${+today().slice(0, 4) + n}-${m.padStart(2, 0)}-${d.padStart(2, 0)}`,
+        )
+        .filter((x) => !isNaN(new Date(x)))
+        .sort(
+          (a, b) =>
+            Math.abs(new Date(a) - new Date(today())) -
+            Math.abs(new Date(b) - new Date(today())),
+        )[0];
+      if (near && near !== date) {
+        open(near);
+        st.pick = {};
+        st.note = {};
+        st.tick = {};
+      }
+      st.text = t;
+      $("date").value = date;
+      $("names").value = t;
+      return draw();
+    }
+    st.text = t;
+    draw();
+  };
+  $("date").onchange = (e) => e.target.value && open(e.target.value);
+  $("add").onchange = (e) => {
+    const p = byId[e.target.value];
+    e.target.value = "";
+    if (p) setText((st.text.trimEnd() + "\n" + p.name).trimStart());
+  };
+  $("chips").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.t) {
+      st.tick[b.dataset.t] = !b.classList.contains("ya");
+      return draw();
+    }
+    setText(
+      st.text
+        .split("\n")
+        .filter((_, n) => n !== +b.dataset.x)
+        .join("\n"),
+    );
+  };
+  $("odd").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const l = st.text.split("\n"),
+      cut = WHY.exec(l[b.dataset.n].replace(/^\s*(\d+\s*[.)]|[-•])\s*/, ""));
+    l[b.dataset.n] =
+      byId[b.dataset.i].name +
+      (cut ? " " + cut.input.slice(cut.index).trim() : "");
+    setText(l.join("\n"));
+  };
+  $("redo").onclick = () => {
+    st.pick = {};
+    draw();
+    say("Semua pengganti sudah dipilih semula.");
+  };
+  $("find").oninput = list;
+  $("list").onchange = (e) => {
+    const { w, i } = e.target.dataset;
+    st[w] = e.target.checked ? [...st[w], i] : st[w].filter((x) => x !== i);
+    draw();
+  };
+  $("paper").onchange = (e) => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    st.pick[k] = e.target.value;
+    draw();
+    const s = [...document.querySelectorAll("#paper select")].find(
+      (x) => x.dataset.k === k,
+    );
+    if (s) s.focus({ preventScroll: true });
+  };
+  $("paper").oninput = (e) => {
+    const k = e.target.dataset.n;
+    if (!k) return;
+    st.note[k] = e.target.value;
+    $("wa").href = "https://wa.me/?text=" + encodeURIComponent(message());
+    marks();
+    keep();
+  };
+
+  // ---- The newest timetable ----
+  let up = null;
+  const jadual = () => {
+    const names = new Set(guru.rows.map((q) => q.who));
+    $("ada").textContent = names.size
+      ? `Sekarang ada jadual ${names.size} cikgu, ${guru.rows.length} waktu kelas seminggu.`
+      : "Belum ada jadual cikgu.";
+    const none = people.filter((p) => !p.post && !names.has(p.id));
+    $("tiada").hidden = !names.size || !none.length;
+    $("tiada").textContent =
+      `Belum ada jadual: ${none.map((p) => p.name).join(", ")}. Sistem anggap mereka tiada kelas, jadi mereka didahulukan untuk relief.`;
+    const was = $("siapa").value;
+    $("siapa").innerHTML =
+      '<option value="">Pilih nama cikgu</option>' +
+      people
+        .filter((p) => names.has(p.id))
+        .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+        .join("");
+    $("siapa").value = names.has(was) ? was : "";
+    week();
+  };
+  const week = () => {
+    const l = guru.rows.filter((q) => q.who === $("siapa").value),
+      t = [...new Set(l.map((q) => q.mula))].sort((a, b) => a - b);
+    $("lihat").innerHTML = !l.length
+      ? ""
+      : `<table><thead><tr><th>Waktu</th>${HARI.map((d) => `<th>${d}</th>`).join("")}</tr></thead><tbody>${t
+          .map(
+            (m) =>
+              `<tr><td><b>${esc(label[m])}</b><small>${J.show(m)}</small></td>${J.DAYS.map(
+                (d) => {
+                  const q = l.find((x) => x.hari === d && x.mula === m);
+                  return `<td>${q ? `${esc(q.kelas)}<small>${esc(q.subjek)}</small>` : ""}</td>`;
+                },
+              ).join("")}</tr>`,
+          )
+          .join("")}</tbody></table>`;
+  };
+  $("siapa").onchange = week;
+  const tell = (t, bad) =>
+    ($("baru").innerHTML =
+      `<div class="${bad ? "warn" : "ok"}" role="status">${esc(t)}</div>`);
+  $("file").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    tell("Membaca " + file.name + "...");
+    try {
+      const call_ = callNames(site.teachers);
+      let r;
+      try {
+        r = await J.read(file, (n) => whoIs(n, call_).sure);
+      } catch (x) {
+        console.error(x);
+        throw new Error(
+          "Fail ini tidak dapat dibaca. Guna PDF atau XML terus dari aSc Timetables.",
+        );
+      }
+      if (!r.rows.length)
+        throw new Error(
+          r.scan
+            ? "PDF ini ialah gambar atau hasil scan, jadi jadualnya tidak dapat dibaca. Guna PDF terus dari aSc."
+            : "Tiada jadual cikgu dijumpai dalam fail ini. Setiap muka perlu ada seorang cikgu.",
+        );
+      if (r.rows.some((q) => q.mula == null || q.tamat == null))
+        throw new Error(
+          "Masa setiap waktu tiada dalam fail ini. Cetak semula dari aSc dengan masa di atas setiap waktu.",
+        );
+      const map = {},
+        used = {},
+        ask = [];
+      [...new Set(r.names.concat(r.rows.map((q) => q.nama)))].forEach((n) => {
+        const w = whoIs(n, call_),
+          id = w.ids.length === 1 && !used[w.ids[0]] ? w.ids[0] : "";
+        map[n] = id;
+        if (id) used[id] = 1;
+        if (!id || !w.sure) ask.push(n);
+      });
+      up = {
+        ...r,
+        map,
+        ask,
+        whole:
+          Object.keys(map).length * 2 >=
+          new Set(guru.rows.map((q) => q.nama)).size,
+      };
+      review();
+    } catch (x) {
+      up = null;
+      tell(x.message, true);
+    }
+  };
+  const review = () => {
+    const n = Object.keys(up.map).length;
+    $("baru").innerHTML =
+      `<div><p class="ok">${n} cikgu dan ${up.rows.length} waktu kelas dibaca. Belum disimpan.</p>${
+        up.missed && up.missed.length
+          ? `<p class="warn">Muka ${up.missed.join(", ")} tidak dapat dibaca.</p>`
+          : ""
+      }${
+        guru.rows.length
+          ? `<div class="pilih"><label><input type="radio" name="cara" id="c1"${up.whole ? " checked" : ""}>Ganti semua jadual lama</label><label><input type="radio" name="cara" id="c2"${up.whole ? "" : " checked"}>Tukar cikgu dalam fail ini sahaja</label></div>`
+          : ""
+      }${
+        up.ask.length
+          ? `<p>Semak nama ini. Yang tiada dalam senarai duty tetap boleh dapat relief kelas.</p>${up.ask
+              .map(
+                (a) =>
+                  `<div class="who"><b>${esc(plain(a))}</b><select data-a="${esc(a)}" aria-label="${esc(a)} ialah"><option value="">Bukan cikgu duty</option>${people
+                    .filter((p) => !p.out)
+                    .map(
+                      (p) =>
+                        `<option value="${esc(p.id)}"${up.map[a] === p.id ? " selected" : ""}>${esc(p.name)}</option>`,
+                    )
+                    .join("")}</select></div>`,
+              )
+              .join("")}`
+          : ""
+      }<p id="dua" class="warn" hidden></p><div class="row" style="margin-top:14px"><button id="simpanJ" class="go">Simpan jadual ini</button><button id="batalJ">Batal</button></div></div>`;
+  };
+  $("baru").onchange = (e) => {
+    if (e.target.dataset.a) up.map[e.target.dataset.a] = e.target.value;
+    if (e.target.name === "cara") up.whole = $("c1").checked;
+    const twice = Object.values(up.map).filter(
+      (v, i, a) => v && a.indexOf(v) !== i,
+    );
+    $("dua").hidden = !twice.length;
+    $("dua").textContent = twice.length
+      ? `${byId[twice[0]].name} dipilih untuk dua jadual. Pilih satu sahaja.`
+      : "";
+    $("simpanJ").disabled = !!twice.length;
+  };
+  $("baru").onclick = (e) => {
+    if (e.target.id === "batalJ") {
+      up = null;
+      $("baru").innerHTML = "";
+    }
+    if (e.target.id === "simpanJ")
+      work(e.target, () =>
+        saveTable().catch((x) => {
+          $("dua").hidden = false;
+          $("dua").textContent = x.message;
+        }),
+      );
+  };
+  const saveTable = async () => {
+    const time = (q) => ({
+        ...q,
+        mula: J.hhmm(q.mula),
+        tamat: J.hhmm(q.tamat),
+      }),
+      send = up.rows.map((q) => ({ ...time(q), id: up.map[q.nama] }));
+    // the school's own pages are kept too; the duty site puts the duties on them
+    let pages = {},
+      bytes = up.bytes;
+    Object.entries(up.pageOf || {}).forEach(([n, at]) => {
+      if (up.map[n]) pages[up.map[n]] = at;
+    });
+    if (!up.whole && guru.rows.length) {
+      const fresh = new Set(send.map((q) => q.id || "n:" + q.nama));
+      send.unshift(...guru.rows.filter((q) => !fresh.has(q.who)).map(time));
+      if (guru.file)
+        ({ bytes, pages } = await J.join(guru.file, bytes, pages, fresh));
+    }
+    if (bytes) send.push(...(await J.pack(bytes, pages)));
+    takeGuru(await post("simpanJadualGuru", { rows: send }));
+    up = null;
+    ready();
+    tell("Jadual sudah disimpan. Relief terus ikut jadual ini.");
+  };
+
+  // ---- In and out, and the two views ----
+  const show = (v) => {
+    ["masuk", "hari", "jadual"].forEach((i) => ($(i).hidden = i !== v));
+    $("nav").hidden = $("keluar").hidden = v === "masuk";
+    document
+      .querySelectorAll("nav button")
+      .forEach((b) =>
+        b.dataset.v === v
+          ? b.setAttribute("aria-current", "page")
+          : b.removeAttribute("aria-current"),
+      );
+    scrollTo(0, 0);
+  };
+  $("nav").onclick = (e) => e.target.dataset.v && show(e.target.dataset.v);
+  const door = (t) => {
+    token = null;
+    try {
+      sessionStorage.removeItem("relief-t");
+    } catch {}
+    show("masuk");
+    $("silap").hidden = !t;
+    $("silap").textContent = t || "";
+  };
+  $("keluar").onclick = () => door();
+  const ready = () => {
+    known();
+    $("add").innerHTML =
+      '<option value="">Pilih nama cikgu</option>' +
+      people
+        .filter((p) => !p.post)
+        .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+        .join("");
+    jadual();
+    let d = date || today();
+    if (!date) while (!Turns.dayName(d) || cuti[d]) d = Turns.plus(d, 1);
+    open(d);
+  };
+  const start = async () => {
+    const [a, b] = await Promise.all([call(), post("jadualGuru")]);
+    takeSite(a);
+    takeGuru(b);
+    ready();
+    show("hari");
+  };
+  $("borang").onsubmit = (e) => {
+    e.preventDefault();
+    $("silap").hidden = true;
+    work($("buka"), async () => {
+      try {
+        const r = await call({ aksi: "masuk", password: $("pw").value });
+        if (!r.peranan) throw new Error("Password salah.");
+        token = r.token;
+        try {
+          sessionStorage.setItem("relief-t", token);
+        } catch {}
+        $("pw").value = "";
+        await start();
+      } catch (x) {
+        $("silap").hidden = false;
+        $("silap").textContent = x.message;
+      }
+    });
+  };
+  $("skip").open = innerWidth > 1239;
+  // Back in the app after a while: take in what others saved, unless something here is not saved yet
+  let seen = Date.now();
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden) return void (seen = Date.now());
+    if (!token || !guru || up || Date.now() - seen < 60000) return;
+    if (result() !== inSheet(date) && out.got.length) return;
+    try {
+      const [a, b] = await Promise.all([call(), post("jadualGuru")]);
+      takeSite(a);
+      takeGuru(b);
+      ready();
+    } catch {}
+  });
+
+  // ---- Install as an app ----
+  const installed =
+    matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  $("pasang").hidden = !!installed;
+  $("cara").textContent = /iphone|ipad/i.test(navigator.userAgent)
+    ? "Dalam Safari, tekan butang Share, kemudian Add to Home Screen."
+    : "Dalam Chrome, tekan menu tiga titik, kemudian Add to Home screen atau Install app.";
+  let offer = null;
+  addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    offer = e;
+    $("install").hidden = false;
+    $("cara").hidden = true;
+  });
+  $("install").onclick = () => offer && offer.prompt();
+  addEventListener("appinstalled", () => ($("pasang").hidden = true));
+
+  if (token) {
+    $("buka").classList.add("tunggu");
+    start()
+      .catch((x) => door(token ? x.message : ""))
+      .finally(() => $("buka").classList.remove("tunggu"));
+  }
+  window.ReliefClass = {
+    makePdf,
+    message,
+    get out() {
+      return out;
+    },
+  };
+}

@@ -5,6 +5,8 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | Fail | Kegunaan |
 |---|---|
 | `index.html`, `app.js`, `style.css` | Website |
+| `nama.js` | Kenal nama cikgu dalam senarai yang ditampal, dan jenis cuti yang dikira |
+| `relief/` | App Relief Class di `/relief/` (boleh dipasang di telefon): pengganti kelas dan duty, PDF, muat naik jadual. Guna Google Sheet dan password yang sama |
 | `jadual.js` | Baca jadual waktu guru (aSc XML atau PDF), masukkan duty, dan lukis PDF |
 | `config.js` | URL sambungan ke Google Sheet |
 | `apps-script/Kod.gs` | Kod yang ditampal dalam Google Sheet (Extensions > Apps Script) |
@@ -32,4 +34,4 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 
 ## Setiap kali fail diubah
 
-Naikkan nombor `?v=` untuk `config.js`, `jadual.js`, `app.js` dan `style.css` dalam `index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.
+Naikkan nombor `?v=` untuk `config.js`, `jadual.js`, `app.js` dan `style.css` dalam `index.html`. Fail dalam `relief/` ada nombor sendiri dalam `relief/index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.
