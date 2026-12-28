@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V13";
+  const VERSION = "V14";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -2067,19 +2067,19 @@
 
   // A list as typed in WhatsApp: "Relief 4/12", then "1. TC Nama time off (P1-P4)", "2. Sir Nama - mc"
   // -> { found: [{ who, part }], unsure: [[text, who]], unknown: [text], date, dated }
-  // Only a short MC is counted (a day or two, in hospital or not). Maternity, courses, time off
-  // and every other leave is not, nor is one without a reason, unless admin says so.
+  // Short, everyday absence is counted: MC, appointment, check-up, time off, emergency, or no reason given.
+  // Maternity, courses, official work, planned leave and long leave are not, unless admin says so.
   const SICK = /\b(m\.?c|sakit|sick|medical|demam|hospital|wad|warded)\b/i,
-    NOT_SICK =
-      /bersalin|maternity|kursus|course|rasmi|official|mesyuarat|meeting|bengkel|workshop|training|temujanji|appointment|check.?up|\b(anak|isteri|suami|ibu|bapa|mak|ayah|child|son|daughter|wife|husband|mother|father)\b/i,
+    VISIT = /temu ?janji|appointment|check.?up/i,
+    PLANNED =
+      /bersalin|maternity|paternity|kursus|course|rasmi|official|mesyuarat|meeting|bengkel|workshop|training|tahunan|annual|unpaid|tanpa gaji|umrah|\bhaji\b|kahwin|wedding|belajar|study/i,
     LONG = /panjang|minggu|bulan|\b(long|weeks?|months?)\b/i;
-  const isMC = (why) => {
-    const n = /(\d+)\s*(?:hari|days?)\b/i.exec(why || "");
+  const isCounted = (why = "") => {
+    const n = /(\d+)\s*(?:hari|days?)\b/i.exec(why);
     return (
-      SICK.test(why || "") &&
-      !NOT_SICK.test(why) &&
       !LONG.test(why) &&
-      !(n && +n[1] > 2)
+      !(n && +n[1] > 2) &&
+      (VISIT.test(why) || !PLANNED.test(why))
     );
   };
   const readList = (text, teachers, rows, dates) => {
@@ -2126,7 +2126,7 @@
             "",
           )
           .split(
-            /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|warded|rasmi|sick|demam|medical|annual)\b/i,
+            /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|warded|rasmi|sick|demam|medical|annual|temu ?janji|appointment|check.?up|kecemasan|urgent)\b/i,
           )[0]
           .match(/[A-Za-z']+/g) || []
       ).map(sound);
@@ -2172,7 +2172,7 @@
         .replace(/[()]/g, "")
         .replace(/^[\s\-–:,]+|\s+$/g, "");
       const said =
-        /\b(time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh hari|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|masuk|hospital|wad|warded|rasmi|sick|demam|medical|annual)\b.*/i.exec(
+        /\b(time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh hari|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|masuk|hospital|wad|warded|rasmi|sick|demam|medical|annual|temu ?janji|appointment|check.?up|kecemasan|urgent)\b.*/i.exec(
           full.replace(/\(.*$/, ""),
         );
       found.push({ who, part, why: why || (said ? said[0].trim() : "") });
@@ -2317,10 +2317,12 @@
     const longMC = (i) =>
         before.length === 2 &&
         before.every((d) =>
-          leave.some((g) => g.id === i && g.tarikh === d && isMC(g.sebab)),
+          leave.some((g) => g.id === i && g.tarikh === d && SICK.test(g.sebab)),
         ),
       counted = (i) =>
-        tick[i] === undefined ? isMC(why[i]) && !longMC(i) : tick[i];
+        tick[i] === undefined
+          ? isCounted(why[i]) && !(SICK.test(why[i] || "") && longMC(i))
+          : tick[i];
     const turns = (i, d) =>
       subs.filter((g) => g.in === i && weekOf(g.date) === weekOf(d)).length +
       relief.filter((g) => g.in === i && weekOf(g.tarikh) === weekOf(d)).length;
@@ -2523,7 +2525,7 @@
         "button",
         {
           type: "button",
-          className: "kira",
+          className: "kira" + (yes ? " ya" : ""),
           disabled: !!busy,
           "aria-label": `${who}: ${yes ? "dikira" : "tidak dikira"}. Tekan untuk tukar.`,
           onClick: fn,
@@ -2655,7 +2657,7 @@
               tarikh: on,
               id: i,
               nama: name(i),
-              sebab: why[i] || (counted(i) ? "MC" : ""),
+              sebab: why[i] || "",
               dikira: counted(i) ? "Ya" : "Tidak",
               waktu: part[i] ? `P${part[i][0]}-P${part[i][1]}` : "",
             })),
@@ -2987,6 +2989,13 @@
           ),
         ),
       ),
+      G &&
+        away.length > 0 &&
+        h(
+          "p",
+          { className: "note" },
+          "Tekan butang Dikira atau Tidak dikira pada setiap nama untuk pilih. Pilihan ini untuk giliran ganti; semua tetap dicarikan pengganti.",
+        ),
       away.length > 0 &&
         h(
           "ul",
@@ -3020,13 +3029,6 @@
               ),
             ),
           ),
-        ),
-      G &&
-        away.length > 0 &&
-        h(
-          "p",
-          { className: "note" },
-          "Hanya MC pendek (sehari dua, hospital atau tidak) dikira dalam giliran ganti. Cuti lain tidak dikira. Kalau tersilap, tekan butang pada nama untuk tukar.",
         ),
       away.some((i) => part[i] && !goneAt(i)) &&
         h(
@@ -3156,7 +3158,7 @@
         h(
           "p",
           null,
-          `Kiraan 60 hari terakhir, untuk minggu ${dm(weekOf(on))}. Semua orang sekali seminggu dahulu, kemudian baki paling banyak. Hanya MC pendek dikira; cuti bersalin, kursus dan cuti lain tidak dikira. Hanya admin nampak.`,
+          `Kiraan 60 hari terakhir, untuk minggu ${dm(weekOf(on))}. Semua orang sekali seminggu dahulu, kemudian baki paling banyak. Cuti bersalin, kursus dan cuti panjang tidak dikira. Hanya admin nampak.`,
         ),
         h(
           "table",
