@@ -4558,6 +4558,8 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 @media(max-width:767px){.dm-bot.berwajah{width:64px!important;height:64px!important}body:has(.dm-bot.berwajah) .dm-up{margin-bottom:12px}}
 /* the cartoon moves by itself, so its button stays still */
 .dm-bot.kartun.berwajah img{animation:none}
+.dm-bot.kartun.berwajah{overflow:visible!important}
+.dm-bot.kartun.berwajah::after{content:"Sir Akmal";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);padding:3px 8px;border-radius:7px;background:#fff;color:var(--ink);box-shadow:0 2px 8px #0a1f4438;font:700 11.5px/1.2 Figtree,sans-serif;white-space:nowrap}
 .dm-muka-kecil{width:100%;height:100%;border-radius:inherit;object-fit:cover;background:#fbc93a}
 .dm-muka .baris{display:flex;flex-wrap:wrap;align-items:center;gap:18px}.dm-muka .muka{display:grid;place-items:center;width:104px;height:104px;border-radius:50%;overflow:hidden;background:#edf3fa;color:var(--ink)}.dm-muka .muka img{width:100%;height:100%;object-fit:cover;background:#fbc93a}
 .dm-muka .baris>div{display:flex;flex-wrap:wrap;gap:10px}.dm-muka .muat,.dm-muka .baris button{display:inline-flex!important;align-items:center;min-height:46px;margin:0!important;padding:0 18px;border-radius:12px;background:var(--blue);color:#fff!important;font:700 15px/1.2 Figtree,sans-serif;cursor:pointer}.dm-muka .baris button{background:#edf3fa;color:var(--ink)!important}
