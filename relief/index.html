@@ -11,7 +11,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="relief.css?v=1">
+<link rel="stylesheet" href="relief.css?v=2">
 </head>
 <body>
 <header><img src="logo.png" alt="" width="52" height="52"><h1>Relief Class</h1>
@@ -31,7 +31,7 @@
 <details class="card" id="skip"><summary><h2>Jangan bagi relief</h2><span id="cnt"></span></summary><p class="hint">Tick cikgu yang sistem tak boleh pilih hari itu.</p>
 <input id="find" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="lh"><b>Cikgu</b><span>Kelas</span><span>Duty</span></div><div id="list"></div></details>
 </aside><section>
-<div class="tools"><p id="sum" role="status"></p><span id="saved"></span><button id="save" class="go">Simpan</button><button id="pdf">Hantar PDF</button><a id="wa" class="btn" target="_blank" rel="noopener">WhatsApp</a><button id="redo">Susun semula</button><span id="say" role="status"></span></div>
+<div class="tools"><p id="sum" role="status"></p><span id="saved"></span><button id="save" class="go">Simpan relief</button><button id="pdf">Simpan PDF</button><button id="wa">WhatsApp</button><button id="redo">Susun semula</button><span id="say" role="status"></span></div>
 <div id="paper"></div>
 <div class="card" id="after"><h2>Siapa dapat berapa</h2><p class="hint">Yang paling kurang kelas hari itu didahulukan. Semua dapat 1 dahulu, kalau tak cukup baru 2, kemudian baru 3. Yang dapat 0 ada kelas pada waktu itu, atau relief sudah cukup.</p><table><thead><tr><th>Cikgu</th><th>Kelas sendiri</th><th>Relief</th></tr></thead><tbody id="fair"></tbody></table></div>
 </section></main>
@@ -47,7 +47,7 @@
 <script src="../jspdf.umd.min.js"></script>
 <script src="../jadual.js?v=33"></script>
 <script src="../giliran.js?v=33"></script>
-<script src="relief.js?v=1"></script>
+<script src="relief.js?v=2"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

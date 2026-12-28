@@ -675,3 +675,8 @@ button:not(.go).tunggu::after {
     grid-template-columns: 1fr;
   }
 }
+#wa {
+  background: #167a45;
+  border-color: #167a45;
+  color: #fff;
+}

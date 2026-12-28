@@ -660,9 +660,7 @@
           ? "Tiada kelas atau duty yang perlu diganti"
           : "Belum ada yang tidak hadir";
     $("pdf").disabled = $("redo").disabled = !all.length;
-    all.some(filled)
-      ? $("wa").removeAttribute("aria-disabled")
-      : $("wa").setAttribute("aria-disabled", "true");
+    $("wa").disabled = !all.some(filled);
     $("paper").innerHTML = out.off
       ? `<p class="empty">${esc(out.off)}</p>`
       : (guru.rows.length
@@ -692,7 +690,6 @@
           `<tr><td>${esc(p.name)}${no(p.id) ? `<small>${no(p.id)}</small>` : ""}${noTable(p.id) ? "<small>belum ada jadual</small>" : ""}</td><td>${out.nk[p.id]}</td><td><b class="r${out.load[p.id] || 0}">${out.load[p.id] || 0}</b></td></tr>`,
       )
       .join("");
-    $("wa").href = "https://wa.me/?text=" + encodeURIComponent(message());
     marks();
     keep();
   };
@@ -878,28 +875,40 @@
     }
     return doc;
   };
-  $("pdf").onclick = async () => {
-    const [y, m, d] = date.split("-").map(Number),
-      name = `Relief ${d}-${m}-${y}.pdf`,
-      blob = makePdf().output("blob"),
-      file = new File([blob], name, { type: "application/pdf" });
-    // on a phone the share sheet opens, where WhatsApp can be picked
-    if (
-      matchMedia("(pointer:coarse)").matches &&
-      navigator.canShare &&
-      navigator.canShare({ files: [file] })
-    )
+  const pdfFile = () => {
+    const [y, m, d] = date.split("-").map(Number);
+    return new File([makePdf().output("blob")], `Relief ${d}-${m}-${y}.pdf`, {
+      type: "application/pdf",
+    });
+  };
+  const download = (file) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+  $("pdf").onclick = () => {
+    download(pdfFile());
+    say("PDF sudah disimpan. Cari dalam Downloads.");
+  };
+  // A web page cannot put a file into WhatsApp by itself: the phone's share sheet does it, and WhatsApp is picked there.
+  // Where files cannot be shared, the PDF is downloaded and WhatsApp opens with the text.
+  $("wa").onclick = async () => {
+    const file = pdfFile();
+    if (navigator.canShare && navigator.canShare({ files: [file] }))
       try {
         return void (await navigator.share({ files: [file] }));
       } catch (e) {
         if (e.name === "AbortError") return;
       }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    say("PDF sudah dimuat turun.");
+    download(file);
+    window.open(
+      "https://wa.me/?text=" + encodeURIComponent(message()),
+      "_blank",
+      "noopener",
+    );
+    say("PDF sudah disimpan. Lampirkan dalam chat WhatsApp yang terbuka.");
   };
 
   // ---- Save: leave, class relief, and the duties, which every teacher then sees on the duty site ----
@@ -1119,7 +1128,6 @@
     const k = e.target.dataset.n;
     if (!k) return;
     st.note[k] = e.target.value;
-    $("wa").href = "https://wa.me/?text=" + encodeURIComponent(message());
     marks();
     keep();
   };
