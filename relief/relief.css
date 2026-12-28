@@ -790,3 +790,45 @@ aside section details ul {
   font-weight: 600;
   min-height: 40px;
 }
+
+.tik {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  font-weight: 500;
+  font-size: 15px;
+  cursor: pointer;
+}
+.tik input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.tik small {
+  display: block;
+}
+#baru .who .tik {
+  grid-column: 1/-1;
+}
+#tetapL {
+  max-height: 340px;
+  overflow: auto;
+  margin: 10px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 2px 12px;
+}
+#tetapL .tik + .tik {
+  border-top: 1px solid var(--line);
+}
+#sayT {
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+#list .kekal {
+  grid-column: span 2;
+  text-align: center;
+  font-weight: 600;
+}
