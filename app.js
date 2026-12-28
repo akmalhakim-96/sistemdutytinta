@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V12";
+  const VERSION = "V13";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -2067,9 +2067,21 @@
 
   // A list as typed in WhatsApp: "Relief 4/12", then "1. TC Nama time off (P1-P4)", "2. Sir Nama - mc"
   // -> { found: [{ who, part }], unsure: [[text, who]], unknown: [text], date, dated }
-  // Long or official leave: what others do for them then is not counted, unless admin says so
-  const EXEMPT =
-    /kursus|course|rasmi|official|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|wad\b/i;
+  // Only a short MC is counted (a day or two, in hospital or not). Maternity, courses, time off
+  // and every other leave is not, nor is one without a reason, unless admin says so.
+  const SICK = /\b(m\.?c|sakit|sick|medical|demam|hospital|wad|warded)\b/i,
+    NOT_SICK =
+      /bersalin|maternity|kursus|course|rasmi|official|mesyuarat|meeting|bengkel|workshop|training|temujanji|appointment|check.?up|\b(anak|isteri|suami|ibu|bapa|mak|ayah|child|son|daughter|wife|husband|mother|father)\b/i,
+    LONG = /panjang|minggu|bulan|\b(long|weeks?|months?)\b/i;
+  const isMC = (why) => {
+    const n = /(\d+)\s*(?:hari|days?)\b/i.exec(why || "");
+    return (
+      SICK.test(why || "") &&
+      !NOT_SICK.test(why) &&
+      !LONG.test(why) &&
+      !(n && +n[1] > 2)
+    );
+  };
   const readList = (text, teachers, rows, dates) => {
     const people = callNames(teachers),
       extra = [...new Set(rows.filter((q) => !q.id).map((q) => q.nama))].map(
@@ -2114,7 +2126,7 @@
             "",
           )
           .split(
-            /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|rasmi)\b/i,
+            /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|warded|rasmi|sick|demam|medical|annual)\b/i,
           )[0]
           .match(/[A-Za-z']+/g) || []
       ).map(sound);
@@ -2160,7 +2172,7 @@
         .replace(/[()]/g, "")
         .replace(/^[\s\-–:,]+|\s+$/g, "");
       const said =
-        /\b(time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh hari|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|masuk|hospital|wad|rasmi)\b.*/i.exec(
+        /\b(time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh hari|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|masuk|hospital|wad|warded|rasmi|sick|demam|medical|annual)\b.*/i.exec(
           full.replace(/\(.*$/, ""),
         );
       found.push({ who, part, why: why || (said ? said[0].trim() : "") });
@@ -2197,7 +2209,7 @@
       [edit, setEdit] = D.useState(""),
       [text, setText] = D.useState(""),
       [part, setPart] = D.useState({}), // who is away for some periods only: { id: [1, 4] }
-      [free, setFree] = D.useState({}), // leave that is not counted: { id: true }
+      [tick, setTick] = D.useState({}), // counted or not, when admin chose it by hand: { id: true }
       [why, setWhy] = D.useState({}), // the reason, as typed
       [cpick, setCpick] = D.useState({}), // class relief chosen by hand
       [memo, setMemo] = D.useState({}),
@@ -2291,6 +2303,24 @@
       );
     const relief = (G && G.relief) || [];
     const leave = (G && G.cuti) || [];
+    // The third school day of MC in a row is no longer a short one
+    const before = [];
+    for (
+      let d = new Date(on + "T00:00:00Z"), n = 0;
+      before.length < 2 && n < 60;
+      n++
+    ) {
+      d.setUTCDate(d.getUTCDate() - 1);
+      const k = d.toISOString().slice(0, 10);
+      if (d.getUTCDay() % 6 && !roster.cuti[k]) before.push(k);
+    }
+    const longMC = (i) =>
+        before.length === 2 &&
+        before.every((d) =>
+          leave.some((g) => g.id === i && g.tarikh === d && isMC(g.sebab)),
+        ),
+      counted = (i) =>
+        tick[i] === undefined ? isMC(why[i]) && !longMC(i) : tick[i];
     const turns = (i, d) =>
       subs.filter((g) => g.in === i && weekOf(g.date) === weekOf(d)).length +
       relief.filter((g) => g.in === i && weekOf(g.tarikh) === weekOf(d)).length;
@@ -2537,9 +2567,10 @@
         ...p,
         ...Object.fromEntries(r.found.map((q) => [q.who, q.part])),
       }));
-      setFree((p) => ({
+      // a new reason is judged afresh
+      setTick((p) => ({
         ...p,
-        ...Object.fromEntries(r.found.map((q) => [q.who, EXEMPT.test(q.why)])),
+        ...Object.fromEntries(r.found.map((q) => [q.who, undefined])),
       }));
       setWhy((p) => ({
         ...p,
@@ -2624,8 +2655,8 @@
               tarikh: on,
               id: i,
               nama: name(i),
-              sebab: why[i] || "",
-              dikira: free[i] ? "Tidak" : "Ya",
+              sebab: why[i] || (counted(i) ? "MC" : ""),
+              dikira: counted(i) ? "Ya" : "Tidak",
               waktu: part[i] ? `P${part[i][0]}-P${part[i][1]}` : "",
             })),
             [],
@@ -2651,7 +2682,7 @@
       setAway([]);
       setPart({});
       setWhy({});
-      setFree({});
+      setTick({});
       setCpick({});
       setMemo({});
       setText("");
@@ -2969,8 +3000,8 @@
                 (why[i] ? `, ${why[i]}` : ""),
               G &&
                 countToggle(
-                  !free[i],
-                  () => setFree({ ...free, [i]: !free[i] }),
+                  counted(i),
+                  () => setTick({ ...tick, [i]: !counted(i) }),
                   name(i),
                 ),
               h(
@@ -2989,6 +3020,13 @@
               ),
             ),
           ),
+        ),
+      G &&
+        away.length > 0 &&
+        h(
+          "p",
+          { className: "note" },
+          "Hanya MC pendek (sehari dua, hospital atau tidak) dikira dalam giliran ganti. Cuti lain tidak dikira. Kalau tersilap, tekan butang pada nama untuk tukar.",
         ),
       away.some((i) => part[i] && !goneAt(i)) &&
         h(
@@ -3118,7 +3156,7 @@
         h(
           "p",
           null,
-          `Kiraan 60 hari terakhir, untuk minggu ${dm(weekOf(on))}. Semua orang sekali seminggu dahulu, kemudian baki paling banyak. Hanya admin nampak.`,
+          `Kiraan 60 hari terakhir, untuk minggu ${dm(weekOf(on))}. Semua orang sekali seminggu dahulu, kemudian baki paling banyak. Hanya MC pendek dikira; cuti bersalin, kursus dan cuti lain tidak dikira. Hanya admin nampak.`,
         ),
         h(
           "table",
