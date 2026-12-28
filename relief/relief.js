@@ -5,7 +5,8 @@
   const $ = (i) => document.getElementById(i),
     J = window.JadualGuru,
     Turns = window.Giliran,
-    { sound, oneOff, callNames, whoIs, SICK, isCounted } = window.Nama;
+    { sound, oneOff, callNames, whoIs, matchAll, shortName, SICK, isCounted } =
+      window.Nama;
   const esc = (s) =>
     String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
   const HARI = J.HARI,
@@ -113,6 +114,12 @@
   const known = () => {
     const full = {};
     guru.rows.forEach((q) => (full[q.who] = plain(q.nama)));
+    // someone who is only in the timetable goes by a short name too, like the others
+    const taken = new Set(site.teachers.map((t) => t.name)),
+      short = {};
+    Object.keys(full)
+      .filter((i) => i.startsWith("n:"))
+      .forEach((i) => taken.add((short[i] = shortName(full[i], taken))));
     people = [
       ...site.teachers.map((t) => ({
         id: t.id,
@@ -123,7 +130,7 @@
       })),
       ...Object.keys(full)
         .filter((i) => i.startsWith("n:"))
-        .map((id) => ({ id, name: full[id], full: full[id], out: true })),
+        .map((id) => ({ id, name: short[id], full: full[id], out: true })),
     ].sort((a, b) => bare(a.name).localeCompare(bare(b.name)));
     byId = Object.fromEntries(people.map((p) => [p.id, p]));
     const seen = {};
@@ -1434,6 +1441,7 @@
       ? `Sekarang ada jadual ${names.size} cikgu, ${guru.rows.length} waktu kelas seminggu.`
       : "Belum ada jadual cikgu.";
     const none = people.filter((p) => !p.post && !names.has(p.id));
+    $("semak").hidden = !names.size;
     $("tiada").hidden = !names.size || !none.length;
     $("tiada").textContent =
       `Belum ada jadual: ${none.map((p) => p.name).join(", ")}. Sistem anggap mereka tiada kelas, jadi mereka didahulukan untuk relief.`;
@@ -1494,20 +1502,14 @@
         throw new Error(
           "Masa setiap waktu tiada dalam fail ini. Cetak semula dari aSc dengan masa di atas setiap waktu.",
         );
-      const map = {},
-        used = {},
-        ask = [];
-      [...new Set(r.names.concat(r.rows.map((q) => q.nama)))].forEach((n) => {
-        const w = whoIs(n, call_),
-          id = w.ids.length === 1 && !used[w.ids[0]] ? w.ids[0] : "";
-        map[n] = id;
-        if (id) used[id] = 1;
-        if (!id || !w.sure) ask.push(n);
-      });
+      const { map, guess } = matchAll(
+        [...new Set(r.names.concat(r.rows.map((q) => q.nama)))],
+        site.teachers,
+      );
       up = {
         ...r,
         map,
-        ask,
+        guess,
         whole:
           Object.keys(map).length * 2 >=
           new Set(guru.rows.map((q) => q.nama)).size,
@@ -1519,32 +1521,68 @@
     }
   };
   const review = () => {
-    const n = Object.keys(up.map).length;
-    $("baru").innerHTML =
-      `<div><p class="ok">${n} cikgu dan ${up.rows.length} waktu kelas dibaca. Belum disimpan.</p>${
-        up.missed && up.missed.length
-          ? `<p class="warn">Muka ${up.missed.join(", ")} tidak dapat dibaca.</p>`
-          : ""
-      }${
-        guru.rows.length
-          ? `<div class="pilih"><label><input type="radio" name="cara" id="c1"${up.whole ? " checked" : ""}>Ganti semua jadual lama</label><label><input type="radio" name="cara" id="c2"${up.whole ? "" : " checked"}>Tukar cikgu dalam fail ini sahaja</label></div>`
-          : ""
-      }${
-        up.ask.length
-          ? `<p>Semak nama ini. Yang tiada dalam senarai duty tetap boleh dapat relief kelas.</p>${up.ask
-              .map(
-                (a) =>
-                  `<div class="who"><b>${esc(plain(a))}</b><select data-a="${esc(a)}" aria-label="${esc(a)} ialah"><option value="">Bukan cikgu duty</option>${people
-                    .filter((p) => !p.out)
-                    .map(
-                      (p) =>
-                        `<option value="${esc(p.id)}"${up.map[a] === p.id ? " selected" : ""}>${esc(p.name)}</option>`,
-                    )
-                    .join("")}</select></div>`,
-              )
-              .join("")}`
-          : ""
-      }<p id="dua" class="warn" hidden></p><div class="row" style="margin-top:14px"><button id="simpanJ" class="go">Simpan jadual ini</button><button id="batalJ">Batal</button></div></div>`;
+    const all = Object.keys(up.map),
+      none = all.filter((n) => !up.map[n]),
+      sure = all.filter((n) => up.map[n] && !up.guess.includes(n)),
+      taken = new Set(site.teachers.map((t) => t.name));
+    const row = (a) => {
+      const short = shortName(plain(a), taken);
+      if (!up.map[a]) taken.add(short);
+      return `<div class="who"><b>${esc(plain(a))}</b><select data-a="${esc(a)}" aria-label="${esc(a)} ialah"><option value="">${esc(short)} (tiada duty)</option>${people
+        .filter((p) => !p.out && !p.post)
+        .map(
+          (p) =>
+            `<option value="${esc(p.id)}"${up.map[a] === p.id ? " selected" : ""}>${esc(p.name)}</option>`,
+        )
+        .join("")}</select></div>`;
+    };
+    $("baru").innerHTML = `<div>${
+      up.again
+        ? ""
+        : `<p class="ok">${all.length} cikgu dan ${up.rows.length} waktu kelas dibaca. Belum disimpan.</p>`
+    }${
+      up.missed && up.missed.length
+        ? `<p class="warn">Muka ${up.missed.join(", ")} tidak dapat dibaca.</p>`
+        : ""
+    }${
+      guru.rows.length && !up.again
+        ? `<div class="pilih"><label><input type="radio" name="cara" id="c1"${up.whole ? " checked" : ""}>Ganti semua jadual lama</label><label><input type="radio" name="cara" id="c2"${up.whole ? "" : " checked"}>Tukar cikgu dalam fail ini sahaja</label></div>`
+        : ""
+    }${
+      up.guess.length
+        ? `<h3>Semak ${up.guess.length} padanan ini</h3><p class="hint">Sistem pilih nama yang paling hampir.</p>${up.guess.map(row).join("")}`
+        : ""
+    }${
+      none.length
+        ? `<h3>${none.length} cikgu tiada dalam senarai duty</h3><p class="hint">Mereka tetap boleh diberi relief kelas dengan nama di bawah. Kalau ada yang sebenarnya cikgu duty, pilih namanya.</p>${none.map(row).join("")}`
+        : ""
+    }${
+      sure.length
+        ? `<details><summary>${sure.length} nama sudah dipadankan</summary>${sure.map(row).join("")}</details>`
+        : ""
+    }<p id="dua" class="warn" hidden></p><div class="row" style="margin-top:14px"><button id="simpanJ" class="go">${up.again ? "Simpan padanan" : "Simpan jadual ini"}</button><button id="batalJ">Batal</button></div></div>`;
+  };
+  // Look at the names of the timetable that is already saved
+  $("semak").onclick = () => {
+    const was = {};
+    guru.rows.forEach((q) => (was[q.nama] = q.id || ""));
+    const names = Object.keys(was),
+      open = names.filter((n) => !was[n]),
+      used = new Set(Object.values(was)),
+      m = matchAll(
+        open,
+        site.teachers.filter((t) => !used.has(t.id)),
+      );
+    up = {
+      again: true,
+      whole: true,
+      rows: guru.rows,
+      was,
+      map: { ...was, ...m.map },
+      guess: open.filter((n) => m.map[n]),
+    };
+    review();
+    $("baru").scrollIntoView({ block: "start", behavior: "smooth" });
   };
   $("baru").onchange = (e) => {
     if (e.target.dataset.a) up.map[e.target.dataset.a] = e.target.value;
@@ -1579,11 +1617,19 @@
       }),
       send = up.rows.map((q) => ({ ...time(q), id: up.map[q.nama] }));
     // the school's own pages are kept too; the duty site puts the duties on them
+    const key = (n, id) => id || "n:" + n;
     let pages = {},
       bytes = up.bytes;
     Object.entries(up.pageOf || {}).forEach(([n, at]) => {
-      if (up.map[n]) pages[up.map[n]] = at;
+      pages[key(n, up.map[n])] = at;
     });
+    if (up.again && guru.file) {
+      bytes = await guru.file.bytes();
+      Object.keys(up.was).forEach((n) => {
+        const at = guru.file.pages[key(n, up.was[n])];
+        if (at) pages[key(n, up.map[n])] = at;
+      });
+    }
     if (!up.whole && guru.rows.length) {
       const fresh = new Set(send.map((q) => q.id || "n:" + q.nama));
       send.unshift(...guru.rows.filter((q) => !fresh.has(q.who)).map(time));
@@ -1592,9 +1638,14 @@
     }
     if (bytes) send.push(...(await J.pack(bytes, pages)));
     takeGuru(await post("simpanJadualGuru", { rows: send }));
+    const again = up.again;
     up = null;
     ready();
-    tell("Jadual sudah disimpan. Relief terus ikut jadual ini.");
+    tell(
+      again
+        ? "Padanan nama sudah disimpan."
+        : "Jadual sudah disimpan. Relief terus ikut jadual ini.",
+    );
   };
 
   // ---- In and out, and the two views ----

@@ -48,6 +48,100 @@ window.Nama = (() => {
       sure: who.length === 1 && w.slice(0, at).every((x) => FORENAME.test(x)),
     };
   };
+  const MAN =
+      /^(muhammad|muhamad|mohammad|mohamad|mohamed|mohd|muhd|md|ahmad|abdul|putera|syed)$/i,
+    WOMAN = /^(siti|nur|nor|nurul|noor|nik|puteri|sharifah|syarifah)$/i;
+  // What a full name says about its bearer's title: the names in front of the one they are called by
+  const kind = (w) => {
+    for (const x of w) {
+      if (MAN.test(x)) return "m";
+      if (WOMAN.test(x)) return "w";
+      if (!FORENAME.test(x)) return "";
+    }
+    return "";
+  };
+  const wordsOf = (full) =>
+    (full.match(/[A-Za-z'’]+/g) || []).filter(
+      (x) => !TITLES.test(x.toLowerCase()),
+    );
+  // Whose is each full name in a timetable? Sure ones first, then the rest by the nearest name nobody else has.
+  // Gives { map: { full: id or "" }, guess: [full names that should be looked at] }
+  const matchAll = (names, teachers) => {
+    const people = callNames(teachers),
+      title = Object.fromEntries(
+        teachers.map((t) => [
+          t.id,
+          /^(sir|ust|ustaz)\b/i.test(t.name) ? "m" : "w",
+        ]),
+      ),
+      map = Object.fromEntries(names.map((n) => [n, ""])),
+      used = new Set(),
+      guess = [];
+    const take = (n, id, sure) => {
+      map[n] = id;
+      used.add(id);
+      if (!sure) guess.push(n);
+    };
+    const whose = names.map((n) => [n, whoIs(n, people)]);
+    for (const sure of [true, false])
+      for (const [n, w] of whose)
+        if (
+          !map[n] &&
+          w.sure === sure &&
+          w.ids.length === 1 &&
+          !used.has(w.ids[0])
+        )
+          take(n, w.ids[0], sure);
+    const ear = (x) => sound(x.replace(/['’]/g, "")).replace(/y/g, "i");
+    for (const n of names) {
+      if (map[n]) continue;
+      const w = wordsOf(n),
+        sex = kind(w),
+        first = ear(w.find((x) => !FORENAME.test(x)) || ""),
+        // "Nurxxx" written as one word
+        heard = [first, first.replace(/^(nur|nor)/, "")].filter(
+          (x) => x.length > 2,
+        );
+      const near = people
+        .filter((q) => !used.has(q.id) && (!sex || sex === title[q.id]))
+        .map((q) => {
+          const k = ear(q.key);
+          if (k.length < 3) return null;
+          const hit = heard.some((x) => x.startsWith(k) || k.startsWith(x)),
+            close = k.length > 4 && heard.some((x) => oneOff(x, k));
+          return hit || close
+            ? { id: q.id, n: (hit ? 10 : 0) + k.length }
+            : null;
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.n - a.n);
+      if (near.length && (near.length === 1 || near[0].n > near[1].n))
+        take(n, near[0].id, false);
+    }
+    return { map, guess };
+  };
+  // A name to call someone by who is not on the duty list: "Teacher Xxx Yyy" -> "TC XXX".
+  // `taken` holds names already in use; then the next name is added
+  const shortName = (full, taken = new Set()) => {
+    const said = /^(sir|ustazah|ustzh|ustaz|ust)\b/i.exec(full.trim()),
+      w = wordsOf(full),
+      own = w.filter((x) => !FORENAME.test(x)),
+      l = own.length ? own : w.slice(-1);
+    if (!l.length) return full;
+    const t = !said
+        ? kind(w) === "m"
+          ? "SIR"
+          : "TC"
+        : /^sir/i.test(said[0])
+          ? "SIR"
+          : /^(ustazah|ustzh)/i.test(said[0])
+            ? "Ustzh"
+            : "Ust",
+      up = l.map((x) => x.toUpperCase());
+    let name = `${t} ${up[0]}`;
+    for (let i = 1; taken.has(name) && i < up.length; i++) name += " " + up[i];
+    return name;
+  };
   // Short, everyday absence is counted: MC, appointment, check-up, time off, emergency, or no reason given.
   // Maternity, courses, official work, planned leave and long leave are not, unless admin says so.
   const SICK = /\b(m\.?c|sakit|sick|medical|demam|hospital|wad|warded)\b/i,
@@ -63,5 +157,15 @@ window.Nama = (() => {
       (VISIT.test(why) || !PLANNED.test(why))
     );
   };
-  return { TITLES, sound, oneOff, callNames, whoIs, SICK, isCounted };
+  return {
+    TITLES,
+    sound,
+    oneOff,
+    callNames,
+    whoIs,
+    matchAll,
+    shortName,
+    SICK,
+    isCounted,
+  };
 })();

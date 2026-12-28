@@ -771,3 +771,22 @@ aside section details ul {
   margin: 0;
   padding-left: 18px;
 }
+
+#semak {
+  margin-top: 12px;
+}
+#baru {
+  scroll-margin-top: 130px;
+}
+#baru h3 {
+  margin: 18px 0 2px;
+  font-size: 17px;
+}
+#baru details {
+  margin-top: 16px;
+}
+#baru summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 40px;
+}
