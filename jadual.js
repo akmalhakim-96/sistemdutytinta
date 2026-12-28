@@ -830,7 +830,7 @@ window.JadualGuru = (() => {
     const parts = all
         .filter((r) => r.nama === ORIGINAL)
         .sort((a, b) => a.waktu - b.waktu),
-      rows = all.filter((r) => r.nama !== ORIGINAL);
+      rows = all.filter((r) => r.nama !== ORIGINAL && r.nama !== NEVER);
     let file = null,
       got = null;
     if (parts.length)
@@ -851,8 +851,34 @@ window.JadualGuru = (() => {
       } catch (e) {
         console.error(e);
       }
-    return { rows, file };
+    let never = [];
+    try {
+      never = JSON.parse(
+        (all.find((r) => r.nama === NEVER) || {}).kelas || "[]",
+      );
+    } catch (e) {
+      console.error(e);
+    }
+    return { rows, file, never };
   };
+  // Teachers who are never given relief are kept as one more row of the tab: their ids, or "n:" and the timetable name
+  const NEVER = "TIADA RELIEF (jangan padam)";
+  const packNever = (ids) =>
+    ids.length
+      ? [
+          {
+            nama: NEVER,
+            hari: "",
+            waktu: "",
+            mula: "",
+            tamat: "",
+            subjek: "",
+            kelas: JSON.stringify(ids),
+            bilik: "",
+            id: "",
+          },
+        ]
+      : [];
   // Put the pages of a new file beside the pages already kept, for the teachers who are not in the new one
   const join = async (file, bytes, pages, fresh) => {
     const old = Object.entries(file.pages).filter(([id]) => !fresh.has(id));
@@ -1209,6 +1235,7 @@ window.JadualGuru = (() => {
     makePdf,
     base64,
     pack,
+    packNever,
     join,
     unpack,
     Preview,

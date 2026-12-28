@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=5">
+<link rel="stylesheet" href="relief.css?v=6">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
@@ -35,7 +35,7 @@
 <form id="arah"><textarea id="cakap" rows="2" aria-label="Arahan" placeholder="Gabung kelas 3 INV dengan 3 ENG P4"></textarea><button type="button" id="mic" aria-label="Cakap" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="go">Guna</button></form>
 <p id="jawab" class="warn" role="status" hidden></p><div id="tanya" hidden></div><ul id="arahan" aria-label="Arahan yang diguna"></ul>
 <details><summary>Contoh arahan</summary><ul class="hint"><li>Gabung kelas 3 INV dengan 3 ENG</li><li>Batalkan kelas F1 SCH waktu 5</li><li>TC (nama) ganti kelas 2 DC P3</li><li>Jangan bagi relief kepada Sir (nama) P4-P6</li></ul></details></section>
-<details class="card" id="skip"><summary><h2>Jangan bagi relief</h2><span id="cnt"></span></summary><p class="hint">Tick cikgu yang sistem tak boleh pilih hari itu.</p>
+<details class="card" id="skip"><summary><h2>Jangan bagi relief</h2><span id="cnt"></span></summary><p class="hint">Tick cikgu yang sistem tak boleh pilih hari itu sahaja. Untuk setiap hari, tanda dalam Jadual cikgu.</p>
 <input id="find" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="lh"><b>Cikgu</b><span>Kelas</span><span>Duty</span></div><div id="list"></div></details>
 </aside><section>
 <div class="tools"><div class="atas"><div id="gelang" aria-hidden="true" hidden><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34"/><circle class="isi" cx="40" cy="40" r="34" pathLength="1"/></svg><b></b><svg class="siap" viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></div>
@@ -50,16 +50,18 @@
 <label class="up" for="file">Pilih fail jadual</label><input id="file" type="file" accept=".pdf,.xml,application/pdf,text/xml">
 <button id="semak" hidden>Semak padanan nama</button>
 <div id="baru"></div></section>
+<section class="card"><h2>Tak pernah diberi relief</h2><p class="hint">Untuk principal dan sesiapa yang Sir tak nak beri relief kelas atau duty ganti. Tanda ini kekal setiap hari. Kelas mereka tetap dicari pengganti bila mereka tidak hadir.</p>
+<p id="tetapN" class="ok"></p><input id="cariT" type="search" placeholder="Cari nama" aria-label="Cari nama"><div id="tetapL"></div><button id="simpanT" class="go" disabled>Simpan tanda</button><p id="sayT" role="status"></p></section>
 <section class="card"><h2>Semak jadual seorang cikgu</h2><label for="siapa">Cikgu</label><select id="siapa"></select><div id="lihat"></div></section></main>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
-<script src="../config.js?v=36"></script>
-<script src="../nama.js?v=36"></script>
+<script src="../config.js?v=37"></script>
+<script src="../nama.js?v=37"></script>
 <script src="../jspdf.umd.min.js"></script>
-<script src="../jadual.js?v=36"></script>
-<script src="../giliran.js?v=36"></script>
+<script src="../jadual.js?v=37"></script>
+<script src="../giliran.js?v=37"></script>
 <script src="arahan.js?v=1"></script>
 <script src="gerak.js?v=1"></script>
-<script src="relief.js?v=6"></script>
+<script src="relief.js?v=7"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

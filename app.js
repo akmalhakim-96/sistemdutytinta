@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V18";
+  const VERSION = "V19";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -1989,6 +1989,7 @@
           who: q.id || "n:" + q.nama,
         })),
         file: jadual.file,
+        never: jadual.never, // never given relief, as marked in Relief Class
       }),
       ...(r.relief && { relief: r.relief.map(time) }),
       ...(r.cuti && { cuti: r.cuti }),
@@ -2297,10 +2298,12 @@
     const turnText = (i, o) =>
       (owes(i) > 0 ? `baki ${owes(i)}, ` : "") +
       (o[0] ? `sudah ganti ${o[0]} kali minggu itu` : "belum ganti minggu itu");
+    const never = new Set((G && G.never) || []);
     const rota = teachers
       .filter((t) => !/\(/.test(t.name))
       .map((t) => t.id)
       .concat(Object.keys(tally).filter((i) => i.startsWith("n:")))
+      .filter((i) => !never.has(i))
       .map((i) => ({ i, ...count(i), o: order(i, on) }))
       .sort((a, b) => byOrder(a.o, b.o) || name(a.i).localeCompare(name(b.i)));
     const people = standIns(
@@ -2326,6 +2329,7 @@
     const canDo = (s) =>
       people.filter(
         (f) =>
+          !never.has(f.t.id) &&
           mayDo(s, f.t) &&
           !clash(s.time, f.at) &&
           !inClass(f.t.id, on, slotMins(s.time)) &&
@@ -2392,6 +2396,7 @@
         .filter(
           (i) =>
             i !== out &&
+            !never.has(i) &&
             !skip.has(i) &&
             !/\(/.test(name(i) || "(") &&
             !inClass(i, d, t) &&
@@ -5037,6 +5042,7 @@
             ({ bytes, pages } = await J.join(data.file, bytes, pages, fresh));
         }
         if (bytes) send.push(...(await J.pack(bytes, pages)));
+        send.push(...J.packNever((data && data.never) || []));
         guruSet(await call({ aksi: "simpanJadualGuru", token, rows: send }));
         setDraft(null);
         setNote({

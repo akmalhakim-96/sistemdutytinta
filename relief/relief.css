@@ -1405,6 +1405,67 @@ td small {
   height: 20px;
   accent-color: var(--act);
 }
+/* a tick beside a name */
+.tik {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin: 0;
+  font-weight: 600;
+  font-size: 15px;
+  cursor: pointer;
+}
+.tik input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  accent-color: light-dark(#c8372b, #ff9d92);
+  transition: scale 0.5s var(--spring);
+}
+.tik input:checked {
+  scale: 1.15;
+}
+.tik:has(:checked) {
+  color: var(--bad);
+}
+.tik small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.25;
+  color: var(--mut);
+}
+#baru .who .tik {
+  grid-column: 1/-1;
+}
+#tetapL {
+  max-height: 340px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 12px 0 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  padding: 2px 14px;
+}
+#tetapL .tik + .tik {
+  border-top: 1px solid var(--line);
+}
+#simpanT {
+  width: 100%;
+}
+#sayT {
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+#sayT:empty {
+  margin: 0;
+}
+#list .kekal {
+  grid-column: span 2;
+  text-align: center;
+  font-weight: 600;
+}
 #lihat table {
   margin-top: 16px;
   border-collapse: separate;
