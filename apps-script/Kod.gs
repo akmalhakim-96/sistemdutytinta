@@ -5,6 +5,7 @@
  *  1. Dalam Google Sheet: Extensions > Apps Script. Padam kod sedia ada, tampal semua kod ini, Save.
  *  2. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Salin URL yang berakhir /exec.
  *  3. Buka semula Google Sheet. Menu Duty Master > Tetapkan password Admin, kemudian password Admin Master.
+ *  4. Password Relief Class: menu yang sama, atau dalam website di Tetapan (Admin Master).
  *
  * Password disimpan sebagai hash dalam Script Properties. Ia tidak pernah dihantar ke website.
  */
@@ -24,12 +25,14 @@ var TAB = { awam: { guru: 'Guru', jadual: 'Jadual', tetapan: 'Tetapan' }, draf: 
 var TAB_EMAIL = 'Email Guru', TAB_WAKTU = 'Jadual Waktu', TAB_RELIEF = 'Relief Kelas', TAB_CUTI = 'Rekod Cuti';
 var SEL_MAKS = 45000; // satu sel Google Sheet memuatkan 50,000 aksara; gambar dipecahkan ke beberapa sel
 var SESI_SAAT = 21600;
+var KERJA_RELIEF = ['jadualGuru', 'simpanJadualGuru', 'simpanRelief', 'simpanCuti', 'simpanGanti'];
 
 // ---------- Menu dalam Google Sheet ----------
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Duty Master')
     .addItem('Tetapkan password Admin', 'tetapkanAdmin')
     .addItem('Tetapkan password Admin Master', 'tetapkanMaster')
+    .addItem('Tetapkan password Relief Class', 'tetapkanRelief')
     .addItem('Benarkan hantar email', 'benarkanEmail')
     .addToUi();
 }
@@ -40,19 +43,25 @@ function benarkanEmail() {
 }
 function tetapkanAdmin() { tetapkan_('admin', 'Admin'); }
 function tetapkanMaster() { tetapkan_('master', 'Admin Master'); }
+function tetapkanRelief() { tetapkan_('relief', 'Relief Class'); }
 function tetapkan_(peranan, nama) {
   var ui = SpreadsheetApp.getUi();
   var r = ui.prompt('Password ' + nama, 'Taip password baru (sekurang-kurangnya 6 aksara):', ui.ButtonSet.OK_CANCEL);
   if (r.getSelectedButton() !== ui.Button.OK) return;
-  var p = r.getResponseText().trim();
-  if (p.length < 6) { ui.alert('Password terlalu pendek. Tiada apa yang ditukar.'); return; }
+  try { simpanPassword_(peranan, r.getResponseText()); } catch (x) { ui.alert(x.message); return; }
+  ui.alert('Password ' + nama + ' sudah ditetapkan.');
+}
+function simpanPassword_(peranan, p) {
+  p = String(p || '').trim();
+  if (p.length < 6) throw new Error('Password terlalu pendek. Guna sekurang-kurangnya 6 aksara. Tiada apa yang ditukar.');
   var props = PropertiesService.getScriptProperties();
-  var lain = peranan === 'admin' ? 'master' : 'admin';
-  if (padan_(p, props.getProperty('pw_' + lain))) { ui.alert('Password Admin dan Admin Master mesti berbeza. Tiada apa yang ditukar.'); return; }
+  ['admin', 'master', 'relief'].forEach(function (lain) {
+    if (lain !== peranan && padan_(p, props.getProperty('pw_' + lain))) throw new Error('Password ini sudah dipakai untuk peranan lain. Pilih yang berbeza. Tiada apa yang ditukar.');
+  });
   var garam = Utilities.getUuid();
   props.setProperty('pw_' + peranan, garam + ':' + hash_(garam + p));
-  props.setProperty('sesi', Utilities.getUuid()); // semua sesi lama tamat
-  ui.alert('Password ' + nama + ' sudah ditetapkan.');
+  // sesi lama tamat: untuk password relief, sesi relief sahaja
+  props.setProperty(peranan === 'relief' ? 'sesi_relief' : 'sesi', Utilities.getUuid());
 }
 
 // ---------- Website ----------
@@ -67,8 +76,9 @@ function doGet(e) {
 function doPost(e) {
   return jawab_(function () {
     var q = JSON.parse(e.postData.contents);
-    if (q.aksi === 'masuk') return masuk_(q.password);
+    if (q.aksi === 'masuk') return masuk_(q.password, q.untuk);
     var peranan = sesi_(q.token);
+    if (peranan === 'relief' && KERJA_RELIEF.indexOf(q.aksi) < 0) throw new Error('Password Relief Class tidak boleh buat perubahan ini.');
     if (q.aksi === 'draf') return { ok: true, draf: baca_('draf') || baca_('awam') };
     var kunci = LockService.getScriptLock();
     kunci.waitLock(20000);
@@ -80,8 +90,14 @@ function doPost(e) {
         simpan_('draf', data, peranan, q.data.masa);
         return awam_();
       }
-      if (q.aksi === 'jadualGuru') return jadualGuru_();
-      if (q.aksi === 'simpanJadualGuru') { simpanJadualGuru_(q.rows); return jadualGuru_(); }
+      if (q.aksi === 'jadualGuru') return jadualGuru_(peranan);
+      if (q.aksi === 'simpanJadualGuru') { simpanJadualGuru_(q.rows); return jadualGuru_(peranan); }
+      if (q.aksi === 'simpanGanti') { simpanGanti_(q.tarikh, q.rows || [], peranan); return awam_(); }
+      if (q.aksi === 'passwordRelief') {
+        if (peranan !== 'master') throw new Error('Hanya Admin Master boleh menukar password Relief Class.');
+        if (q.password) simpanPassword_('relief', q.password);
+        return { ok: true, ada: !!PropertiesService.getScriptProperties().getProperty('pw_relief') };
+      }
       if (q.aksi === 'simpanRelief') { simpanRelief_(q.tambah || [], q.buang || []); return { ok: true, relief: relief_() }; }
       if (q.aksi === 'simpanCuti') { simpanCuti_(q.tambah || [], q.buang || []); return { ok: true, cuti: cuti_() }; }
       if (q.aksi === 'tandaDiberi') { tandaDiberi_(q.rekod, q.cara); return { ok: true, email: senaraiEmail_() }; }
@@ -117,22 +133,29 @@ function padan_(p, simpanan) {
   var i = simpanan.indexOf(':');
   return hash_(simpanan.slice(0, i) + p) === simpanan.slice(i + 1);
 }
-function masuk_(p) {
+// `untuk` = 'relief' bila masuk dari app Relief Class: password relief atau Admin Master sahaja (Admin biasa hanya jika password relief belum ada)
+function masuk_(p, untuk) {
   var props = PropertiesService.getScriptProperties(), cache = CacheService.getScriptCache();
   if (!props.getProperty('pw_admin') && !props.getProperty('pw_master')) throw new Error('Password belum ditetapkan. Buka Google Sheet, menu Duty Master.');
   var salah = Number(cache.get('salah') || 0);
   if (salah >= 10) throw new Error('Terlalu banyak cubaan salah. Cuba lagi selepas 10 minit.');
   p = String(p || '');
-  var peranan = padan_(p, props.getProperty('pw_master')) ? 'master' : padan_(p, props.getProperty('pw_admin')) ? 'admin' : null;
+  var relief = untuk === 'relief' && props.getProperty('pw_relief');
+  var peranan = padan_(p, props.getProperty('pw_master')) ? 'master' : relief ? (padan_(p, relief) ? 'relief' : null) : padan_(p, props.getProperty('pw_admin')) ? 'admin' : null;
   if (!peranan) { cache.put('salah', String(salah + 1), 600); return { ok: true, peranan: null }; }
   cache.remove('salah');
   var token = Utilities.getUuid() + Utilities.getUuid();
-  cache.put('t_' + token, peranan + ':' + (props.getProperty('sesi') || ''), SESI_SAAT);
+  cache.put('t_' + token, peranan + ':' + sesiKini_(peranan), SESI_SAAT);
+  if (untuk === 'relief') return { ok: true, peranan: peranan, token: token };
   return { ok: true, peranan: peranan, token: token, draf: baca_('draf') || baca_('awam') };
+}
+function sesiKini_(peranan) {
+  var props = PropertiesService.getScriptProperties();
+  return (props.getProperty('sesi') || '') + (peranan === 'relief' ? '/' + (props.getProperty('sesi_relief') || '') : '');
 }
 function sesi_(token) {
   var v = token && CacheService.getScriptCache().get('t_' + token);
-  var sah = v && v.slice(v.indexOf(':') + 1) === (PropertiesService.getScriptProperties().getProperty('sesi') || '');
+  var sah = v && v.slice(v.indexOf(':') + 1) === sesiKini_(v.slice(0, v.indexOf(':')));
   if (!sah) { var x = new Error('Sesi admin sudah tamat. Sila log keluar dan masuk semula.'); x.sesiTamat = true; throw x; }
   return v.slice(0, v.indexOf(':'));
 }
@@ -200,6 +223,25 @@ function semak_(d) {
   });
   return d;
 }
+// Pengganti duty untuk satu tarikh sahaja. Jadual biasa, giliran Arrival, cuti dan draf tidak disentuh.
+function simpanGanti_(tarikh, rows, peranan) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(tarikh)) throw new Error('Tarikh tidak lengkap.');
+  var d = baca_('awam'), ada = {}, guru = {};
+  if (!d) throw new Error('Jadual duty belum ada.');
+  d.teachers.forEach(function (t) { guru[t.id] = 1; });
+  d.slots = d.slots.filter(function (s) {
+    ada[s.id] = 1;
+    var k = s.id.split('|');
+    return !(k[0] === 'ganti' && k[1] !== 'giliran' && k[1] !== 'cuti' && k[2] === tarikh);
+  });
+  rows.forEach(function (s) {
+    var k = String(s.id).split('|');
+    if (k.length !== 4 || k[0] !== 'ganti' || k[1] === 'giliran' || k[1] === 'cuti' || !ada[k[1]] || k[2] !== tarikh || s.date !== tarikh ||
+      !KATEGORI[s.categoryId] || !HARI[s.day] || !Array.isArray(s.teacherIds) || s.teacherIds.length !== 1 || !guru[s.teacherIds[0]]) throw new Error('Pengganti duty tidak lengkap. Tiada apa yang disimpan.');
+    d.slots.push(s);
+  });
+  simpan_('awam', d, peranan, d.masa);
+}
 function simpan_(set, d, peranan, masa) {
   var tab = TAB[set], id = {};
   // Tetapan hanya boleh ditukar oleh Admin Master
@@ -240,11 +282,11 @@ function tulis_(nama, kepala, baris) {
 
 // ---------- Jadual waktu guru dan email ----------
 // Hanya admin yang sudah masuk boleh membaca bahagian ini. Alamat email tidak dihantar ke website.
-function jadualGuru_() {
+function jadualGuru_(peranan) {
   var rows = baris_(TAB_WAKTU).map(function (r) {
     return { id: r[9], nama: r[1], hari: r[2], waktu: r[3], mula: r[4], tamat: r[5], subjek: r[6], kelas: r[7], bilik: r[8] };
   }).filter(function (r) { return r.nama; });
-  return { ok: true, rows: rows, relief: relief_(), cuti: cuti_(), email: senaraiEmail_() };
+  return { ok: true, rows: rows, relief: relief_(), cuti: cuti_(), email: peranan === 'relief' ? {} : senaraiEmail_() };
 }
 // Relief kelas: semua disimpan, 60 hari terakhir dihantar kepada admin untuk kira giliran
 function dari_() { return Utilities.formatDate(new Date(Date.now() - 60 * 864e5), 'Asia/Kuala_Lumpur', 'yyyy-MM-dd'); }

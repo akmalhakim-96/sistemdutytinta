@@ -1177,7 +1177,7 @@
           : o,
     );
   const saveDuties = async (d, want) => {
-    const [live, { draf }] = await Promise.all([call(), post("draf")]);
+    const live = await call();
     const { teachers, slots, settings, masa } = live.state;
     const mine = (s) => {
       const [, slot, on] = s.id.split("|");
@@ -1201,6 +1201,13 @@
         group: `Ganti ${o ? o.name : ""}${kind ? " jenis:" + kind[1] : ""}`,
       };
     });
+    try {
+      return takeSite(await post("simpanGanti", { tarikh: d, rows }));
+    } catch (x) {
+      if (!/tidak dikenali/.test(x.message)) throw x;
+    }
+    // The script in the Sheet is an older one: publish the whole roster with the new rows in it
+    const { draf } = await post("draf");
     const next = await post("terbit", {
       data: {
         teachers,
@@ -1646,7 +1653,11 @@
     $("silap").hidden = true;
     work($("buka"), async () => {
       try {
-        const r = await call({ aksi: "masuk", password: $("pw").value });
+        const r = await call({
+          aksi: "masuk",
+          password: $("pw").value,
+          untuk: "relief",
+        });
         if (!r.peranan) throw new Error("Password salah.");
         token = r.token;
         try {

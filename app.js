@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V15";
+  const VERSION = "V16";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -4894,6 +4894,95 @@
         null,
         "Simpan dan terbitkan dahulu, kemudian tekan Susun Semua Duty kalau nak agih semula ikut mata baru. Password admin ditukar dalam Google Sheet, menu Duty Master.",
       ),
+    );
+  };
+
+  // The password of the Relief Class app. Saved at once, unlike the rest of Tetapan
+  const ReliefPasswordCard = () => {
+    const [state, setState] = D.useState("tunggu"), // tunggu, ada, belum or lama (the script in the Sheet is an older one)
+      [p, setP] = D.useState(""),
+      [busy, setBusy] = D.useState(false),
+      [note, setNote] = D.useState(null);
+    const ask = (password) =>
+      call({ aksi: "passwordRelief", token, ...(password && { password }) });
+    D.useEffect(() => {
+      ask().then(
+        (r) => setState(r.ada ? "ada" : "belum"),
+        (e) => {
+          if (/tidak dikenali/.test(e.message)) setState("lama");
+          else setNote({ bad: true, t: e.message });
+        },
+      );
+    }, []);
+    const save = async (e) => {
+      e.preventDefault();
+      setBusy(true);
+      setNote(null);
+      try {
+        await ask(p.trim());
+        setState("ada");
+        setP("");
+        setNote({
+          t: "Password Relief Class sudah ditukar. Sesiapa yang sedang guna app itu perlu masuk semula.",
+        });
+      } catch (x) {
+        setNote({ bad: true, t: x.message });
+      }
+      setBusy(false);
+    };
+    return h(
+      "section",
+      { className: "dm-rule dm-pwr md:col-span-2" },
+      h("h3", null, "Password Relief Class"),
+      state === "lama"
+        ? h(
+            "p",
+            null,
+            "Skrip dalam Google Sheet perlu dikemas kini dahulu. Buka Google Sheet, Extensions, Apps Script. Tampal Kod.gs yang baru, Save, kemudian Deploy, Manage deployments, Edit, New version.",
+          )
+        : h(
+            D.Fragment,
+            null,
+            h(
+              "p",
+              null,
+              state === "ada"
+                ? "Password sudah ada. Isi di bawah untuk menukarnya. Password Admin Master pun boleh buka Relief Class."
+                : state === "belum"
+                  ? "Belum ada password sendiri, jadi Relief Class masih guna password admin."
+                  : "Menyemak...",
+            ),
+            h(
+              "form",
+              { onSubmit: save },
+              h(
+                "label",
+                null,
+                "Password baru",
+                h("input", {
+                  type: "text",
+                  value: p,
+                  autoComplete: "off",
+                  autoCapitalize: "none",
+                  spellCheck: false,
+                  minLength: 6,
+                  required: true,
+                  onChange: (e) => setP(e.target.value),
+                }),
+              ),
+              h(
+                "button",
+                { type: "submit", disabled: busy || p.trim().length < 6 },
+                busy ? "Menyimpan..." : "Simpan password",
+              ),
+            ),
+          ),
+      note &&
+        h(
+          "p",
+          { role: "status", className: note.bad ? "salah" : "siap" },
+          note.t,
+        ),
     );
   };
 
@@ -10256,6 +10345,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                               key: "rules",
                               settings: rt,
                               onChange: fn,
+                            }),
+                            D.createElement(ReliefPasswordCard, {
+                              key: "pwr",
                             }),
                             x.jsxs("div", {
                               className: "space-y-6",
