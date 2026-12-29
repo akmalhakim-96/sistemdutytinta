@@ -455,6 +455,10 @@ window.JadualGuru = (() => {
             ? ""
             : s.level,
         masa: s.time,
+        // the Friday places everyone has are not counted
+        extra:
+          /\bpusing:L?\d/.test(s.group || "") ||
+          /ALL (FE)?MALE/i.test(s.level || ""),
       }))
       .sort(
         (a, b) =>
@@ -671,7 +675,7 @@ window.JadualGuru = (() => {
     let y = Y + 5 * R + 10;
     text(
       duties.length
-        ? `Duty seminggu (${duties.length})`
+        ? `Duty seminggu (${duties.filter((q) => !q.extra).length}${duties.some((q) => q.extra) ? ", tidak termasuk tambahan Jumaat" : ""})`
         : "Tiada duty minggu ini",
       10,
       y,

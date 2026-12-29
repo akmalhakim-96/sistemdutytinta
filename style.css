@@ -4586,3 +4586,5 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 .dm-adm{grid-template-columns:repeat(8,minmax(0,1fr))}
 @media(max-width:719px){.dm-jumaat .tiga{grid-template-columns:minmax(0,1fr)}.dm-jumaat .tiga .kump ul,.dm-jumaat .kump.luar ul{grid-template-columns:repeat(2,minmax(0,1fr))}.dm-adm{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:767px){body.dm-jumaat-on .dm-bot{display:none!important}}
+
+.dm-tambahan{width:fit-content;margin-bottom:12px;padding:5px 10px;border-radius:8px;background:#fff4d1;color:#6b4e00;font:700 12px/1.2 Figtree,sans-serif}

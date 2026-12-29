@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V21";
+  const VERSION = "V22";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -342,14 +342,17 @@
       from,
     );
   };
-  // ---- Friday: everyone has one duty there, taken in turns; the men are with the boys at prayers. Programmes are run by others ----
+  // ---- Friday: everyone has a place there, taken in turns; the men are with the boys at prayers. Programmes are run by others ----
   // The slots taken in turns have "pusing:1", "pusing:2", ... in their group for the women, "pusing:L1", "pusing:L2", ...
   // for the men, and "kira:ID*2,ID*1" for how often each
   // teacher had that duty in earlier rounds. A programme has "pic:" and who runs it. They have their own admin page,
   // are saved at once, and stay out of "Susun Semua Duty".
   const isTurn = (s) => /\bpusing:L?\d/.test(s.group || ""),
     forMen = (s) => /\bpusing:L/.test(s.group || ""),
-    isFriday = (s) => !isSub(s) && (isTurn(s) || s.categoryId === "program");
+    isFriday = (s) => !isSub(s) && (isTurn(s) || s.categoryId === "program"),
+    // on top of the ordinary duties: shown everywhere, but not in anyone's number of duties
+    isExtra = (s) => isFriday(s) || /ALL (FE)?MALE/i.test(s.level || ""),
+    counts = (s) => s.categoryId !== "arrival" && !isExtra(s);
   const putFriday = (slots, from) => {
     const live = new Map(from.filter(isFriday).map((s) => [s.id, s])),
       has = new Set(slots.map((s) => s.id));
@@ -1748,8 +1751,8 @@
         ? "Semua guru lelaki"
         : "Belum ada nama");
 
-  // "Semua guru lelaki" is a duty of every man, and "Semua guru perempuan" of every woman: for counting and for one
-  // person's own list, their names are put in
+  // "Semua guru lelaki" is for every man, and "Semua guru perempuan" for every woman: for one person's own list,
+  // their names are put in
   const fillAllOf = (slots, teachers) =>
     slots.map((s) => {
       const men = /ALL MALE/i.test(s.level),
@@ -1832,7 +1835,7 @@
         at: on.filter((s) => s.teacherIds.includes(t.id)).map((s) => s.time),
         week: slots.filter(
           (s) =>
-            s.categoryId !== "arrival" &&
+            counts(s) &&
             s.teacherIds.includes(t.id),
         ).length,
         times: subs.filter((g) => g.in === t.id).length,
@@ -3629,7 +3632,7 @@
           "Setiap slot cukup orang",
           short.map((s) => `${at(s)}, ${s.location}`),
         ),
-        line(one ? "3 atau 4 duty seminggu, tidak termasuk Arrival dan duty Jumaat yang semua orang buat" : "3 atau 4 duty seminggu, Arrival tidak dikira", [
+        line(one ? "3 atau 4 duty seminggu, tidak termasuk Arrival dan duty tambahan Jumaat" : "3 atau 4 duty seminggu, Arrival tidak dikira", [
           ...mine
             .filter((q) => q.n < 3 || q.n > 4)
             .map((q) => `${q.t.name} (${q.n})`),
@@ -3919,7 +3922,7 @@
           "p",
           { className: "lead" },
           (men ? `Bahagian ini untuk PIC, ${three[0].time}. ` : "") +
-            "Tekan Generate untuk pusing tugasan. Setiap cikgu dapat duty yang paling kurang dia buat setakat ini. Nak ubah sendiri? Tekan satu nama, kemudian tekan nama lain untuk tukar tempat.",
+            "Tugasan ini tambahan sahaja dan tidak masuk kiraan duty. Tekan Generate untuk pusing tugasan. Setiap cikgu dapat duty yang paling kurang dia buat setakat ini. Nak ubah sendiri? Tekan satu nama, kemudian tekan nama lain untuk tukar tempat.",
         ),
         h(
           "button",
@@ -8139,10 +8142,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
             jn
               .map((j) => ({
                 name: j.name,
-                duties: fillAllOf(_n, jn).filter(
-                  (Y) =>
-                    Y.teacherIds.includes(j.id) &&
-                    Y.categoryId !== "arrival",
+                duties: _n.filter(
+                  (Y) => Y.teacherIds.includes(j.id) && counts(Y),
                 ).length,
               }))
               .sort((j, Y) => Y.duties - j.duties),
@@ -8160,11 +8161,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
       const Ps = D.useMemo(
           () =>
             ir
-              ? fillAllOf(seen, jn).filter(
-                  (j) =>
-                    j.teacherIds.includes(ir) &&
-                    j.categoryId !== "arrival",
-                ).length
+              ? seen.filter((j) => j.teacherIds.includes(ir) && counts(j))
+                  .length
               : 0,
           [ir, seen, jn],
         ),
@@ -9828,7 +9826,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       D.createElement(Gerak.Ring, {
                                         key: ir,
                                         n: Ps,
-                                        limit: 6,
+                                        limit: 5,
                                       }),
                                     ],
                                   }),
@@ -9892,6 +9890,12 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       }),
                                     ],
                                   }),
+                                  isExtra(j) &&
+                                    D.createElement(
+                                      "div",
+                                      { className: "dm-tambahan" },
+                                      "Tambahan, tidak dikira",
+                                    ),
                                   subTag(j, ir, jn),
                                   j.date &&
                                     x.jsx("div", {
@@ -10060,8 +10064,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     D.createElement(Gerak.Tally, {
                       key: "beban",
                       list: Bl,
-                      limit: 6,
-                      note: "Merah bermaksud 6 duty atau lebih. Arrival tidak dikira.",
+                      limit: 5,
+                      note: "Merah bermaksud 5 duty atau lebih. Arrival dan duty tambahan Jumaat tidak dikira.",
                     }),
                   ],
                 }),
