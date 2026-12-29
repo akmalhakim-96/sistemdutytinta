@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V25";
+  const VERSION = "V26";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -2266,9 +2266,20 @@
       [cpick, setCpick] = D.useState({}), // class relief chosen by hand
       [memo, setMemo] = D.useState({}),
       [done, setDone] = D.useState("");
+    // Someone who is only in the timetable goes by a short name, the same one as in Relief Class
+    const plain = (n) => n.replace(/^(teacher|cikgu)\s+/i, ""),
+      inTable = {},
+      shorts = {},
+      taken0 = new Set(teachers.map((t) => t.name));
+    table.forEach((q) => (inTable[q.who] = plain(q.nama)));
+    Object.keys(inTable)
+      .filter((i) => i.startsWith("n:"))
+      .forEach((i) =>
+        taken0.add((shorts[i] = window.Nama.shortName(inTable[i], taken0))),
+      );
     const name = (i) =>
       String(i).startsWith("n:")
-        ? i.slice(2)
+        ? shorts[i] || i.slice(2)
         : (teachers.find((t) => t.id === i) || {}).name;
     const names = (l) => l.map(name).filter(Boolean).join(", ");
     const dm = (d) => d.split("-").reverse().slice(0, 2).join("/"),
@@ -2901,18 +2912,19 @@
             ...new Set([
               ...q.a.map(
                 (g) =>
-                  (name(g.id) || g.nama) + (g.waktu ? ` (${g.waktu})` : ""),
+                  (inTable[g.id] || name(g.id) || g.nama) +
+                  (g.waktu ? ` (${g.waktu})` : ""),
               ),
               ...q.c
                 .filter((g) => !q.a.some((a) => a.id === g.out))
-                .map((g) => g.outNama),
+                .map((g) => inTable[g.out] || g.outNama),
               ...q.l
                 .filter((g) => !q.a.some((a) => a.id === g.out))
-                .map((g) => name(g.out)),
+                .map((g) => inTable[g.out] || name(g.out)),
             ]),
           ],
           classes: q.c.map((g) => ({
-            out: g.outNama,
+            out: inTable[g.out] || g.outNama,
             cells: [
               `P${g.waktu}  ${J.show(g.mula)}-${J.show(g.tamat)}`,
               g.subjek,
@@ -2921,7 +2933,7 @@
             ],
           })),
           duties: q.l.map((g) => ({
-            out: name(g.out),
+            out: inTable[g.out] || name(g.out),
             cells: [
               g.s.time,
               DUTY_NAMES[g.s.categoryId],

@@ -790,7 +790,7 @@
         (x, y) =>
           (load[x] || 0) - (load[y] || 0) ||
           nk[x] - nk[y] ||
-          byId[x].full.localeCompare(byId[y].full),
+          byId[x].name.localeCompare(byId[y].name),
       );
       if (b) b.push(r.t);
     }
@@ -824,7 +824,8 @@
       ? l.slice(0, -1).join(", ") + " and " + l.at(-1)
       : l[0] || "";
   };
-  const shown = (r) => (byId[r.v] ? byId[r.v].full : r.v);
+  // The absent go by their name in the timetable, whoever stands in by the name they are called by
+  const shown = (r) => (byId[r.v] ? byId[r.v].name : r.v);
   const choice = (r) => {
     const o = (v, t, on) =>
       `<option value="${esc(v)}"${on ? " selected" : ""}>${esc(t)}</option>`;
@@ -837,16 +838,14 @@
       .map((i) =>
         o(
           i,
-          byId[i].full +
+          byId[i].name +
             (r.v === i
               ? ""
               : ` (${out.load[i] || 0} relief, ${out.nk[i]} kelas)`),
           r.v === i,
         ),
       )
-      .join(
-        "",
-      )}</select>${byId[r.v] && byId[r.v].full.length > 30 ? `<small>${esc(byId[r.v].full)}</small>` : ""}`;
+      .join("")}</select>`;
   };
   const sheet = (rows, duty) => {
     const cols = duty ? [18, 14, 11, 20, 37] : [16, 7, 9, 13, 42, 13],
@@ -1175,7 +1174,7 @@
       table(
         out.dut,
         ["Absent", "Time", "Duty", "Place", "Substitutes"],
-        [8, 48, 78, 106, 146, 202],
+        [8, 48, 76, 100, 156, 202],
         (r) => [
           `${J.show(r.t[0])} - ${J.show(r.t[1])}`,
           r.duty,
