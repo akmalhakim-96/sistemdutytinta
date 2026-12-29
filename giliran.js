@@ -35,10 +35,10 @@
   const hasDuty = (slots) => {
     const on = new Set(
       slots
-        // the Friday turns of the female teachers are done by nearly all of them, so they do not keep anyone from Arrival
+        // the Friday turns are done by everyone, so they do not keep anyone from Arrival
         .filter(
           (s) =>
-            s.categoryId !== "arrival" && !/\bpusing:\d/.test(s.group || ""),
+            s.categoryId !== "arrival" && !/\bpusing:L?\d/.test(s.group || ""),
         )
         .flatMap((s) => s.teacherIds.map((i) => i + s.day)),
     );

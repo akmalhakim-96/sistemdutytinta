@@ -688,8 +688,11 @@
                   ? ` (${lv})`
                   : ""),
               men:
-                strict &&
-                /name\s*taker/i.test([s.level, s.location, s.group].join(" ")),
+                /\bpusing:L/.test(s.group || "") ||
+                (strict &&
+                  /name\s*taker/i.test(
+                    [s.level, s.location, s.group].join(" "),
+                  )),
               // Friday, when the men are at prayers
               women: /\bpusing:\d/.test(s.group || ""),
               k: `d|${s.id}|${g.i}`,
