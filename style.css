@@ -4588,3 +4588,14 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 @media(max-width:767px){body.dm-jumaat-on .dm-bot{display:none!important}}
 
 .dm-tambahan{width:fit-content;margin-bottom:12px;padding:5px 10px;border-radius:8px;background:#fff4d1;color:#6b4e00;font:700 12px/1.2 Figtree,sans-serif}
+
+/* Kad DUTY lebih padat di telefon */
+@media(max-width:639px){
+ .dm-hero{padding:16px 16px 14px!important;gap:10px 8px!important;border-radius:22px}
+ .dm-hero h2{font-size:38px!important}.dm-hero h2+p{margin-top:4px!important;font-size:13.5px!important}
+ .dm-hero .g-cuaca{margin-top:6px;font-size:13.5px}.dm-hero .g-cuaca .g-gambar{width:20px;height:20px}
+ .dm-hero .g-besar svg{width:64px;height:64px}
+ .dm-hero .dm-now{gap:10px;margin-top:10px}.dm-hero .dm-now b{font-size:22px}.dm-hero .dm-now strong{font-size:14px}.dm-hero .dm-now span{font-size:12.5px}
+ .dm-hero .g-hari{padding:4px 0 0}.dm-hero .g-hari .jam{margin-top:8px;font-size:11.5px}
+ .dm-hero .dm-btns button{min-height:40px;font-size:12px!important;border-radius:12px!important}
+}
