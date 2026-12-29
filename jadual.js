@@ -8,6 +8,7 @@ window.JadualGuru = (() => {
     HARI = ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat"],
     DUTY = {
       kahfi: "Al-Kahfi",
+      program: "Program",
       breakfast: "Breakfast",
       playtime: "Play Time",
       zuhur: "Zuhur",

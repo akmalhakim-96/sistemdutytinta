@@ -4134,9 +4134,9 @@ body>div>img[src^="data:image/gif"]{display:inline!important}
 .dm-panel button:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}.dm-panel button:disabled{cursor:default}
 .dm-panel .foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}.dm-panel .foot button{background:#3f3f46;color:#fff;font-size:13px}.dm-panel .foot button:disabled{background:none;color:#a1a1aa;padding-left:0}.dm-panel .foot .del{background:none;color:#fca5a5}
 .dm-panel .foot span{margin-left:auto;font-size:12.5px;color:#a1a1aa}
-.dm-panel-on .dm-bar,.dm-ganti-on .dm-bar,.dm-jadual-on .dm-bar{display:none!important}
+.dm-panel-on .dm-bar,.dm-ganti-on .dm-bar,.dm-jumaat-on .dm-bar,.dm-jadual-on .dm-bar{display:none!important}
 @media(max-width:719px){.dm-panel{padding:20px;border-radius:26px}.dm-panel ol{grid-template-columns:1fr;gap:10px}.dm-panel li{padding:16px}.dm-panel li p{margin:8px 0 12px}.dm-panel .foot span{margin-left:0;width:100%}}
-@media(max-width:767px){body.dm-panel-on .dm-bot,body.dm-ganti-on .dm-bot{bottom:16px!important}body.dm-panel-on .dm-up,body.dm-ganti-on .dm-up{bottom:78px!important}}
+@media(max-width:767px){body.dm-panel-on .dm-bot,body.dm-ganti-on .dm-bot,body.dm-jumaat-on .dm-bot{bottom:16px!important}body.dm-panel-on .dm-up,body.dm-ganti-on .dm-up,body.dm-jumaat-on .dm-up{bottom:78px!important}}
 /* preview bar: one bar stays on screen, not two on top of each other */
 .dm-prev~header{position:relative!important}
 .dm-prev{font:600 14px/1.4 Figtree,sans-serif!important;padding:10px 16px!important}.dm-prev button{min-height:42px;font:700 13px/1 Figtree,sans-serif!important;letter-spacing:0!important;text-transform:none!important;padding:0 16px!important}
@@ -4569,3 +4569,20 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 @media(prefers-reduced-motion:reduce){.dm-bot img{animation:none!important}}
 
 .dm-ganti .dm-relief{color:#1550ad;font-weight:700;text-decoration:underline;text-underline-offset:3px;display:inline-block;padding:8px 0}
+
+/* Admin: Duty Jumaat */
+.dm-jumaat .bantu{margin:14px 0 0;font:600 14px/1.5 Figtree,sans-serif;color:#3f3f46}
+.dm-jumaat .tiga{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.dm-jumaat .kump{padding:16px;border-radius:18px;background:#edf3fa}.dm-jumaat .kump.luar{margin-top:14px;background:#f4f4f5}
+.dm-jumaat .kump h4{display:flex;justify-content:space-between;gap:10px;margin:0}.dm-jumaat .kump h4 em{flex:none;font-style:normal;font-weight:600;font-size:13px;color:#52525b}
+.dm-jumaat .kump p{margin:2px 0 12px;font:500 13.5px/1.45 Figtree,sans-serif;color:#52525b}
+.dm-jumaat .kump ul{display:grid;gap:8px;list-style:none;margin:0;padding:0}.dm-jumaat .kump.luar ul{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.dm-jumaat .kump li button{width:100%;padding:8px 12px;border-color:#a1a1aa;color:#0a1f3d;font-size:15px;text-align:left}
+.dm-jumaat .kump li small{display:block;margin-top:3px;font:500 12.5px/1.3 Figtree,sans-serif;color:#52525b}
+.dm-jumaat .kump li button.baru{border-color:#1457b0}.dm-jumaat .kump li button[aria-pressed=true]{background:#1457b0;border-color:#1457b0;color:#fff}.dm-jumaat .kump li button[aria-pressed=true] small{color:#fff}
+.dm-jumaat button.sini{width:100%;margin-top:10px;border:2px dashed #1457b0}
+.dm-jumaat .simpan{position:sticky;bottom:10px;z-index:5;display:flex;gap:10px;margin-top:16px;padding:10px;border-radius:18px;background:#fff;box-shadow:0 8px 28px #0a1f3d40}.dm-jumaat .simpan .go{flex:1;width:auto;margin:0}.dm-jumaat .simpan .alt{min-height:50px}
+.dm-jumaat .slot{padding:14px 0;border-top:1px solid #e4e4e7}.dm-jumaat .slot h4{margin:0 0 8px}
+.dm-adm{grid-template-columns:repeat(8,minmax(0,1fr))}
+@media(max-width:719px){.dm-jumaat .tiga{grid-template-columns:minmax(0,1fr)}.dm-jumaat .tiga .kump ul,.dm-jumaat .kump.luar ul{grid-template-columns:repeat(2,minmax(0,1fr))}.dm-adm{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:767px){body.dm-jumaat-on .dm-bot{display:none!important}}

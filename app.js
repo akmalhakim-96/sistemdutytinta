@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V19";
+  const VERSION = "V20";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -124,7 +124,7 @@
   const isSub = (s) => String(s.id).startsWith("ganti|");
   // The script behind the Sheet only knows the first six duties and drops rows of any other. A newer duty is
   // therefore written as Breakfast with "jenis:..." in the group column, and turned back here.
-  const NEWER = ["kahfi"],
+  const NEWER = ["kahfi", "program"],
     KIND = /\s*jenis:(\S+)/;
   const fromSheet = (s) => {
     const kind = (KIND.exec(s.group || "") || [])[1];
@@ -318,14 +318,15 @@
   };
   const publish = async (v) => {
     accept(await call(), true); // first take in replacements another admin has just made
-    const plan = putRight(roster.plan, v.slots, v.teachers);
+    const slots = putFriday(v.slots, roster.slots),
+      plan = putRight(roster.plan, slots, v.teachers);
     accept(
       await call({
         aksi: "terbit",
         token,
         data: {
           teachers: v.teachers,
-          slots: withSubs(v.slots, v.teachers, { ...roster, plan }),
+          slots: withSubs(slots, v.teachers, { ...roster, plan }),
           settings: v.settings,
           masa: v.publishedAt,
         },
@@ -336,8 +337,68 @@
   // The same slots with the Arrival ones taken from `from`
   const putArrival = (slots, from) => {
     const arrival = (s) => s.categoryId === "arrival" && !isSub(s);
-    return [...from.filter(arrival), ...slots.filter((s) => !arrival(s))];
+    return putFriday(
+      [...from.filter(arrival), ...slots.filter((s) => !arrival(s))],
+      from,
+    );
   };
+  // ---- Friday, when the men are at prayers: duties that the female teachers take in turns, and programmes run by others ----
+  // The slots taken in turns have "pusing:1", "pusing:2", ... in their group, and "kira:ID*2,ID*1" for how often each
+  // teacher had that duty in earlier rounds. A programme has "pic:" and who runs it. They have their own admin page,
+  // are saved at once, and stay out of the weekly count and of "Susun Semua Duty".
+  const isTurn = (s) => /\bpusing:\d/.test(s.group || ""),
+    isFriday = (s) => !isSub(s) && (isTurn(s) || s.categoryId === "program");
+  const putFriday = (slots, from) => {
+    const live = new Map(from.filter(isFriday).map((s) => [s.id, s])),
+      has = new Set(slots.map((s) => s.id));
+    return [
+      ...slots.map((s) => live.get(s.id) || s),
+      ...[...live.values()].filter((s) => !has.has(s.id)),
+    ];
+  };
+  // Work on the other duties only, and put the result back between the Friday ones
+  const besideFriday = (slots, make) => {
+    const out = make(slots.filter((s) => !isFriday(s)));
+    if (!out) return out;
+    const by = new Map(out.slots.map((s) => [s.id, s]));
+    return { ...out, slots: slots.map((s) => by.get(s.id) || s) };
+  };
+  const turnsOf = (slots) =>
+    slots
+      .filter(isTurn)
+      .sort(
+        (a, b) =>
+          /pusing:(\d+)/.exec(a.group)[1] - /pusing:(\d+)/.exec(b.group)[1],
+      );
+  const DONE = /\s*kira:(\S*)/;
+  const doneIn = (s) =>
+    Object.fromEntries(
+      ((DONE.exec(s.group || "") || [])[1] || "")
+        .split(",")
+        .filter(Boolean)
+        .map((q) => q.split("*"))
+        .map(([i, n]) => [decodeURIComponent(i), +n || 0]),
+    );
+  const setDone = (s, done) => ({
+    ...s,
+    group:
+      String(s.group || "").replace(DONE, "") +
+      " kira:" +
+      Object.keys(done)
+        .filter((i) => done[i])
+        .map((i) => encodeURIComponent(i) + "*" + done[i])
+        .join(","),
+  });
+  const PIC = /\s*pic:(\S+)/;
+  const picOf = (s) =>
+    ((PIC.exec(s.group || "") || [])[1] || "").replace(/_/g, " ");
+  const setPic = (s, who) => ({
+    ...s,
+    group: (
+      String(s.group || "").replace(PIC, "") +
+      (who.trim() ? " pic:" + who.trim().replace(/\s+/g, "_") : "")
+    ).trim(),
+  });
   // Change the replacements, Arrival turns or holidays at once: `change` takes the roster and gives the parts that are new.
   // The weekly roster stays as published, and an unpublished draft is put back.
   const saveLive = async (change) => {
@@ -496,6 +557,7 @@
   };
   const DUTY_WORDS = {
     kahfi: /kahfi|kahf|kafi/,
+    program: /program|karakter|teen ?talk/,
     arrival: /arrival|pagi|sampai/,
     breakfast: /breakfast|sarapan/,
     playtime: /play ?time|main|rehat/,
@@ -510,6 +572,7 @@
     playtime: "Play Time",
     zuhur: "Zuhur",
     lunch: "Lunch",
+    program: "Program",
     dismissal: "Dismissal",
   };
   const helper = (text) => {
@@ -636,7 +699,9 @@
         String((settings || {})["peraturan_" + k] || RULES[k]),
       ]),
     ));
-  const mayDo = (s, t) => rules.lelaki !== "ya" || !menOnly(s) || isMan(t);
+  // The Friday turns are for female teachers, since the men are at prayers
+  const mayDo = (s, t) =>
+    isTurn(s) ? !isMan(t) : rules.lelaki !== "ya" || !menOnly(s) || isMan(t);
   // Play Time for the lower level has a man and a woman together where possible
   const needsBoth = (s) =>
     rules.campur === "ya" &&
@@ -1263,6 +1328,7 @@
       "playtime",
       "zuhur",
       "lunch",
+      "program",
       "dismissal",
     ].map((id) => {
       const l = slots.filter(
@@ -1672,11 +1738,12 @@
     return t ? h("span", { className: "dm-chip " + s }, t) : null;
   };
   const emptyLabel = (s) =>
-    /ALL FEMALE/i.test(s.level)
+    picOf(s) ||
+    (/ALL FEMALE/i.test(s.level)
       ? "Semua guru perempuan"
       : /ALL MALE/i.test(s.level)
         ? "Semua guru lelaki"
-        : "Belum ada nama";
+        : "Belum ada nama");
 
   // Names in a slot, with whom a replacement stands in for
   const namesOf = (s, name) =>
@@ -1745,7 +1812,10 @@
         t,
         at: on.filter((s) => s.teacherIds.includes(t.id)).map((s) => s.time),
         week: slots.filter(
-          (s) => s.categoryId !== "arrival" && s.teacherIds.includes(t.id),
+          (s) =>
+            s.categoryId !== "arrival" &&
+            !isFriday(s) &&
+            s.teacherIds.includes(t.id),
         ).length,
         times: subs.filter((g) => g.in === t.id).length,
         order: order(t.id, date),
@@ -3022,7 +3092,11 @@
           h(
             "label",
             null,
-            menOnly(r.s) ? "Diganti oleh (lelaki)" : "Diganti oleh",
+            menOnly(r.s)
+              ? "Diganti oleh (lelaki)"
+              : isTurn(r.s)
+                ? "Diganti oleh (perempuan)"
+                : "Diganti oleh",
             h(
               "select",
               {
@@ -3477,7 +3551,7 @@
       clash = classClash(rows),
       name = (i) => (teachers.find((t) => t.id === i) || {}).name || "?",
       yearly = Turns.daysOf(roster.plan).length > 0,
-      duty = slots.filter((s) => s.categoryId !== "arrival"),
+      duty = slots.filter((s) => s.categoryId !== "arrival" && !isFriday(s)),
       at = (s) => `${HARI_BM[s.day]} ${DUTY_NAMES[s.categoryId]}`,
       nt = duty.filter(menOnly),
       mine = teachers.map((t) => {
@@ -3493,7 +3567,7 @@
       days = teachers.flatMap((t) =>
         DAYS.filter(
           (d) =>
-            (yearly ? duty : slots).filter(
+            (yearly ? duty : slots.filter((s) => !isFriday(s))).filter(
               (s) => s.day === d && s.teacherIds.includes(t.id),
             ).length > 1,
         ).map((d) => `${t.name} (${HARI_BM[d]})`),
@@ -3607,6 +3681,11 @@
       "Arrival & cuti",
       "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4",
     ],
+    [
+      "jumaat",
+      "Duty Jumaat",
+      "M20 11a8 8 0 0 0-14.500-4M4 4v4h4M4 13a8 8 0 0 0 14.500 4M20 20v-4h-4",
+    ],
     ["jadual", "Jadual guru", "M4 4h16v16H4zM4 9h16M9 9v11M14.5 9v11"],
     [
       "slots",
@@ -3660,6 +3739,372 @@
         { type: "button", className: "out", onClick: onLeave },
         icon("M9 21H5V3h4M16 17l5-5-5-5M21 12H9"),
         h("span", null, "Log keluar"),
+      ),
+    );
+  };
+
+  // ---- Admin: the Friday duties of the female teachers, by hand or by turns ----
+  const FridayPanel = ({ slots, teachers, now, onSaved }) => {
+    const three = turnsOf(slots),
+      programmes = slots.filter((s) => s.categoryId === "program"),
+      saved = three.map((s) => s.teacherIds),
+      done = three.map(doneIn),
+      known = canon(slots.filter(isFriday)),
+      women = teachers.filter((t) => !isMan(t)),
+      name = (i) => (teachers.find((t) => t.id === i) || {}).name || "?",
+      byName = (a, b) => name(a).localeCompare(name(b));
+    const [show, setShow] = D.useState(null), // { groups, tried } while something is not saved yet
+      [pick, setPick] = D.useState(""),
+      [busy, setBusy] = D.useState(false),
+      [note, setNote] = D.useState(""),
+      [spots, setSpots] = D.useState(null);
+    D.useEffect(() => {
+      document.body.classList.add("dm-jumaat-on");
+      return () => document.body.classList.remove("dm-jumaat-on");
+    }, []);
+    if (!three.length)
+      return h(
+        "section",
+        { className: "dm-ganti" },
+        h("h3", null, "Duty Jumaat cikgu perempuan"),
+        h("p", { className: "lead" }, "Slot duty Jumaat belum ada."),
+      );
+    const groups = show ? show.groups : saved,
+      spun = !!show && show.tried.length > 0,
+      rest = women
+        .map((t) => t.id)
+        .filter((i) => !groups.some((l) => l.includes(i))),
+      title = (s) =>
+        `${DUTY_NAMES[s.categoryId]}${s.level ? " " + s.level : ""}`,
+      dirty = !!show && (spun || canon(show.groups) !== canon(saved));
+    const plus = (count, l) => {
+      const c = { ...count };
+      l.forEach((i) => (c[i] = (c[i] || 0) + 1));
+      return c;
+    };
+    // what each one will have had once this is saved
+    const past = spun ? done.map((c, k) => plus(c, saved[k])) : done,
+      total = past.map((c, k) => plus(c, groups[k]));
+    const change = (next) => {
+      setNote("");
+      setPick("");
+      setShow({ tried: show ? show.tried : [], groups: next });
+    };
+    // Tap one name, then another: the two trade places. `k` is the group, 3 in a row and after them those without a turn.
+    const all = [...groups, rest],
+      tap = (i) => {
+        setNote("");
+        if (!pick || pick === i) return setPick(pick ? "" : i);
+        const put = (l) =>
+          l.map((q) => (q === pick ? i : q === i ? pick : q));
+        if (rest.includes(pick) && rest.includes(i)) return setPick(i);
+        change(groups.map(put));
+      },
+      move = (k) =>
+        change(
+          groups.map((l, n) => [
+            ...l.filter((q) => q !== pick),
+            ...(n === k ? [pick] : []),
+          ]),
+        );
+    const spin = () => {
+      const tried = [...(show ? show.tried : []), groups],
+        // rounds that were only looked at count while choosing, but are not kept
+        seen = [
+          ...(spun ? [saved] : []),
+          ...(spun ? tried.slice(1) : tried),
+        ];
+      setNote("");
+      setPick("");
+      setShow({
+        tried,
+        groups: Turns.rotate(
+          groups,
+          done.map((c, k) => seen.reduce((q, g) => plus(q, g[k]), c)),
+        ),
+      });
+    };
+    const save = async (build, said) => {
+      setBusy(true);
+      setNote("");
+      try {
+        await saveLive((r) => {
+          if (canon(r.slots.filter(isFriday)) !== known)
+            throw new Error(
+              "Duty Jumaat baru sahaja diubah di tempat lain. Muat semula halaman ini dahulu.",
+            );
+          return { slots: r.slots.map(build) };
+        });
+        onSaved(roster.slots);
+        const again = roster.subs.some(
+          (g) => g.date >= now.date && three.some((s) => s.id === g.slotId),
+        );
+        setNote(
+          said +
+            (again
+              ? " Ada cikgu ganti untuk Jumaat akan datang. Semak semula di halaman Cikgu ganti."
+              : ""),
+        );
+        return true;
+      } catch (e) {
+        await uiAlert("Tidak dapat disimpan: " + e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const keep = async () => {
+      const ok = await save((s) => {
+        const k = three.findIndex((q) => q.id === s.id);
+        return k < 0
+          ? s
+          : setDone(
+              { ...s, teacherIds: groups[k], need: groups[k].length },
+              past[k],
+            );
+      }, "Sudah disimpan. Semua cikgu nampak susunan baru ini.");
+      if (ok) {
+        setShow(null);
+        setPick("");
+      }
+    };
+    // ---- time, place and who runs a programme ----
+    const list =
+        spots ||
+        [...three, ...programmes].map((s) => ({
+          id: s.id,
+          time: s.time,
+          location: s.location,
+          level: s.level || "",
+          pic: picOf(s),
+          prog: s.categoryId === "program",
+          title: title(s),
+        })),
+      setSpot = (n, k, v) =>
+        setSpots(list.map((q, i) => (i === n ? { ...q, [k]: v } : q)));
+    const keepSpots = async () => {
+      if (list.some((q) => !q.location.trim() || !slotMins(q.time)))
+        return void uiAlert(
+          'Isi tempat dan masa setiap baris. Contoh masa: "12:30 pm - 1:00 pm".',
+        );
+      const ok = await save((s) => {
+        const q = list.find((z) => z.id === s.id);
+        if (!q) return s;
+        const n = {
+          ...s,
+          time: q.time.trim(),
+          location: q.location.trim(),
+          level: q.level.trim(),
+        };
+        return q.prog ? setPic(n, q.pic) : n;
+      }, "Masa dan tempat sudah disimpan.");
+      if (ok) setSpots(null);
+    };
+    const field = (label, value, set) =>
+      h(
+        "label",
+        null,
+        label,
+        h("input", {
+          type: "text",
+          value,
+          disabled: busy,
+          onChange: (e) => set(e.target.value),
+        }),
+      );
+    const from = pick ? all.findIndex((l) => l.includes(pick)) : -1;
+    const box = (k, head, sub) =>
+      h(
+        "div",
+        { key: k, className: "kump" + (k === three.length ? " luar" : "") },
+        h("h4", null, head, h("em", null, `${all[k].length} orang`)),
+        h("p", null, sub),
+        h(
+          "ul",
+          null,
+          [...all[k]].sort(byName).map((i) => {
+            const was = saved.findIndex((l) => l.includes(i)),
+              moved = dirty && was !== (k === three.length ? -1 : k);
+            return h(
+              "li",
+              { key: i },
+              h(
+                "button",
+                {
+                  type: "button",
+                  disabled: busy,
+                  "aria-pressed": pick === i,
+                  className: moved ? "baru" : "",
+                  onClick: () => tap(i),
+                },
+                name(i),
+                moved &&
+                  h(
+                    "small",
+                    null,
+                    was < 0
+                      ? "baru masuk"
+                      : "dari " +
+                          DUTY_NAMES[three[was].categoryId] +
+                          " " +
+                          three[was].time.split("-")[0].trim(),
+                  ),
+              ),
+            );
+          }),
+        ),
+        from >= 0 &&
+          from !== k &&
+          h(
+            "button",
+            {
+              type: "button",
+              className: "alt sini",
+              disabled: busy,
+              onClick: () => move(k),
+            },
+            k === three.length
+              ? `Keluarkan ${name(pick)}`
+              : `Pindahkan ${name(pick)} ke sini`,
+          ),
+      );
+    return h(
+      "div",
+      { className: "dm-cal dm-jumaat", "aria-busy": busy },
+      note && h("p", { className: "note ok", role: "status" }, note),
+      h(
+        "section",
+        { className: "dm-ganti" },
+        h("h3", null, "Duty Jumaat cikgu perempuan"),
+        h(
+          "p",
+          { className: "lead" },
+          "Tekan Generate untuk pusing tugasan. Setiap cikgu dapat duty yang paling kurang dia buat setakat ini. Nak ubah sendiri? Tekan satu nama, kemudian tekan nama lain untuk tukar tempat.",
+        ),
+        h(
+          "button",
+          { type: "button", className: "go", disabled: busy, onClick: spin },
+          spun ? "Generate sekali lagi" : "Generate giliran baru",
+        ),
+        h(
+          "p",
+          { className: "bantu", role: "status" },
+          pick
+            ? `${name(pick)} dipilih. Tekan nama lain untuk tukar tempat, atau pilih kumpulan baru.`
+            : dirty
+              ? "Belum disimpan. Cikgu lain masih nampak susunan lama."
+              : "Ini susunan yang semua cikgu nampak sekarang.",
+        ),
+        h(
+          "div",
+          { className: "tiga" },
+          three.map((s, k) => box(k, title(s), `${s.time}, ${s.location}`)),
+        ),
+        box(
+          three.length,
+          "Tiada duty Jumaat",
+          "Tekan nama di sini untuk masukkan dia ke dalam giliran.",
+        ),
+        dirty &&
+          h(
+            "div",
+            { className: "simpan" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "alt",
+                disabled: busy,
+                onClick: () => {
+                  setShow(null);
+                  setPick("");
+                },
+              },
+              "Batal",
+            ),
+            h(
+              "button",
+              { type: "button", className: "go", disabled: busy, onClick: keep },
+              busy ? "Menyimpan..." : "Simpan dan papar",
+            ),
+          ),
+        h(
+          "details",
+          { className: "rota" },
+          h("summary", null, "Berapa kali setiap cikgu"),
+          h(
+            "p",
+            null,
+            "Dikira setiap kali susunan hasil Generate disimpan, termasuk susunan di atas.",
+          ),
+          h(
+            "table",
+            null,
+            h(
+              "thead",
+              null,
+              h(
+                "tr",
+                null,
+                h("th", null, "Nama"),
+                three.map((s) =>
+                  h(
+                    "th",
+                    { key: s.id },
+                    `${DUTY_NAMES[s.categoryId]} ${s.time.split("-")[0].trim()}`,
+                  ),
+                ),
+              ),
+            ),
+            h(
+              "tbody",
+              null,
+              groups
+                .flat()
+                .sort(byName)
+                .map((i) =>
+                  h(
+                    "tr",
+                    { key: i },
+                    h("td", null, name(i)),
+                    total.map((c, k) => h("td", { key: k }, c[i] || 0)),
+                  ),
+                ),
+            ),
+          ),
+        ),
+        h(
+          "details",
+          { className: "rota" },
+          h("summary", null, "Masa, tempat dan program"),
+          list.map((q, n) =>
+            h(
+              "div",
+              { key: q.id, className: "slot" },
+              h("h4", null, q.title),
+              h(
+                "div",
+                { className: "row" },
+                field("Masa", q.time, (v) => setSpot(n, "time", v)),
+                field(q.prog ? "Nama program" : "Tempat", q.location, (v) =>
+                  setSpot(n, "location", v),
+                ),
+                field("Untuk", q.level, (v) => setSpot(n, "level", v)),
+                q.prog &&
+                  field("Oleh", q.pic, (v) => setSpot(n, "pic", v)),
+              ),
+            ),
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "go",
+              disabled: busy || !spots || dirty,
+              onClick: keepSpots,
+            },
+            dirty ? "Simpan susunan nama dahulu" : "Simpan masa dan tempat",
+          ),
+        ),
       ),
     );
   };
@@ -6045,6 +6490,11 @@
       },
       { id: "zuhur", name: "Zuhur Prayer", color: "bg-sky-100 border-sky-300" },
       {
+        id: "program",
+        name: "Program Jumaat",
+        color: "bg-emerald-100 border-emerald-300",
+      },
+      {
         id: "dismissal",
         name: "Dismissal Duty",
         color: "bg-amber-100 border-amber-300",
@@ -6971,7 +7421,7 @@ Lokasi: ${r}
             return;
           if (!guru) await guruLoad().catch(() => {});
           const table = (guru && guru.rows) || [],
-            j = susunDuty(Gt, Xt, table);
+            j = besideFriday(Gt, (l) => susunDuty(l, Xt, table));
           if (!j)
             return void uiAlert(
               "Guru tidak cukup untuk susunan ini. Tambah guru atau kurangkan slot.",
@@ -7012,7 +7462,7 @@ Lokasi: ${r}
         fillAll = async () => {
           if (!guru) await guruLoad().catch(() => {});
           const table = (guru && guru.rows) || [],
-            g = fillGaps(Gt, Xt, table),
+            g = besideFriday(Gt, (l) => fillGaps(l, Xt, table)),
             nm = (id) => (Xt.find((t) => t.id === id) || {}).name;
           const said = (q) =>
             `• ${HARI_BM[q.s.day]} ${DUTY_NAMES[q.s.categoryId]}, ${q.s.location}: ${nm(q.into)}${q.out ? ` (ambil alih daripada ${nm(q.out)})` : ""}`;
@@ -7464,6 +7914,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
               "playtime",
               "zuhur",
               "lunch",
+              "program",
               "dismissal",
             ],
             Le = ps.filter((je) => _n.some((yt) => yt.day === je)),
@@ -7519,7 +7970,13 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
               await aa();
               for (const Rn of ke) {
                 const or = Wf.find((bi) => bi.id === Rn),
-                  bn = dn.filter((bi) => bi.categoryId === Rn);
+                  bn = dn
+                    .filter((bi) => bi.categoryId === Rn)
+                    .sort(
+                      (a, b) =>
+                        (slotMins(a.time) || [9999])[0] -
+                        (slotMins(b.time) || [9999])[0],
+                    );
                 if (bn.length === 0) continue;
                 const Pr = `
             <div style="font-family: 'Inter', sans-serif; padding: 0 20px; width: 100%; box-sizing: border-box; background: white;">
@@ -7548,7 +8005,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                               const xi = jn.find((Ui) => Ui.id === Os);
                               return `<span style="display: inline-block; background: #eff6ff; color: #1e40af; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 12px; border: 1px solid #dbeafe;">${(xi == null ? void 0 : xi.name) || "N/A"}</span>`;
                             })
-                            .join("")}
+                            .join("") || (picOf(bi) && `<b>${picOf(bi).replace(/[<&]/g, "")}</b>`)}
                         </div>
                       </td>
                       <td style="padding: 15px; text-align: right;">
@@ -7641,7 +8098,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                 name: j.name,
                 duties: _n.filter(
                   (Y) =>
-                    Y.teacherIds.includes(j.id) && Y.categoryId !== "arrival",
+                    Y.teacherIds.includes(j.id) &&
+                    Y.categoryId !== "arrival" &&
+                    !isFriday(Y),
                 ).length,
               }))
               .sort((j, Y) => Y.duties - j.duties),
@@ -7661,7 +8120,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
             ir
               ? seen.filter(
                   (j) =>
-                    j.teacherIds.includes(ir) && j.categoryId !== "arrival",
+                    j.teacherIds.includes(ir) &&
+                    j.categoryId !== "arrival" &&
+                    !isFriday(j),
                 ).length
               : 0,
           [ir, seen],
@@ -9559,7 +10020,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       key: "beban",
                       list: Bl,
                       limit: 5,
-                      note: "Merah bermaksud 5 duty atau lebih. Arrival tidak dikira.",
+                      note: "Merah bermaksud 5 duty atau lebih. Arrival dan giliran Jumaat cikgu perempuan tidak dikira.",
                     }),
                   ],
                 }),
@@ -9627,6 +10088,16 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           qr && Rr(putArrival(qr, l));
                         },
                       }),
+                    M === "jumaat" &&
+                      D.createElement(FridayPanel, {
+                        slots: s,
+                        teachers: i,
+                        now,
+                        onSaved: (l) => {
+                          yr(putFriday(Gt, l));
+                          qr && Rr(putFriday(qr, l));
+                        },
+                      }),
                     M === "slots" &&
                       D.createElement(DraftPanel, {
                         changed: hl,
@@ -9660,7 +10131,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       x.jsx("div", {
                         className:
                           "bg-white p-8 rounded-[3rem] border border-zinc-200 shadow-xl space-y-10 animate-slide-up",
-                        children: Wf.filter((j) => j.id !== "arrival").map(
+                        children: Wf.filter((j) => !["arrival", "program"].includes(j.id)).map(
                           (j) =>
                             x.jsxs(
                               "div",
@@ -9772,7 +10243,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                   x.jsx("div", {
                                     className: "divide-y divide-zinc-50",
                                     children: Gt.filter(
-                                      (Y) => Y.categoryId === j.id,
+                                      (Y) => Y.categoryId === j.id && !isFriday(Y),
                                     ).map((Y) =>
                                       x.jsxs(
                                         "div",

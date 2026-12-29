@@ -13,6 +13,7 @@
     DUTY = {
       arrival: "Arrival",
       kahfi: "Al-Kahfi",
+      program: "Program",
       breakfast: "Breakfast",
       playtime: "Play Time",
       zuhur: "Zuhur",
@@ -689,6 +690,8 @@
               men:
                 strict &&
                 /name\s*taker/i.test([s.level, s.location, s.group].join(" ")),
+              // Friday, when the men are at prayers
+              women: /\bpusing:\d/.test(s.group || ""),
               k: `d|${s.id}|${g.i}`,
             };
           }),
@@ -705,6 +708,7 @@
             !p.post &&
             !(r.duty && p.out) &&
             !(r.men && !p.man) &&
+            !(r.women && p.man) &&
             !(r.duty ? st.noD : st.noK).includes(p.id) &&
             !busy[p.id].some((b) => cross(b, r.t)),
         )
@@ -851,7 +855,7 @@
         : ["Absent", "Lesson", "Subject", "Class", "Substitutes", "Note"];
     const cells = (r) =>
       duty
-        ? `<td>${J.show(r.t[0])} - ${J.show(r.t[1])}</td><td>${r.duty}</td><td>${esc(r.place)}${r.men ? "<small>lelaki sahaja</small>" : ""}</td><td class="sub">${choice(r)}</td>`
+        ? `<td>${J.show(r.t[0])} - ${J.show(r.t[1])}</td><td>${r.duty}</td><td>${esc(r.place)}${r.men ? "<small>lelaki sahaja</small>" : r.women ? "<small>perempuan sahaja</small>" : ""}</td><td class="sub">${choice(r)}</td>`
         : `<td class="n">${esc(r.p)}<small>${J.show(r.t[0])}</small></td><td>${esc(r.sub)}</td><td>${esc(r.kls)}${r.co.length ? `<small>bersama ${r.co.map((c) => esc(byId[c].name)).join(", ")}</small>` : ""}</td><td class="sub">${choice(r)}</td><td class="nota"><input data-n="${esc(r.k)}" aria-label="Nota" placeholder="Nota" value="${esc(noteOf(r))}"></td>`;
     return `<table class="${duty ? "duty" : ""}"><colgroup>${cols.map((w) => `<col style="width:${w}%">`).join("")}</colgroup><thead><tr>${heads.map((x) => `<th>${x}</th>`).join("")}</tr></thead>${[
       ...new Set(rows.map((r) => r.i)),

@@ -35,7 +35,11 @@
   const hasDuty = (slots) => {
     const on = new Set(
       slots
-        .filter((s) => s.categoryId !== "arrival")
+        // the Friday turns of the female teachers are done by nearly all of them, so they do not keep anyone from Arrival
+        .filter(
+          (s) =>
+            s.categoryId !== "arrival" && !/\bpusing:\d/.test(s.group || ""),
+        )
         .flatMap((s) => s.teacherIds.map((i) => i + s.day)),
     );
     return (id, date) => on.has(id + dayName(date));
@@ -338,7 +342,32 @@
     return { plan: out, other: e || "", was };
   };
 
+  // Duties that a group takes in turns. `now` is who has each duty, [[id, ...], ...], and `done` how often each one has had
+  // it, this round included, [{ id: n }, ...]. Gives the next round: as many people in each duty as now, everyone in the
+  // duty they have had least, and nobody in the same one twice running where that can be helped.
+  const rotate = (now, done) => {
+    const people = now.flat(),
+      seats = now.flatMap((l, k) => l.map(() => k)),
+      at = Object.fromEntries(now.flatMap((l, k) => l.map((i) => [i, k]))),
+      out = now.map(() => []);
+    if (!people.length) return out;
+    match(
+      people.map((i) => {
+        const had = done.map((c) => c[i] || 0),
+          low = Math.min(...had);
+        return seats.map(
+          (k) =>
+            100 * (had[k] - low) ** 2 +
+            (at[i] === k ? 150 : 0) +
+            Math.random() * 3,
+        );
+      }),
+    ).forEach((c, n) => out[seats[c]].push(people[n]));
+    return out;
+  };
+
   window.Giliran = {
+    rotate,
     DAYS,
     plus,
     dayName,
