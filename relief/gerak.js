@@ -244,7 +244,7 @@
       had = now;
     });
   };
-  fresh("chips", (x) => x.querySelector("[data-t]").dataset.t, pop);
+  fresh("chips", (x) => x.dataset.c, pop);
   fresh("arahan", (x) => x.querySelector("span").firstChild.data, rise);
   fresh("odd", (x) => x.textContent, rise);
   fresh("baru", (x) => x.textContent, rise);

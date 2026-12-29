@@ -1663,3 +1663,54 @@ td small {
 #lebih p {
   margin: 8px 0 0;
 }
+
+/* When someone is away, and what was read from a misspelt line */
+.chips li {
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 2px 0 8px 14px;
+  gap: 6px;
+}
+.chips li > span {
+  flex: 1 1 calc(100% - 60px);
+}
+.chips [data-x] {
+  order: 1;
+}
+.chips select,
+.chips .kira {
+  order: 2;
+  margin: 0;
+}
+.chips select {
+  width: auto;
+  min-height: 38px;
+  padding: 0 32px 0 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.chips select.separa,
+.chips select[data-e] {
+  background-color: #f9d65c;
+  border-color: #f9d65c;
+  color: #0a1f3d;
+}
+.chips .kira {
+  min-height: 38px;
+}
+@media (min-width: 700px) {
+  .chips li {
+    width: calc(50% - 4px);
+  }
+}
+#baca {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+#baca:empty {
+  display: none;
+}

@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V24";
+  const VERSION = "V25";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -1817,14 +1817,24 @@
     q.setUTCDate(q.getUTCDate() - ((q.getUTCDay() + 6) % 7));
     return q.toISOString().slice(0, 10);
   };
-  const standIns = (slots, subs, teachers, date, absent, order = () => []) => {
+  const standIns = (
+    slots,
+    subs,
+    teachers,
+    date,
+    absent,
+    order = () => [],
+    partly = new Set(),
+  ) => {
     const day = DAYS[new Date(date + "T00:00:00Z").getUTCDay() - 1],
       on = applySubs(slots, subs, null, date).filter(
         (s) => s.day === day && (s.categoryId !== "arrival" || s.date === date),
       ),
       away = new Set([
         ...absent,
-        ...subs.filter((g) => g.date === date).map((g) => g.out),
+        ...subs
+          .filter((g) => g.date === date && !partly.has(g.out))
+          .map((g) => g.out),
       ]);
     // a steady but date-dependent order for people who are otherwise equal
     const mix = (t) =>
@@ -2134,39 +2144,38 @@
         .trim();
       if (!line) continue;
       const item = /^(\d{1,2}\s*[.)]|[-•])\s*/.exec(line),
-        d = !item && /\b(\d{1,2})\s*[/.-]\s*(\d{1,2})\b/.exec(line);
+        d = !item && window.Masa.dateIn(line);
       if (d) {
-        const end = `-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`;
-        dated = `${d[1]}/${d[2]}`;
+        const end = `-${d[1].padStart(2, "0")}-${d[0].padStart(2, "0")}`;
+        dated = `${d[0]}/${d[1]}`;
         date = dates.find((q) => q.endsWith(end)) || "";
         continue;
       }
       if (!item && /relief|tidak hadir|absent|cuti hari|^tarikh/i.test(line))
         continue;
-      const full = line.slice(item ? item[0].length : 0),
-        p =
-          /\bp\s*(\d{1,2})(?:\s*(?:-|–|to|hingga|sampai)\s*p?\s*(\d{1,2}))?/i.exec(
-            full,
-          ),
-        part = p ? [+p[1], +(p[2] || p[1])].sort((a, b) => a - b) : null;
+      const {
+        part,
+        ask,
+        text: full,
+      } = window.Masa.read(line.slice(item ? item[0].length : 0));
       const w = (
         full
           .replace(
-            /^(t|c|s|u|tc|teacher|cikgu|cik|sir|ust|ustaz|ustzh|ustazah)\.?\s+/i,
+            /^(t|c|s|u|us|tc|teacher|cikgu|cik|puan|sir|ust|ustaz|ustzh|ustazah)\.?\s+/i,
             "",
           )
           .split(
-            /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|warded|rasmi|sick|demam|medical|annual|temu ?janji|appointment|check.?up|kecemasan|urgent)\b/i,
+            /\(|,|:|\s[-–]|[-–]\s|\b(?:time ?off|time ?slip|slip|personal|peribadi|umrah|haji|follow|f\/up|mc|cuti|emergency|el|al|sakit|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|warded|rasmi|sick|demam|medical|annual|temu ?janji|appointment|check.?up|kecemasan|urgent)\b/i,
           )[0]
           .match(/[A-Za-z']+/g) || []
       ).map(sound);
-      const label = full.split(/\(|\s[-–]/)[0].trim();
+      const label = full.split(/\(|,|\s[-–]|[-–]\s/)[0].trim();
       if (!w.length) {
         unknown.push(label || line);
         continue;
       }
       let who = "",
-        maybe = "",
+        maybe = [],
         sure = true;
       const one = whoIs(w.join(" "), people);
       if (one.ids.length === 1) {
@@ -2178,34 +2187,47 @@
         );
         if (inTable.length === 1) who = inTable[0].id;
         else {
-          const near = people.filter(
-            (q) =>
-              (w[0].length > 2 && q.key.startsWith(w[0])) ||
-              (w[0].length > 4 && q.key.length > 4 && oneOff(w[0], q.key)),
-          );
-          if (near.length === 1) {
-            // one letter off may well be someone else, so that is only asked, not marked away
-            if (near[0].key.startsWith(w[0])) who = near[0].id;
-            else maybe = near[0].id;
-            sure = false;
-          }
+          const near = people
+            .filter((q) => w[0].length > 2 && q.key.startsWith(w[0]))
+            .map((q) => q.id);
+          // spelt wrong: the nearest name, shown on the page for checking
+          const l = near.length
+            ? near
+            : window.Nama.nearest(w, [
+                ...people.map((q) => ({ id: q.id, s: [q.key], f: [] })),
+                ...extra.map((q) => ({ id: q.id, s: [], f: q.words })),
+              ]);
+          if (l.length === 1) who = l[0];
+          else maybe = l;
+          sure = false;
         }
       }
       if (!who) {
-        const m = teachers.find((t) => t.id === maybe);
-        unknown.push(label + (m ? ` (mungkin ${m.name}?)` : ""));
+        const m = maybe
+          .slice(0, 3)
+          .map((i) => (teachers.find((t) => t.id === i) || {}).name)
+          .filter(Boolean);
+        unknown.push(
+          label + (m.length ? ` (mungkin ${m.join(" atau ")}?)` : ""),
+        );
         continue;
       }
       const why = full
-        .slice(label.length)
-        .replace(/\(?\s*\bp\s*\d.*$/i, "")
-        .replace(/[()]/g, "")
-        .replace(/^[\s\-–:,]+|\s+$/g, "");
+        .slice(full.indexOf(label) + label.length)
+        .replace(/[()]/g, " ")
+        .replace(/(\s*,)+\s*/g, ", ")
+        .replace(/\s+/g, " ")
+        .replace(/^[\s\-–:,]+|[\s\-–:,]+$/g, "");
       const said =
-        /\b(time ?off|mc|cuti|emergency|el|al|sakit|half day|separuh hari|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|masuk|hospital|wad|warded|rasmi|sick|demam|medical|annual|temu ?janji|appointment|check.?up|kecemasan|urgent)\b.*/i.exec(
+        /\b(time ?off|time ?slip|slip|personal|peribadi|umrah|haji|mc|cuti|emergency|el|al|sakit|half day|separuh hari|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|masuk|hospital|wad|warded|rasmi|sick|demam|medical|annual|temu ?janji|appointment|check.?up|kecemasan|urgent)\b.*/i.exec(
           full.replace(/\(.*$/, ""),
         );
-      found.push({ who, part, why: why || (said ? said[0].trim() : "") });
+      found.push({
+        who,
+        part,
+        ask,
+        why: why || (said ? said[0].replace(/[\s,]+$/, "") : ""),
+      });
       if (!sure) unsure.push([label, who]);
     }
     return { found, unsure, unknown, date, dated };
@@ -2260,8 +2282,11 @@
       }
     });
     const gone = { ...goneHere };
+    const partly = {}; // saved as away for part of a date: { date: { id: part } }
     ((G && G.cuti) || []).forEach((g) => {
-      if (!g.waktu) gone[g.tarikh] = [...(gone[g.tarikh] || []), g.id];
+      const p = g.waktu && window.Masa.read(`x (${g.waktu})`).part;
+      if (p) (partly[g.tarikh] = partly[g.tarikh] || {})[g.id] = p;
+      else gone[g.tarikh] = [...(gone[g.tarikh] || []), g.id];
     });
     const forget = (d, id) => {
       const g = {
@@ -2295,11 +2320,11 @@
         Turns.weekly(roll, roster.plan, roster.cuti, Turns.weekOf(d)),
       slots = slotsOn(on);
     // Minutes someone away for some periods is gone; null when the bells are not known
-    const goneAt = (i) => {
-      if (!part[i]) return [0, 1440];
+    const goneAt = (i, p = part[i], d = day) => {
+      if (!p) return [0, 1440];
+      if (p.t) return p.t;
       const l = table.filter(
-        (q) =>
-          q.hari === day && +q.waktu >= part[i][0] && +q.waktu <= part[i][1],
+        (q) => q.hari === d && +q.waktu >= p[0] && +q.waktu <= p[1],
       );
       return l.length
         ? [
@@ -2312,6 +2337,24 @@
       const g = goneAt(i);
       return !g || !t || overlap(g, t);
     };
+    // Away for part of the date, and just then
+    const outThen = (i, d, t) => {
+      if (d === on && away.includes(i)) return isAway(i, t);
+      const p = (partly[d] || {})[i];
+      if (!p) return false;
+      const g = goneAt(i, p, dayOf(d));
+      return !g || !t || overlap(g, t);
+    };
+    // Those who are not there at all on the date on screen, and those who are there for part of it
+    const whole = [
+        ...away.filter((i) => !part[i]),
+        ...(gone[on] || []).filter((i) => !(away.includes(i) && part[i])),
+      ],
+      partOn = (d) =>
+        new Set([
+          ...Object.keys(partly[d] || {}),
+          ...(d === on ? away.filter((i) => part[i]) : []),
+        ]);
     const rows = applySubs(slots, subs, now, on)
       .filter(
         (s) => s.day === day && (s.categoryId !== "arrival" || s.date === on),
@@ -2351,7 +2394,8 @@
         ),
       counted = (i) =>
         tick[i] === undefined
-          ? isCounted(why[i]) && !(SICK.test(why[i] || "") && longMC(i))
+          ? !!(part[i] && part[i].t) ||
+            (isCounted(why[i]) && !(SICK.test(why[i] || "") && longMC(i)))
           : tick[i];
     const turns = (i, d) =>
       subs.filter((g) => g.in === i && weekOf(g.date) === weekOf(d)).length +
@@ -2400,8 +2444,9 @@
       subs,
       teachers,
       on,
-      [...away, ...(gone[on] || [])],
+      whole,
       order,
+      partOn(on),
     );
     // someone in class at that time cannot stand in
     const inClass = (i, d, t) =>
@@ -2419,6 +2464,7 @@
       people.filter(
         (f) =>
           !never.has(f.t.id) &&
+          !outThen(f.t.id, on, slotMins(s.time)) &&
           mayDo(s, f.t) &&
           !clash(s.time, f.at) &&
           !inClass(f.t.id, on, slotMins(s.time)) &&
@@ -2478,7 +2524,7 @@
       ).filter(
         (s) => s.day === day && (s.categoryId !== "arrival" || s.date === on),
       );
-    const absent = new Set([...away, ...(gone[on] || [])]);
+    const absent = new Set(whole);
     // Free in that period, on the date; those who have not stood in that week first, then fewest lately, then fewest classes that day
     const freeFor = (d, t, out, taken, skip, duties) =>
       staff
@@ -2487,6 +2533,7 @@
             i !== out &&
             !never.has(i) &&
             !skip.has(i) &&
+            !outThen(i, d, t) &&
             !/\(/.test(name(i) || "(") &&
             !inClass(i, d, t) &&
             !inRelief(i, d, t) &&
@@ -2660,6 +2707,7 @@
       setRead({
         ...r,
         ids: r.found.map((q) => q.who),
+        asks: r.found.filter((q) => q.ask),
         list: true,
         noTable: !table.length,
         dated: r.dated && !r.date ? r.dated : "",
@@ -2738,7 +2786,7 @@
               nama: name(i),
               sebab: why[i] || "",
               dikira: counted(i) ? "Ya" : "Tidak",
-              waktu: part[i] ? `P${part[i][0]}-P${part[i][1]}` : "",
+              waktu: window.Masa.say(part[i]),
             })),
             [],
           );
@@ -2851,9 +2899,16 @@
           title: `${HARI_BM[dayOf(q.d)]}, ${q.d.split("-").reverse().map(Number).join("/")}`,
           absent: [
             ...new Set([
-              ...q.a.map((g) => name(g.id) || g.nama),
-              ...q.c.map((g) => g.outNama),
-              ...q.l.map((g) => name(g.out)),
+              ...q.a.map(
+                (g) =>
+                  (name(g.id) || g.nama) + (g.waktu ? ` (${g.waktu})` : ""),
+              ),
+              ...q.c
+                .filter((g) => !q.a.some((a) => a.id === g.out))
+                .map((g) => g.outNama),
+              ...q.l
+                .filter((g) => !q.a.some((a) => a.id === g.out))
+                .map((g) => name(g.out)),
             ]),
           ],
           classes: q.c.map((g) => ({
@@ -2919,6 +2974,45 @@
         )
       );
     };
+    // The whole day, half of it, or some hours
+    const whenPick = (i) => {
+      const M = window.Masa,
+        p = part[i],
+        set = (v) => {
+          setPart({ ...part, [i]: v });
+          setPick({});
+          setCpick({});
+        },
+        box = (key, label, value, list, f) =>
+          h(
+            "select",
+            {
+              key,
+              value,
+              className: p ? "separa" : "",
+              disabled: !!busy,
+              "aria-label": label,
+              onChange: (e) => f(e.target.value),
+            },
+            list.map(([v, t]) => h("option", { key: v, value: v }, t)),
+          );
+      return [
+        box("k", `Bila ${name(i)} tiada`, M.kindOf(p), M.kinds(p), (v) =>
+          set(M.ofKind(v, p)),
+        ),
+        ...(M.kindOf(p) === "slip"
+          ? [0, 1].map((e) =>
+              box(
+                "t" + e,
+                `${name(i)} tiada ${e ? "hingga" : "dari"} pukul`,
+                p.t[e],
+                M.times(p.t[e]),
+                (v) => set(M.move(p, e, +v)),
+              ),
+            )
+          : []),
+      ];
+    };
     const idle = away.filter(
         (i) =>
           !rows.some((r) => r.i === i) && !lessons.some((q) => q.who === i),
@@ -2957,7 +3051,7 @@
           value: text,
           disabled: !!busy,
           placeholder:
-            "Relief 4/12\n1. TC Nama - mc\n2. Sir Nama time off (P1-P4)",
+            "Relief 4/12\n1. TC Nama - mc\n2. Sir Nama half day pagi\n3. Ust Nama time slip 9-11",
           onChange: (e) => setText(e.target.value),
         }),
       ),
@@ -3083,7 +3177,7 @@
         h(
           "p",
           { className: "note" },
-          "Tekan butang Dikira atau Tidak dikira pada setiap nama untuk pilih. Pilihan ini untuk giliran ganti; semua tetap dicarikan pengganti.",
+          "Tekan butang Dikira atau Tidak dikira pada setiap nama untuk pilih. Half day dan time slip dikira terus. Pilihan ini untuk giliran ganti; semua tetap dicarikan pengganti.",
         ),
       away.length > 0 &&
         h(
@@ -3093,10 +3187,11 @@
             h(
               "li",
               { key: i },
-              name(i) +
-                (part[i] ? ` (P${part[i][0]}-P${part[i][1]})` : "") +
-                (why[i] ? `, ${why[i]}` : ""),
+              h("span", null, name(i) + (why[i] ? `, ${why[i]}` : "")),
+              whenPick(i),
+              // half a day or a time slip always counts
               G &&
+                !(part[i] && part[i].t) &&
                 countToggle(
                   counted(i),
                   () => setTick({ ...tick, [i]: !counted(i) }),
@@ -3118,6 +3213,17 @@
               ),
             ),
           ),
+        ),
+      read &&
+        read.asks &&
+        read.asks.some((q) => away.includes(q.who) && !part[q.who]) &&
+        h(
+          "p",
+          { className: "note warn", role: "status" },
+          read.asks
+            .filter((q) => away.includes(q.who) && !part[q.who])
+            .map((q) => `${name(q.who)}: ${window.Masa.ASK[q.ask]}`)
+            .join(" "),
         ),
       away.some((i) => part[i] && !goneAt(i)) &&
         h(
@@ -3350,28 +3456,29 @@
                   (name(g.id) || g.nama) +
                     (g.waktu ? ` (${g.waktu})` : "") +
                     (g.sebab ? `, ${g.sebab}` : ""),
-                  countToggle(
-                    g.dikira !== "Tidak",
-                    async () => {
-                      setBusy("save");
-                      try {
-                        await keepLeave(
-                          [
-                            {
-                              ...g,
-                              dikira: g.dikira === "Tidak" ? "Ya" : "Tidak",
-                            },
-                          ],
-                          [],
-                        );
-                      } catch (e) {
-                        await uiAlert("Tidak dapat disimpan: " + e.message);
-                      } finally {
-                        setBusy("");
-                      }
-                    },
-                    g.nama,
-                  ),
+                  !/half day|:/i.test(g.waktu || "") &&
+                    countToggle(
+                      g.dikira !== "Tidak",
+                      async () => {
+                        setBusy("save");
+                        try {
+                          await keepLeave(
+                            [
+                              {
+                                ...g,
+                                dikira: g.dikira === "Tidak" ? "Ya" : "Tidak",
+                              },
+                            ],
+                            [],
+                          );
+                        } catch (e) {
+                          await uiAlert("Tidak dapat disimpan: " + e.message);
+                        } finally {
+                          setBusy("");
+                        }
+                      },
+                      g.nama,
+                    ),
                   h(
                     "button",
                     {
@@ -3511,10 +3618,12 @@
                         g.date,
                         [g.in, ...(gone[g.date] || [])],
                         order,
+                        partOn(g.date),
                       )
                         .filter(
                           (f) =>
                             mayDo(g.s, f.t) &&
+                            !outThen(f.t.id, g.date, slotMins(g.s.time)) &&
                             !clash(g.s.time, f.at) &&
                             !inClass(f.t.id, g.date, slotMins(g.s.time)) &&
                             !inRelief(f.t.id, g.date, slotMins(g.s.time)),

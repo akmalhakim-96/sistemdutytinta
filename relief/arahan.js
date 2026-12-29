@@ -2,7 +2,7 @@
    Read by fixed rules in the browser, so nothing is sent to an AI service. */
 "use strict";
 window.Arahan = (() => {
-  const { sound } = window.Nama;
+  const { sound, dist } = window.Nama;
   const NUM = {
     satu: 1,
     dua: 2,
@@ -61,6 +61,30 @@ window.Arahan = (() => {
       hit.push({ c: l[0], at });
       return " ".repeat(x.length);
     });
+    // A class that is not in the timetable is a typing mistake: the nearest one of the same year
+    t = t.replace(
+      /(\b(?:f|form|tingkatan|ting)\.?\s*)?\b(\d)\s?([a-z]{2,6})\b/gi,
+      (x, f, n, w, at) => {
+        if (
+          /^(am|pm|jam|hari|orang|kelas|dan|to|or|atau|sampai|hingga|dengan|pagi|petang|untuk|waktu|tak|tc|sir|ust|ustzh|kali|duty|relief)$/i.test(
+            w,
+          )
+        )
+          return x;
+        const l = classes.filter((c) => {
+          const m = /^(F?)\s*(\d)\s*(\S+)$/i.exec(c);
+          return (
+            m &&
+            !!m[1] === !!f &&
+            m[2] === n &&
+            dist(m[3].toLowerCase(), w.toLowerCase()) === 1
+          );
+        });
+        if (l.length !== 1) return x;
+        hit.push({ c: l[0], at });
+        return " ".repeat(x.length);
+      },
+    );
     return {
       list: [...new Set(hit.sort((a, b) => a.at - b.at).map((x) => x.c))],
       rest: t,
@@ -87,7 +111,7 @@ window.Arahan = (() => {
     return { ids: [...new Set(ids)], unsure };
   };
 
-  const read = (raw, { classes, find, exact, isAway }) => {
+  const read = (raw, { classes, find, exact, isAway, isPart }) => {
     const text = digits(raw.trim()),
       { list, rest } = classesIn(text, classes);
     let p = null,
@@ -114,6 +138,11 @@ window.Arahan = (() => {
     );
     const r = { text: raw.trim(), cls: list, who: ids, unsure, p, t };
     const away = ids.some(isAway);
+    // half day or time slip: that is somebody's absence, whatever else is said
+    const short = /half day|separuh hari|setengah hari|\bslip\b/i.test(
+      window.Masa.tidy("x " + raw),
+    );
+    if (short && ids.length && !list.length) return { ...r, kind: "cuti" };
     if (MERGE.test(text)) r.kind = "gabung";
     else if (CANCEL.test(text) && (list.length || away || /semua/i.test(text)))
       r.kind = "batal";
@@ -124,7 +153,8 @@ window.Arahan = (() => {
     )
       r.kind = "sibuk";
     else if (AWAY.test(text) && ids.length && !list.length) r.kind = "cuti";
-    else if (GIVE.test(text) && ids.some((i) => !isAway(i))) r.kind = "beri";
+    else if (GIVE.test(text) && ids.some((i) => !isAway(i) || isPart(i)))
+      r.kind = "beri";
     return r;
   };
   // Several instructions in one breath

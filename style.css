@@ -4599,3 +4599,7 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
  .dm-hero .g-hari{padding:4px 0 0}.dm-hero .g-hari .jam{margin-top:8px;font-size:11.5px}
  .dm-hero .dm-btns button{min-height:40px;font-size:12px!important;border-radius:12px!important}
 }
+
+.dm-ganti ul.chips[aria-label="Tidak hadir"] li{box-sizing:border-box;width:100%;padding:2px 0 8px 14px;gap:6px}.dm-ganti .chips li>span{flex:1 1 calc(100% - 60px)}.dm-ganti ul.chips[aria-label="Tidak hadir"] button:not(.kira){order:1;min-height:44px}.dm-ganti .chips select,.dm-ganti ul.chips[aria-label="Tidak hadir"] button.kira{order:2;margin:0}
+.dm-ganti .chips select{width:auto;min-height:40px;padding:0 10px;border:0;border-radius:14px;background:#fff;color:#7f1d1d;font:600 13px/1 Figtree,sans-serif}.dm-ganti .chips select.separa{background:#f9d65c;color:#0a1f3d}
+@media(min-width:700px){.dm-ganti ul.chips[aria-label="Tidak hadir"] li{width:calc(50% - 4px)}}

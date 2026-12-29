@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=7">
+<link rel="stylesheet" href="relief.css?v=8">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
@@ -28,9 +28,9 @@
 <main id="hari" hidden><aside>
 <section class="card"><h2>Siapa tidak hadir?</h2><p class="hint">Tampal senarai dari WhatsApp atau taip satu nama sebaris. Hasil terus keluar.</p>
 <label for="date">Tarikh</label><input id="date" type="date">
-<label for="names">Nama</label><textarea id="names" spellcheck="false" placeholder="1. TC Nama - mc&#10;2. Sir Nama time off (P1-P4)"></textarea>
+<label for="names">Nama</label><textarea id="names" spellcheck="false" placeholder="1. TC Nama - mc&#10;2. Sir Nama half day pagi&#10;3. Ust Nama time slip 9-11"></textarea>
 <label for="add">Atau pilih nama</label><select id="add"></select>
-<ul class="chips" id="chips" aria-label="Tidak hadir"></ul><div id="odd"></div></section>
+<ul class="chips" id="chips" aria-label="Tidak hadir"></ul><ul id="baca" role="status"></ul><div id="odd"></div></section>
 <section class="card"><h2>Arahan untuk hari ini</h2><p class="hint">Cakap atau taip apa yang berubah. Hanya untuk tarikh di atas.</p>
 <form id="arah"><textarea id="cakap" rows="2" aria-label="Arahan" placeholder="Gabung kelas 3 INV dengan 3 ENG P4"></textarea><button type="button" id="mic" aria-label="Cakap" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="go">Guna</button></form>
 <p id="jawab" class="warn" role="status" hidden></p><div id="tanya" hidden></div><ul id="arahan" aria-label="Arahan yang diguna"></ul>
@@ -56,14 +56,15 @@
 <section class="card"><h2>Semak jadual seorang cikgu</h2><label for="siapa">Cikgu</label><select id="siapa"></select><div id="lihat"></div></section></main>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
 <script src="../config.js?v=39"></script>
-<script src="../nama.js?v=39"></script>
+<script src="../nama.js?v=40"></script>
+<script src="../masa.js?v=1"></script>
 <script src="../jspdf.umd.min.js"></script>
 <script src="../jadual.js?v=39"></script>
 <script src="../giliran.js?v=40"></script>
 <script src="../agih.js?v=1"></script>
-<script src="arahan.js?v=1"></script>
-<script src="gerak.js?v=1"></script>
-<script src="relief.js?v=10"></script>
+<script src="arahan.js?v=2"></script>
+<script src="gerak.js?v=2"></script>
+<script src="relief.js?v=11"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

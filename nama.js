@@ -16,6 +16,48 @@ window.Nama = (() => {
       y = b.slice(i);
     return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y;
   };
+  // Typing mistakes between two words: letters missing, added, changed or swapped
+  const dist = (a, b) => {
+    const d = [...Array(a.length + 1)].map((_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++)
+      for (let j = 1; j <= b.length; j++) {
+        d[i][j] = Math.min(
+          d[i - 1][j] + 1,
+          d[i][j - 1] + 1,
+          d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+        );
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+          d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    return d[a.length][b.length];
+  };
+  // The nearest name to a misspelt one. `keys`: [{ id, s: words of the short name, f: words of the full name }]
+  // -> ids, nearest first; more than one when it could as well be the others
+  const nearest = (w, keys) => {
+    if (!w.length || w[0].length < 3) return [];
+    const fit = (k) => {
+      const one = (x, extra) => {
+        const d = dist(w[0], x),
+          r = d / Math.max(w[0].length, x.length);
+        return x.length > 2 && r <= 0.34 && (d <= 1 || x[0] === w[0][0])
+          ? r + extra
+          : 9;
+      };
+      return (
+        Math.min(
+          9,
+          ...k.s.map((x) => one(x, 0)),
+          ...k.f.map((x) => one(x, FORENAME.test(x) ? 9 : 0.1)),
+        ) - (w.slice(1).some((x) => k.f.includes(x)) ? 0.15 : 0)
+      );
+    };
+    const l = keys
+      .map((k) => ({ id: k.id, c: fit(k) }))
+      .filter((q) => q.c < 0.5)
+      .sort((a, b) => a.c - b.c);
+    return l.filter((q) => q.c < l[0].c + 0.05).map((q) => q.id);
+  };
   // Words that come before the name a teacher is called by
   const FORENAME =
     /^(siti|nur|nor|nurul|noor|wan|nik|muhammad|muhamad|mohammad|mohamad|mohamed|mohd|muhd|md|ahmad|abdul|putera|puteri|intan|ku|tengku|syed|sharifah|syarifah)$/i;
@@ -161,6 +203,8 @@ window.Nama = (() => {
     TITLES,
     sound,
     oneOff,
+    dist,
+    nearest,
     callNames,
     whoIs,
     matchAll,

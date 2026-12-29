@@ -5,7 +5,7 @@
   const $ = (i) => document.getElementById(i),
     J = window.JadualGuru,
     Turns = window.Giliran,
-    { sound, oneOff, callNames, whoIs, matchAll, shortName, SICK, isCounted } =
+    { sound, nearest, callNames, whoIs, matchAll, shortName, SICK, isCounted } =
       window.Nama;
   const esc = (s) =>
     String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -209,7 +209,7 @@
     ]);
   const noteOf = (r) => st.note[r.k] ?? r.nota ?? "";
   const filled = (r) => r.v !== "" && r.v !== NO;
-  const partOf = (g) => (g.part ? `P${g.part[0]}-P${g.part[1]}` : "");
+  const partOf = (g) => window.Masa.say(g.part);
   const open = (d) => {
     date = d;
     const mine = drafts()[d];
@@ -284,13 +284,12 @@
       const l = by(f);
       if (l.length) return { l, sure: l.length === 1 };
     }
-    return {
-      l: w[0].length > 3 ? by((k) => k.s.some((y) => oneOff(w[0], y))) : [],
-      sure: false,
-    };
+    // spelt wrong: the nearest name, shown on the page for checking
+    const l = nearest(w, keys);
+    return { l, sure: l.length === 1, guess: l.length === 1 };
   };
   const WHY =
-    /\(|,|:|\s[-–]|\b(?:time ?off|mc|cuti|emergency|kecemasan|el|al|sakit|sick|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|warded|demam|medical|annual|rasmi|temu ?janji|appointment|check.?up)\b/i;
+    /\(|,|:|\s[-–]|[-–]\s|\b(?:time ?off|time ?slip|slip|personal|peribadi|umrah|haji|follow|f\/up|mc|cuti|emergency|kecemasan|el|al|sakit|sick|half day|separuh|kursus|course|mesyuarat|meeting|bengkel|workshop|training|bersalin|maternity|hospital|masuk|wad|warded|demam|medical|annual|rasmi|temu ?janji|appointment|check.?up)\b/i;
   const readList = () => {
     const got = [],
       odd = [];
@@ -304,25 +303,23 @@
         !line ||
         (!item &&
           (/relief|tidak hadir|absent|^tarikh/i.test(line) ||
-            /\b\d{1,2}\s*[/.]\s*\d{1,2}\b/.test(line)))
+            window.Masa.dateIn(line)))
       )
         return;
       const full = line.slice(item ? item[0].length : 0),
-        p =
-          /\bp\s*(\d{1,2})(?:\s*(?:-|–|to|hingga|sampai)\s*p?\s*(\d{1,2}))?/i.exec(
-            full,
-          ),
-        name = full.replace(
-          /^(tc|t|teacher|cikgu|cik|sir|ustzh|ustazah|ustaz|ust)\.?\s+/i,
+        { part, ask, text } = window.Masa.read(full),
+        name = text.replace(
+          /^(tc|t|teacher|cikgu|cik|puan|sir|ustzh|ustazah|ustaz|ust|us|u)\.?\s+/i,
           "",
         ),
         cut = WHY.exec(name),
         w = words(cut ? name.slice(0, cut.index) : name);
       if (!w.length) return;
       const why = (cut ? name.slice(cut.index) : "")
-        .replace(/\(?\s*\bp\s*\d.*$/i, "")
-        .replace(/[()]/g, "")
-        .replace(/^[\s\-–:,]+|\s+$/g, "");
+        .replace(/[()]/g, " ")
+        .replace(/(\s*,)+\s*/g, ", ")
+        .replace(/\s+/g, " ")
+        .replace(/^[\s\-–:,]+|[\s\-–:,]+$/g, "");
       const r = who(w);
       if (!r.sure) return void odd.push({ n, line: full, l: r.l.slice(0, 5) });
       if (!got.some((g) => g.i === r.l[0]))
@@ -330,13 +327,17 @@
           i: r.l[0],
           n,
           why,
-          part: p ? [+p[1], +(p[2] || p[1])].sort((a, b) => a - b) : null,
+          part,
+          ask,
+          said: r.guess ? (cut ? name.slice(0, cut.index) : name).trim() : "",
         });
     });
     return { got, odd };
   };
   // Is this leave counted in the turns of the duty site? The third school day of MC in a row is not
   const dikira = (g) => {
+    // half a day or a time slip always counts
+    if (g.part && g.part.t) return "Ya";
     if (st.tick[g.i] !== undefined) return st.tick[g.i] ? "Ya" : "Tidak";
     const before = [];
     for (
@@ -372,13 +373,15 @@
   };
   const classesOf = (k) => k.split(/\s*,\s*/);
   // Carry them out on the rows nobody has chosen by hand. Gives how many rows each one settled, and why not
-  const obey = ({ lessons, cls, dut, free, gone, away, busy, load }) =>
+  const obey = ({ lessons, cls, dut, free, gone, away, part, busy, load }) =>
     st.rules.map((u) => {
       const at = spanOf(u),
         open = cls.filter((r) => cross(r.t, at)),
         has = (k) => classesOf(k).some((c) => u.cls.includes(c)),
-        out = u.who.filter((i) => away.has(i)),
-        here = u.who.filter((i) => !away.has(i));
+        // someone away for part of the day can still be the one who is given a class: "X ganti Y"
+        gives = (i, n) => u.kind === "beri" && !n && part[i],
+        out = u.who.filter((i, n) => away.has(i) && !gives(i, n)),
+        here = u.who.filter((i, n) => !away.has(i) || gives(i, n));
       let n = 0,
         why = "";
       const mark = (r, v, nota) => {
@@ -545,12 +548,16 @@
     for (const t of window.Arahan.split(text)) {
       const u = window.Arahan.read(t, {
         classes,
-        find: who,
+        find: (w) => {
+          const r = who(w);
+          return r.guess && w.length > 1 ? { l: [] } : r;
+        },
         exact: (w) =>
           people
             .filter((p) => !p.post && words(bare(p.name)).join() === w)
             .map((p) => p.id),
         isAway: (i) => out.away.has(i),
+        isPart: (i) => out.got.some((g) => g.i === i && g.part),
       });
       const un = u.unsure[0];
       delete u.unsure;
@@ -565,8 +572,18 @@
         bad.push(
           `Saya tak faham "${t}". Contoh: gabung kelas 3 INV dengan 3 ENG P4.`,
         );
-      else if (u.kind === "cuti") names += "\n" + t;
-      else if (u.kind === "gabung" && u.cls.length < 2) ask = u;
+      else if (u.kind === "cuti") {
+        // said again about someone on the list: the new words count
+        const old = new Set(
+          out.got.filter((g) => u.who.includes(g.i)).map((g) => g.n),
+        );
+        st.text = st.text
+          .split("\n")
+          .map((x, n) => (old.has(n) ? null : x))
+          .filter((x) => x !== null)
+          .join("\n");
+        names += "\n" + t;
+      } else if (u.kind === "gabung" && u.cls.length < 2) ask = u;
       else if (
         u.kind === "beri" &&
         !u.cls.length &&
@@ -617,6 +634,7 @@
       if (!away.has(i)) return false;
       const p = part[i];
       if (!p) return true;
+      if (p.t) return cross(p.t, t);
       const a = at(p[0]),
         z = at(p[1]),
         end = z && guru.rows.find((q) => q.mula === +z);
@@ -707,7 +725,7 @@
         .filter(
           (p) =>
             !never.has(p.id) &&
-            !away.has(p.id) &&
+            !gone(p.id, r.t) &&
             !p.post &&
             !(r.duty && p.out) &&
             !(r.men && !p.man) &&
@@ -728,7 +746,17 @@
         load[v] = (load[v] || 0) + 1;
       }
     }
-    const effect = obey({ lessons, cls, dut, free, gone, away, busy, load });
+    const effect = obey({
+      lessons,
+      cls,
+      dut,
+      free,
+      gone,
+      away,
+      part,
+      busy,
+      load,
+    });
     // STEM has two teachers: with one there, nobody is needed; with both away, one stand-in is enough
     for (const r of cls)
       if (r.v === undefined && /^stem$/i.test(r.sub)) {
@@ -846,6 +874,29 @@
     $("saved").textContent = same ? "Sudah disimpan" : "Belum disimpan";
     $("save").disabled = same || !!out.off;
   };
+  // The whole day, half of it, or some hours
+  const options = (l, now) =>
+    l
+      .map(
+        ([v, t]) =>
+          `<option value="${v}"${v === now ? " selected" : ""}>${t}</option>`,
+      )
+      .join("");
+  const whenPick = (g, n) => {
+    const M = window.Masa,
+      k = M.kindOf(g.part);
+    return (
+      `<select data-w="${g.n}"${k ? ' class="separa"' : ""} aria-label="Bila ${n} tiada">${options(M.kinds(g.part), k)}</select>` +
+      (k === "slip"
+        ? [0, 1]
+            .map(
+              (e) =>
+                `<select data-w="${g.n}" data-e="${e}" aria-label="${n} tiada ${e ? "hingga" : "dari"} pukul">${options(M.times(g.part.t[e]), g.part.t[e])}</select>`,
+            )
+            .join("")
+        : "")
+    );
+  };
   const draw = () => {
     out = solve();
     const all = [...out.cls, ...out.dut],
@@ -855,7 +906,7 @@
       .map((g) => {
         const y = dikira(g) === "Ya",
           n = esc(byId[g.i].name);
-        return `<li>${n}${g.part ? ` (${partOf(g)})` : ""}${g.why ? `, ${esc(g.why)}` : ""}<button class="kira ${y ? "ya" : ""}" data-t="${esc(g.i)}" aria-label="${n}: ${y ? "dikira" : "tidak dikira"}. Tekan untuk tukar.">${y ? "Dikira" : "Tidak dikira"}</button><button data-x="${g.n}" aria-label="Buang ${n}">×</button></li>`;
+        return `<li data-c="${esc(g.i)}"><span>${n}${g.why ? `, ${esc(g.why)}` : ""}</span>${whenPick(g, n)}${g.part && g.part.t ? "" : `<button class="kira ${y ? "ya" : ""}" data-t="${esc(g.i)}" aria-label="${n}: ${y ? "dikira" : "tidak dikira"}. Tekan untuk tukar.">${y ? "Dikira" : "Tidak dikira"}</button>`}<button data-x="${g.n}" aria-label="Buang ${n}">×</button></li>`;
       })
       .join("");
     $("arahan").innerHTML = st.rules
@@ -869,6 +920,13 @@
               : ""
         }${e.why ? `${e.n ? ". " : ""}${esc(e.why)}` : u.kind === "sibuk" || e.n ? "" : "Tiada kelas yang perlu relief kena dengan arahan ini"}</small></span><button data-r="${n}" aria-label="Buang arahan: ${esc(inWords(u))}">×</button></li>`;
       })
+      .join("");
+    $("baca").innerHTML = out.got
+      .filter((g) => g.said || g.ask)
+      .map(
+        (g) =>
+          `<li>${g.said ? `"${esc(g.said)}" saya baca sebagai <b>${esc(byId[g.i].name)}</b>.` : ""}${g.ask ? ` <b>${esc(byId[g.i].name)}</b>: ${window.Masa.ASK[g.ask]}` : ""}</li>`,
+      )
       .join("");
     $("odd").innerHTML = out.odd
       .map(
@@ -937,7 +995,12 @@
           )}</ul>${more.some((m) => m.fixed) ? "<p>Tekan Susun semula untuk agih semula dari mula.</p>" : ""}`
       : "";
     $("fair").innerHTML = people
-      .filter((p) => !out.away.has(p.id) && !p.post)
+      .filter(
+        (p) =>
+          (!out.away.has(p.id) ||
+            out.got.some((g) => g.i === p.id && g.part)) &&
+          !p.post,
+      )
       .sort((a, b) => out.nk[a.id] - out.nk[b.id])
       .map(
         (p) =>
@@ -1295,11 +1358,7 @@
 
   // ---- Events ----
   const dateIn = (t) =>
-    (
-      /^(?!\s*\d+\s*[.)]\s*[A-Za-z]).*?\b(\d{1,2})\s*[/.]\s*(\d{1,2})\b/m.exec(
-        t,
-      ) || []
-    ).slice(1);
+    t.split("\n").map(window.Masa.dateIn).find(Boolean) || [];
   $("names").oninput = (e) => {
     const before = dateIn(st.text).join();
     const t = e.target.value,
@@ -1336,6 +1395,22 @@
     const p = byId[e.target.value];
     e.target.value = "";
     if (p) setText((st.text.trimEnd() + "\n" + p.name).trimStart());
+  };
+  $("chips").onchange = (e) => {
+    const s = e.target,
+      M = window.Masa,
+      g = out.got.find((x) => x.n === +s.dataset.w);
+    if (!g) return;
+    const part = s.dataset.e
+      ? M.move(g.part, +s.dataset.e, +s.value)
+      : M.ofKind(s.value, g.part);
+    const l = st.text.split("\n"),
+      why = g.why.replace(/\b(half day|time ?slip|slip)\b[\s,-]*/gi, "").trim();
+    l[g.n] =
+      byId[g.i].name +
+      (why ? ` - ${why}` : "") +
+      (part ? ` (${M.say(part)})` : "");
+    setText(l.join("\n"));
   };
   $("chips").onclick = (e) => {
     const b = e.target.closest("button");
