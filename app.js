@@ -9828,7 +9828,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       D.createElement(Gerak.Ring, {
                                         key: ir,
                                         n: Ps,
-                                        limit: 5,
+                                        limit: 6,
                                       }),
                                     ],
                                   }),
@@ -10060,8 +10060,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     D.createElement(Gerak.Tally, {
                       key: "beban",
                       list: Bl,
-                      limit: 5,
-                      note: "Merah bermaksud 5 duty atau lebih. Arrival tidak dikira.",
+                      limit: 6,
+                      note: "Merah bermaksud 6 duty atau lebih. Arrival tidak dikira.",
                     }),
                   ],
                 }),
