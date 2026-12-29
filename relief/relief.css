@@ -1652,3 +1652,14 @@ td small {
     transition: none !important;
   }
 }
+
+#lebih {
+  margin: 0 0 16px;
+}
+#lebih ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+#lebih p {
+  margin: 8px 0 0;
+}

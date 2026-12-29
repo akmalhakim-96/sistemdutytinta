@@ -745,60 +745,15 @@
       }
     // Fewest classes of their own that day come first. Nobody gets a second before all who can have one,
     // nor a third before a second.
-    const auto = all.filter((r) => r.v === undefined),
-      can = new Map(auto.map((r) => [r, free(r)])),
-      mine = {};
-    people.forEach((p) => (mine[p.id] = []));
-    const less = (a, b) => a.reduce((n, v, i) => n || v - b[i], 0) < 0,
-      cost = (i, n) => [(load[i] || 0) + n, nk[i], past[i] || 0];
-    const give = (r, i) => {
-      r.v = i;
-      mine[i].push(r);
-      load[i] = (load[i] || 0) + 1;
-    };
-    const take = (r) => {
-      mine[r.v] = mine[r.v].filter((x) => x !== r);
-      load[r.v]--;
-      r.v = "";
-    };
-    // look for a better teacher for a row, also by letting others pass a row of theirs along
-    const better = (row) => {
-      const now = row.v === "" ? null : cost(row.v, 0),
-        seen = new Set([row]),
-        queue = [{ r: row, up: null }];
-      let best = null;
-      for (const x of queue)
-        for (const i of can.get(x.r)) {
-          if (i === row.v) continue;
-          const hit = mine[i].filter((o) => cross(o.t, x.r.t));
-          if (!hit.length) {
-            const c = cost(i, 1);
-            if ((!now || less(c, now)) && (!best || less(c, best.c)))
-              best = { c, i, x };
-          }
-          if (hit.length < 2)
-            for (const o of hit.length ? hit : mine[i])
-              if (!seen.has(o)) {
-                seen.add(o);
-                queue.push({ r: o, up: x, i });
-              }
-        }
-      if (!best) return false;
-      const steps = [];
-      for (let x = best.x, i = best.i; x; i = x.i, x = x.up)
-        steps.push([x.r, i]);
-      // a teacher may stand in the chain once only; otherwise two of the rows could clash
-      if (new Set(steps.map((z) => z[1])).size < steps.length) return false;
-      steps.forEach(([r]) => r.v !== "" && take(r));
-      steps.forEach(([r, i]) => give(r, i));
-      return true;
-    };
-    for (const r of auto) r.v = "";
-    [...auto]
-      .sort((a, b) => can.get(a).length - can.get(b).length)
-      .forEach(better);
-    for (let n = 0, go = true; go && n < 200; n++)
-      go = auto.map(better).some(Boolean);
+    const auto = all.filter((r) => r.v === undefined);
+    window.Agih.share({
+      rows: auto.map((r) => ({ t: r.t, can: free(r) })),
+      load,
+      rank: (i) => [nk[i], past[i] || 0],
+    }).forEach((i, n) => {
+      auto[n].v = i;
+      if (i) load[i] = (load[i] || 0) + 1;
+    });
     auto.forEach((r) => r.v !== "" && busy[r.v].push(r.t));
     for (const r of all) {
       const b = byId[r.v] && busy[r.v];
@@ -811,7 +766,21 @@
       );
       if (b) b.push(r.t);
     }
-    return { got, odd, cls, dut, load, nk, away, effect };
+    // Whoever has more than one, and why: nobody without one is free at those times, or it was chosen or saved before
+    const more = people
+      .filter((p) => (load[p.id] || 0) > 1)
+      .map((p) => {
+        const own = all.filter((r) => r.v === p.id);
+        return {
+          i: p.id,
+          n: load[p.id],
+          at: own.map((r) => r.t[0]).sort((a, b) => a - b),
+          fixed: own.some((r) =>
+            r.opt.some((i) => (load[i] || 0) < load[p.id] - 1),
+          ),
+        };
+      });
+    return { got, odd, cls, dut, load, nk, away, effect, more };
   };
 
   // ---- Draw ----
@@ -951,6 +920,22 @@
       nx = new Set([...st.noK, ...st.noD]).size;
     $("cnt").textContent = nx ? nx + " cikgu" : "";
     $("after").hidden = !all.length;
+    const more = out.more || [];
+    $("lebih").hidden = !more.length;
+    $("lebih").innerHTML = more.length
+      ? `<b>${more.length} cikgu dapat lebih daripada satu relief</b><ul>${more
+          .map(
+            (m) =>
+              `<li>${esc(byId[m.i].name)} dapat ${m.n} (${m.at.map(J.show).join(", ")}): ${
+                m.fixed
+                  ? "sudah dipilih atau disimpan sebelum ini, walaupun ada cikgu lain yang lapang"
+                  : `semua cikgu lain yang lapang waktu itu sudah dapat ${m.n - 1}`
+              }</li>`,
+          )
+          .join(
+            "",
+          )}</ul>${more.some((m) => m.fixed) ? "<p>Tekan Susun semula untuk agih semula dari mula.</p>" : ""}`
+      : "";
     $("fair").innerHTML = people
       .filter((p) => !out.away.has(p.id) && !p.post)
       .sort((a, b) => out.nk[a.id] - out.nk[b.id])

@@ -7,6 +7,7 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | `index.html`, `app.js`, `style.css` | Website |
 | `nama.js` | Kenal nama cikgu dalam senarai yang ditampal, dan jenis cuti yang dikira |
 | `relief/` | App Relief Class di `/relief/` (boleh dipasang di telefon): pengganti kelas dan duty, PDF, muat naik jadual, arahan untuk satu hari (`arahan.js`). Guna Google Sheet dan password yang sama |
+| `agih.js` | Agih relief ikut pusingan: semua yang lapang dapat 1 dahulu, baru ada yang dapat 2 |
 | `jadual.js` | Baca jadual waktu guru (aSc XML atau PDF), masukkan duty, dan lukis PDF |
 | `config.js` | URL sambungan ke Google Sheet |
 | `apps-script/Kod.gs` | Kod yang ditampal dalam Google Sheet (Extensions > Apps Script) |

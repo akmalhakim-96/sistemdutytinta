@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V23";
+  const VERSION = "V24";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -373,8 +373,7 @@
       .filter((s) => isTurn(s) && forMen(s) === men)
       .sort(
         (a, b) =>
-          /pusing:L?(\d+)/.exec(a.group)[1] -
-          /pusing:L?(\d+)/.exec(b.group)[1],
+          /pusing:L?(\d+)/.exec(a.group)[1] - /pusing:L?(\d+)/.exec(b.group)[1],
       );
   const DONE = /\s*kira:(\S*)/;
   const doneIn = (s) =>
@@ -707,7 +706,9 @@
     ));
   // The Friday turns are for the women or for the men, since the men are at prayers
   const mayDo = (s, t) =>
-    isTurn(s) ? isMan(t) === forMen(s) : rules.lelaki !== "ya" || !menOnly(s) || isMan(t);
+    isTurn(s)
+      ? isMan(t) === forMen(s)
+      : rules.lelaki !== "ya" || !menOnly(s) || isMan(t);
   // Play Time for the lower level has a man and a woman together where possible
   const needsBoth = (s) =>
     rules.campur === "ya" &&
@@ -1833,11 +1834,8 @@
       .map((t) => ({
         t,
         at: on.filter((s) => s.teacherIds.includes(t.id)).map((s) => s.time),
-        week: slots.filter(
-          (s) =>
-            counts(s) &&
-            s.teacherIds.includes(t.id),
-        ).length,
+        week: slots.filter((s) => counts(s) && s.teacherIds.includes(t.id))
+          .length,
         times: subs.filter((g) => g.in === t.id).length,
         order: order(t.id, date),
       }))
@@ -2532,15 +2530,60 @@
       cls[q.key] = v;
       if (v && !SPECIAL[v]) taken.push({ in: v, t, key: q.key });
     });
-    lessons.forEach((q) => {
-      if (q.key in cls) return;
-      const t = [q.mula, q.tamat],
-        f = freeFor(on, t, q.who, taken, absent, dutyThen)[0];
-      cls[q.key] = f ? f.i : "";
-      if (f) taken.push({ in: f.i, t, key: q.key });
+    // The rest in rounds: everyone who is free gets one before anyone gets a second that day,
+    // and whoever has the fewest classes that day comes first
+    const left = lessons.filter((q) => !(q.key in cls)),
+      dayLoad = {},
+      dayAdd = (i) => (dayLoad[i] = (dayLoad[i] || 0) + 1);
+    relief.forEach((g) => g.tarikh === on && dayAdd(g.in));
+    subs.forEach((g) => g.date === on && dayAdd(g.in));
+    rows.forEach((r) => chosen[r.key] && dayAdd(chosen[r.key]));
+    taken.forEach((g) => dayAdd(g.in));
+    window.Agih.share({
+      rows: left.map((q) => {
+        const t = [q.mula, q.tamat];
+        return {
+          t,
+          can: freeFor(on, t, q.who, taken, absent, dutyThen).map((f) => f.i),
+        };
+      }),
+      load: dayLoad,
+      rank: (i) => [
+        table.filter((q) => q.who === i && q.hari === day).length,
+        ...order(i, on),
+      ],
+    }).forEach((i, n) => {
+      const q = left[n];
+      cls[q.key] = i;
+      if (!i) return;
+      dayAdd(i);
+      taken.push({ in: i, t: [q.mula, q.tamat], key: q.key });
     });
     const freeLabel = (f) =>
-      `${name(f.i)} (${turnText(f.i, f.order)}, ${f.load} kelas hari itu)`;
+      `${name(f.i)} (${dayLoad[f.i] ? `dapat ${dayLoad[f.i]} hari itu, ` : ""}${turnText(f.i, f.order)}, ${f.load} kelas hari itu)`;
+    const freeNow = (q) =>
+      freeFor(
+        on,
+        [q.mula, q.tamat],
+        q.who,
+        taken.filter((k) => k.key !== q.key),
+        absent,
+        dutyThen,
+      ).sort(
+        (a, b) => (dayLoad[a.i] || 0) - (dayLoad[b.i] || 0) || a.load - b.load,
+      );
+    // Whoever has more than one that day, and why
+    const twice = [...new Set(lessons.map((q) => cls[q.key]))]
+      .filter((i) => i && dayLoad[i] > 1)
+      .map((i) => ({
+        i,
+        n: dayLoad[i],
+        fixed: lessons.some(
+          (q) =>
+            cls[q.key] === i &&
+            freeNow(q).some((f) => (dayLoad[f.i] || 0) < dayLoad[i] - 1),
+        ),
+      }));
     const newRelief = lessons
       .filter((q) => cls[q.key])
       .map((q) => ({
@@ -3135,9 +3178,29 @@
       ),
       lessons.length > 0 &&
         h("h4", { className: "sub" }, `${lessons.length} kelas perlu relief`),
+      twice.length > 0 &&
+        h(
+          "details",
+          { className: "rota" },
+          h(
+            "summary",
+            null,
+            `${twice.length} cikgu dapat lebih daripada satu hari itu`,
+          ),
+          twice.map((m) =>
+            h(
+              "p",
+              { key: m.i },
+              `${name(m.i)} dapat ${m.n}: ${
+                m.fixed
+                  ? "sudah dipilih atau disimpan sebelum ini, walaupun ada cikgu lain yang lapang"
+                  : `semua cikgu lain yang lapang waktu itu sudah dapat ${m.n - 1}`
+              }.`,
+            ),
+          ),
+        ),
       lessons.map((q) => {
-        const t = [q.mula, q.tamat],
-          v = cls[q.key];
+        const v = cls[q.key];
         return h(
           "div",
           { className: "duty kelas" + (v ? "" : " empty"), key: q.key },
@@ -3160,14 +3223,9 @@
                   // the other suggestions stay as they are
                   setCpick({ ...cls, [q.key]: e.target.value }),
               },
-              freeFor(
-                on,
-                t,
-                q.who,
-                taken.filter((k) => k.key !== q.key),
-                absent,
-                dutyThen,
-              ).map((f) => h("option", { key: f.i, value: f.i }, freeLabel(f))),
+              freeNow(q).map((f) =>
+                h("option", { key: f.i, value: f.i }, freeLabel(f)),
+              ),
               h("option", { value: "x" }, "Cancelled"),
               h("option", { value: "c" }, "Combine"),
               h("option", { value: "" }, "Belum ada pengganti"),
@@ -3208,7 +3266,7 @@
         h(
           "p",
           null,
-          `Kiraan 60 hari terakhir, untuk minggu ${dm(weekOf(on))}. Semua orang sekali seminggu dahulu, kemudian baki paling banyak. Cuti bersalin, kursus dan cuti panjang tidak dikira. Hanya admin nampak.`,
+          `Kiraan 60 hari terakhir, untuk minggu ${dm(weekOf(on))}. Duty: semua orang sekali seminggu dahulu, kemudian baki paling banyak. Kelas: semua yang lapang dapat 1 dahulu hari itu, mula dengan yang paling kurang kelas, baru ada yang dapat 2. Cuti bersalin, kursus dan cuti panjang tidak dikira. Hanya admin nampak.`,
         ),
         h(
           "table",
@@ -3632,11 +3690,16 @@
           "Setiap slot cukup orang",
           short.map((s) => `${at(s)}, ${s.location}`),
         ),
-        line(one ? "3 atau 4 duty seminggu, tidak termasuk Arrival dan duty tambahan Jumaat" : "3 atau 4 duty seminggu, Arrival tidak dikira", [
-          ...mine
-            .filter((q) => q.n < 3 || q.n > 4)
-            .map((q) => `${q.t.name} (${q.n})`),
-        ]),
+        line(
+          one
+            ? "3 atau 4 duty seminggu, tidak termasuk Arrival dan duty tambahan Jumaat"
+            : "3 atau 4 duty seminggu, Arrival tidak dikira",
+          [
+            ...mine
+              .filter((q) => q.n < 3 || q.n > 4)
+              .map((q) => `${q.t.name} (${q.n})`),
+          ],
+        ),
         line(
           `Mata hampir sama: sekarang ${low} hingga ${high}`,
           high - low > 1.5
@@ -3817,8 +3880,7 @@
     const all = [...groups, rest],
       tap = (i) => {
         if (!pick || pick === i) return setPick(pick ? "" : i);
-        const put = (l) =>
-          l.map((q) => (q === pick ? i : q === i ? pick : q));
+        const put = (l) => l.map((q) => (q === pick ? i : q === i ? pick : q));
         if (rest.includes(pick) && rest.includes(i)) return setPick(i);
         change(groups.map(put));
       },
@@ -3832,10 +3894,7 @@
     const spin = () => {
       const tried = [...(show ? show.tried : []), groups],
         // rounds that were only looked at count while choosing, but are not kept
-        seen = [
-          ...(spun ? [saved] : []),
-          ...(spun ? tried.slice(1) : tried),
-        ];
+        seen = [...(spun ? [saved] : []), ...(spun ? tried.slice(1) : tried)];
       setPick("");
       setShow({
         tried,
@@ -3890,10 +3949,7 @@
                   h(
                     "small",
                     null,
-                    was < 0
-                      ? "baru masuk"
-                      : "dari " +
-                          short(three[was]),
+                    was < 0 ? "baru masuk" : "dari " + short(three[was]),
                   ),
               ),
             );
@@ -3915,108 +3971,102 @@
           ),
       );
     return h(
-        "section",
-        { className: "dm-ganti" },
-        h("h3", null, men ? "Cikgu lelaki" : "Cikgu perempuan"),
-        h(
-          "p",
-          { className: "lead" },
-          (men ? `Bahagian ini untuk PIC, ${three[0].time}. ` : "") +
-            "Tugasan ini tambahan sahaja dan tidak masuk kiraan duty. Tekan Generate untuk pusing tugasan. Setiap cikgu dapat duty yang paling kurang dia buat setakat ini. Nak ubah sendiri? Tekan satu nama, kemudian tekan nama lain untuk tukar tempat.",
-        ),
-        h(
-          "button",
-          { type: "button", className: "go", disabled: busy, onClick: spin },
-          spun ? "Generate sekali lagi" : "Generate giliran baru",
-        ),
-        h(
-          "p",
-          { className: "bantu", role: "status" },
-          pick
-            ? `${name(pick)} dipilih. Tekan nama lain untuk tukar tempat, atau pilih kumpulan baru.`
-            : dirty
-              ? "Belum disimpan. Cikgu lain masih nampak susunan lama."
-              : "Ini susunan yang semua cikgu nampak sekarang.",
-        ),
+      "section",
+      { className: "dm-ganti" },
+      h("h3", null, men ? "Cikgu lelaki" : "Cikgu perempuan"),
+      h(
+        "p",
+        { className: "lead" },
+        (men ? `Bahagian ini untuk PIC, ${three[0].time}. ` : "") +
+          "Tugasan ini tambahan sahaja dan tidak masuk kiraan duty. Tekan Generate untuk pusing tugasan. Setiap cikgu dapat duty yang paling kurang dia buat setakat ini. Nak ubah sendiri? Tekan satu nama, kemudian tekan nama lain untuk tukar tempat.",
+      ),
+      h(
+        "button",
+        { type: "button", className: "go", disabled: busy, onClick: spin },
+        spun ? "Generate sekali lagi" : "Generate giliran baru",
+      ),
+      h(
+        "p",
+        { className: "bantu", role: "status" },
+        pick
+          ? `${name(pick)} dipilih. Tekan nama lain untuk tukar tempat, atau pilih kumpulan baru.`
+          : dirty
+            ? "Belum disimpan. Cikgu lain masih nampak susunan lama."
+            : "Ini susunan yang semua cikgu nampak sekarang.",
+      ),
+      h(
+        "div",
+        { className: "tiga" },
+        three.map((s, k) => box(k, fridayTitle(s), `${s.time}, ${s.location}`)),
+      ),
+      box(
+        three.length,
+        "Tiada duty Jumaat",
+        "Tekan nama di sini untuk masukkan dia ke dalam giliran.",
+      ),
+      dirty &&
         h(
           "div",
-          { className: "tiga" },
-          three.map((s, k) => box(k, fridayTitle(s), `${s.time}, ${s.location}`)),
-        ),
-        box(
-          three.length,
-          "Tiada duty Jumaat",
-          "Tekan nama di sini untuk masukkan dia ke dalam giliran.",
-        ),
-        dirty &&
+          { className: "simpan" },
           h(
-            "div",
-            { className: "simpan" },
-            h(
-              "button",
-              {
-                type: "button",
-                className: "alt",
-                disabled: busy,
-                onClick: () => {
-                  setShow(null);
-                  setPick("");
-                },
+            "button",
+            {
+              type: "button",
+              className: "alt",
+              disabled: busy,
+              onClick: () => {
+                setShow(null);
+                setPick("");
               },
-              "Batal",
-            ),
-            h(
-              "button",
-              { type: "button", className: "go", disabled: busy, onClick: keep },
-              busy ? "Menyimpan..." : "Simpan dan papar",
-            ),
+            },
+            "Batal",
           ),
+          h(
+            "button",
+            { type: "button", className: "go", disabled: busy, onClick: keep },
+            busy ? "Menyimpan..." : "Simpan dan papar",
+          ),
+        ),
+      h(
+        "details",
+        { className: "rota" },
+        h("summary", null, "Berapa kali setiap cikgu"),
         h(
-          "details",
-          { className: "rota" },
-          h("summary", null, "Berapa kali setiap cikgu"),
+          "p",
+          null,
+          "Dikira setiap kali susunan hasil Generate disimpan, termasuk susunan di atas.",
+        ),
+        h(
+          "table",
+          null,
           h(
-            "p",
-            null,
-            "Dikira setiap kali susunan hasil Generate disimpan, termasuk susunan di atas.",
-          ),
-          h(
-            "table",
+            "thead",
             null,
             h(
-              "thead",
+              "tr",
               null,
-              h(
-                "tr",
-                null,
-                h("th", null, "Nama"),
-                three.map((s) =>
-                  h(
-                    "th",
-                    { key: s.id },
-                    short(s),
-                  ),
+              h("th", null, "Nama"),
+              three.map((s) => h("th", { key: s.id }, short(s))),
+            ),
+          ),
+          h(
+            "tbody",
+            null,
+            groups
+              .flat()
+              .sort(byName)
+              .map((i) =>
+                h(
+                  "tr",
+                  { key: i },
+                  h("td", null, name(i)),
+                  total.map((c, k) => h("td", { key: k }, c[i] || 0)),
                 ),
               ),
-            ),
-            h(
-              "tbody",
-              null,
-              groups
-                .flat()
-                .sort(byName)
-                .map((i) =>
-                  h(
-                    "tr",
-                    { key: i },
-                    h("td", null, name(i)),
-                    total.map((c, k) => h("td", { key: k }, c[i] || 0)),
-                  ),
-                ),
-            ),
           ),
         ),
-      );
+      ),
+    );
   };
   const fridayTitle = (s) =>
     forMen(s)
@@ -4044,7 +4094,9 @@
         });
         onSaved(roster.slots);
         const again = roster.subs.some(
-          (g) => g.date >= now.date && slots.some((s) => isTurn(s) && s.id === g.slotId),
+          (g) =>
+            g.date >= now.date &&
+            slots.some((s) => isTurn(s) && s.id === g.slotId),
         );
         setNote(
           said +
@@ -4108,7 +4160,14 @@
         }),
       );
     const turns = (men) =>
-      h(FridayTurns, { key: men ? "l" : "p", slots, teachers, men, busy, save });
+      h(FridayTurns, {
+        key: men ? "l" : "p",
+        slots,
+        teachers,
+        men,
+        busy,
+        save,
+      });
     return h(
       "div",
       { className: "dm-cal dm-jumaat", "aria-busy": busy },
@@ -4135,8 +4194,7 @@
                   setSpot(n, "location", v),
                 ),
                 field("Untuk", q.level, (v) => setSpot(n, "level", v)),
-                q.prog &&
-                  field("Oleh", q.pic, (v) => setSpot(n, "pic", v)),
+                q.prog && field("Oleh", q.pic, (v) => setSpot(n, "pic", v)),
               ),
             ),
           ),
@@ -7780,12 +7838,16 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       <td style="padding: 15px; font-weight: 700; color: #64748b;">${bi.location}</td>
                       <td style="padding: 15px;">
                         <div style="display: flex; flex-wrap: wrap; gap: 6px;">
-                          ${bi.teacherIds
-                            .map((Os) => {
-                              const xi = jn.find((Ui) => Ui.id === Os);
-                              return `<span style="display: inline-block; background: #eff6ff; color: #1e40af; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 12px; border: 1px solid #dbeafe;">${(xi == null ? void 0 : xi.name) || "N/A"}</span>`;
-                            })
-                            .join("") || (picOf(bi) && `<b>${picOf(bi).replace(/[<&]/g, "")}</b>`)}
+                          ${
+                            bi.teacherIds
+                              .map((Os) => {
+                                const xi = jn.find((Ui) => Ui.id === Os);
+                                return `<span style="display: inline-block; background: #eff6ff; color: #1e40af; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 12px; border: 1px solid #dbeafe;">${(xi == null ? void 0 : xi.name) || "N/A"}</span>`;
+                              })
+                              .join("") ||
+                            (picOf(bi) &&
+                              `<b>${picOf(bi).replace(/[<&]/g, "")}</b>`)
+                          }
                         </div>
                       </td>
                       <td style="padding: 15px; text-align: right;">
@@ -9708,420 +9770,418 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       x.jsx("div", {
                         className:
                           "bg-white p-8 rounded-[3rem] border border-zinc-200 shadow-xl space-y-10 animate-slide-up",
-                        children: Wf.filter((j) => !["arrival", "program"].includes(j.id)).map(
-                          (j) =>
-                            x.jsxs(
-                              "div",
-                              {
-                                className:
-                                  "border border-zinc-100 rounded-3xl overflow-hidden shadow-sm",
-                                children: [
+                        children: Wf.filter(
+                          (j) => !["arrival", "program"].includes(j.id),
+                        ).map((j) =>
+                          x.jsxs(
+                            "div",
+                            {
+                              className:
+                                "border border-zinc-100 rounded-3xl overflow-hidden shadow-sm",
+                              children: [
+                                x.jsxs("div", {
+                                  className: `px-6 py-5 font-bold uppercase text-[10px] tracking-widest ${j.color.replace("blue-600", "zinc-900").replace("yellow-400", "amber-400")} flex justify-between items-center border-b border-zinc-100`,
+                                  children: [
+                                    x.jsx("span", {
+                                      className: "font-display",
+                                      children: j.name,
+                                    }),
+                                    x.jsx("button", {
+                                      onClick: () =>
+                                        yr([
+                                          ...Gt,
+                                          {
+                                            id: `s-${Date.now()}`,
+                                            categoryId: j.id,
+                                            day: "Monday",
+                                            time: "8:00 am",
+                                            location: "Gate",
+                                            group: "All",
+                                            teacherIds: [],
+                                          },
+                                        ]),
+                                      className:
+                                        "bg-white/20 p-2.5 rounded-xl hover:bg-white/30 transition-colors shadow-sm",
+                                      children: x.jsx(FM, { size: 20 }),
+                                    }),
+                                  ],
+                                }),
+                                j.id === "arrival" &&
                                   x.jsxs("div", {
-                                    className: `px-6 py-5 font-bold uppercase text-[10px] tracking-widest ${j.color.replace("blue-600", "zinc-900").replace("yellow-400", "amber-400")} flex justify-between items-center border-b border-zinc-100`,
+                                    className:
+                                      "bg-amber-50 p-6 m-6 rounded-2xl border border-amber-100 space-y-4 shadow-sm",
                                     children: [
-                                      x.jsx("span", {
-                                        className: "font-display",
-                                        children: j.name,
+                                      x.jsxs("div", {
+                                        className: "flex flex-col gap-1",
+                                        children: [
+                                          x.jsx("h4", {
+                                            className:
+                                              "text-xs font-black uppercase text-amber-800 tracking-wider",
+                                            children:
+                                              "PENJANA TARIKH SEMINGGU & ROTASI ADIL",
+                                          }),
+                                          x.jsx("p", {
+                                            className:
+                                              "text-[10px] text-amber-600 font-bold leading-normal",
+                                            children:
+                                              "Masukkan tarikh Hari Isnin untuk minggu tersebut. Sistem akan mengira tarikh Isnin–Jumaat serta mengagihkan giliran guru secara rawak & adil (rotasi) kepada semua guru yang berdaftar.",
+                                          }),
+                                        ],
                                       }),
-                                      x.jsx("button", {
-                                        onClick: () =>
-                                          yr([
-                                            ...Gt,
-                                            {
-                                              id: `s-${Date.now()}`,
-                                              categoryId: j.id,
-                                              day: "Monday",
-                                              time: "8:00 am",
-                                              location: "Gate",
-                                              group: "All",
-                                              teacherIds: [],
-                                            },
-                                          ]),
+                                      x.jsxs("div", {
                                         className:
-                                          "bg-white/20 p-2.5 rounded-xl hover:bg-white/30 transition-colors shadow-sm",
-                                        children: x.jsx(FM, { size: 20 }),
+                                          "flex flex-wrap items-end gap-4",
+                                        children: [
+                                          x.jsxs("div", {
+                                            className:
+                                              "flex flex-col gap-1.5 shrink-0",
+                                            children: [
+                                              x.jsx("label", {
+                                                className:
+                                                  "text-[9px] font-black uppercase text-amber-700 tracking-widest",
+                                                children: "Tarikh Isnin Mula",
+                                              }),
+                                              x.jsx("input", {
+                                                type: "date",
+                                                className:
+                                                  "p-3 bg-white hover:bg-zinc-50 rounded-xl text-xs font-bold border border-amber-300 outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all cursor-pointer shadow-sm",
+                                                value: Ds,
+                                                onChange: (Y) =>
+                                                  Ns(Y.target.value),
+                                              }),
+                                            ],
+                                          }),
+                                          x.jsxs("button", {
+                                            onClick: Vn,
+                                            className:
+                                              "bg-amber-500 hover:bg-amber-600 text-white font-black uppercase text-[10px] tracking-wider px-6 py-3.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center gap-2 border border-amber-600",
+                                            children: [
+                                              x.jsx(Ha, { size: 14 }),
+                                              x.jsx("span", {
+                                                children: "JANA & ROTASI ADIL",
+                                              }),
+                                            ],
+                                          }),
+                                          x.jsxs("button", {
+                                            onClick: ra,
+                                            className:
+                                              "text-amber-700 hover:text-amber-950 font-bold uppercase text-[9px] tracking-wider px-4 py-3.5 rounded-xl transition-all hover:bg-amber-100 flex items-center gap-1 border border-dashed border-amber-200 ml-auto",
+                                            title:
+                                              "Padam rekod giliran (mula semula dari 0)",
+                                            children: [
+                                              x.jsx(wp, { size: 12 }),
+                                              x.jsx("span", {
+                                                children: "RESET GILIRAN",
+                                              }),
+                                            ],
+                                          }),
+                                        ],
                                       }),
                                     ],
                                   }),
-                                  j.id === "arrival" &&
-                                    x.jsxs("div", {
-                                      className:
-                                        "bg-amber-50 p-6 m-6 rounded-2xl border border-amber-100 space-y-4 shadow-sm",
-                                      children: [
-                                        x.jsxs("div", {
-                                          className: "flex flex-col gap-1",
-                                          children: [
-                                            x.jsx("h4", {
-                                              className:
-                                                "text-xs font-black uppercase text-amber-800 tracking-wider",
-                                              children:
-                                                "PENJANA TARIKH SEMINGGU & ROTASI ADIL",
-                                            }),
-                                            x.jsx("p", {
-                                              className:
-                                                "text-[10px] text-amber-600 font-bold leading-normal",
-                                              children:
-                                                "Masukkan tarikh Hari Isnin untuk minggu tersebut. Sistem akan mengira tarikh Isnin–Jumaat serta mengagihkan giliran guru secara rawak & adil (rotasi) kepada semua guru yang berdaftar.",
-                                            }),
-                                          ],
-                                        }),
-                                        x.jsxs("div", {
-                                          className:
-                                            "flex flex-wrap items-end gap-4",
-                                          children: [
-                                            x.jsxs("div", {
-                                              className:
-                                                "flex flex-col gap-1.5 shrink-0",
-                                              children: [
-                                                x.jsx("label", {
-                                                  className:
-                                                    "text-[9px] font-black uppercase text-amber-700 tracking-widest",
-                                                  children: "Tarikh Isnin Mula",
-                                                }),
-                                                x.jsx("input", {
-                                                  type: "date",
-                                                  className:
-                                                    "p-3 bg-white hover:bg-zinc-50 rounded-xl text-xs font-bold border border-amber-300 outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all cursor-pointer shadow-sm",
-                                                  value: Ds,
-                                                  onChange: (Y) =>
-                                                    Ns(Y.target.value),
-                                                }),
-                                              ],
-                                            }),
-                                            x.jsxs("button", {
-                                              onClick: Vn,
-                                              className:
-                                                "bg-amber-500 hover:bg-amber-600 text-white font-black uppercase text-[10px] tracking-wider px-6 py-3.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center gap-2 border border-amber-600",
-                                              children: [
-                                                x.jsx(Ha, { size: 14 }),
-                                                x.jsx("span", {
-                                                  children:
-                                                    "JANA & ROTASI ADIL",
-                                                }),
-                                              ],
-                                            }),
-                                            x.jsxs("button", {
-                                              onClick: ra,
-                                              className:
-                                                "text-amber-700 hover:text-amber-950 font-bold uppercase text-[9px] tracking-wider px-4 py-3.5 rounded-xl transition-all hover:bg-amber-100 flex items-center gap-1 border border-dashed border-amber-200 ml-auto",
-                                              title:
-                                                "Padam rekod giliran (mula semula dari 0)",
-                                              children: [
-                                                x.jsx(wp, { size: 12 }),
-                                                x.jsx("span", {
-                                                  children: "RESET GILIRAN",
-                                                }),
-                                              ],
-                                            }),
-                                          ],
-                                        }),
-                                      ],
-                                    }),
-                                  x.jsx("div", {
-                                    className: "divide-y divide-zinc-50",
-                                    children: Gt.filter(
-                                      (Y) => Y.categoryId === j.id && !isFriday(Y),
-                                    ).map((Y) =>
-                                      x.jsxs(
-                                        "div",
-                                        {
-                                          className:
-                                            "p-8 hover:bg-zinc-50/50 transition-colors",
-                                          children: [
-                                            x.jsxs("div", {
-                                              className:
-                                                "grid grid-cols-1 md:grid-cols-5 gap-6 mb-6",
-                                              children: [
-                                                j.id === "arrival"
-                                                  ? x.jsxs("div", {
-                                                      className:
-                                                        "flex flex-col gap-2",
-                                                      children: [
-                                                        x.jsx("label", {
-                                                          className:
-                                                            "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
-                                                          children:
-                                                            "Tarikh Tugasan",
-                                                        }),
-                                                        x.jsx("input", {
-                                                          type: "date",
-                                                          className:
-                                                            "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
-                                                          value: Y.date || "",
-                                                          onChange: (ee) => {
-                                                            const Ce =
-                                                                ee.target.value,
-                                                              de = na(Ce);
-                                                            yr(
-                                                              Gt.map((Te) =>
-                                                                Te.id === Y.id
-                                                                  ? {
-                                                                      ...Te,
-                                                                      date: Ce,
-                                                                      day: de,
-                                                                    }
-                                                                  : Te,
-                                                              ),
-                                                            );
-                                                          },
-                                                        }),
-                                                      ],
-                                                    })
-                                                  : x.jsxs("div", {
-                                                      className:
-                                                        "flex flex-col gap-2",
-                                                      children: [
-                                                        x.jsx("label", {
-                                                          className:
-                                                            "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
-                                                          children: "Hari",
-                                                        }),
-                                                        x.jsxs("select", {
-                                                          className:
-                                                            "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
-                                                          value: Y.day,
-                                                          onChange: (ee) =>
-                                                            yr(
-                                                              Gt.map((Ce) =>
-                                                                Ce.id === Y.id
-                                                                  ? {
-                                                                      ...Ce,
-                                                                      day: ee
-                                                                        .target
-                                                                        .value,
-                                                                    }
-                                                                  : Ce,
-                                                              ),
-                                                            ),
-                                                          children: [
-                                                            " ",
-                                                            ps.map((ee) =>
-                                                              x.jsx(
-                                                                "option",
-                                                                {
-                                                                  value: ee,
-                                                                  children: ee,
-                                                                },
-                                                                ee,
-                                                              ),
-                                                            ),
-                                                            " ",
-                                                          ],
-                                                        }),
-                                                      ],
-                                                    }),
-                                                x.jsxs("div", {
-                                                  className:
-                                                    "flex flex-col gap-2",
-                                                  children: [
-                                                    x.jsx("label", {
-                                                      className:
-                                                        "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
-                                                      children: "Masa",
-                                                    }),
-                                                    x.jsx("input", {
-                                                      className:
-                                                        "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
-                                                      value: Y.time,
-                                                      onChange: (ee) =>
-                                                        yr(
-                                                          Gt.map((Ce) =>
-                                                            Ce.id === Y.id
-                                                              ? {
-                                                                  ...Ce,
-                                                                  time: ee
-                                                                    .target
-                                                                    .value,
-                                                                }
-                                                              : Ce,
-                                                          ),
-                                                        ),
-                                                    }),
-                                                  ],
-                                                }),
-                                                x.jsxs("div", {
-                                                  className:
-                                                    "flex flex-col gap-2",
-                                                  children: [
-                                                    x.jsx("label", {
-                                                      className:
-                                                        "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
-                                                      children: "Lokasi",
-                                                    }),
-                                                    x.jsx("input", {
-                                                      className:
-                                                        "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
-                                                      value: Y.location,
-                                                      onChange: (ee) =>
-                                                        yr(
-                                                          Gt.map((Ce) =>
-                                                            Ce.id === Y.id
-                                                              ? {
-                                                                  ...Ce,
-                                                                  location:
-                                                                    ee.target
-                                                                      .value,
-                                                                }
-                                                              : Ce,
-                                                          ),
-                                                        ),
-                                                    }),
-                                                  ],
-                                                }),
-                                                x.jsxs("div", {
-                                                  className:
-                                                    "flex flex-col gap-2",
-                                                  children: [
-                                                    x.jsx("label", {
-                                                      className:
-                                                        "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
-                                                      children: "Level",
-                                                    }),
-                                                    x.jsx("input", {
-                                                      className:
-                                                        "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
-                                                      value: Y.level || "",
-                                                      onChange: (ee) =>
-                                                        yr(
-                                                          Gt.map((Ce) =>
-                                                            Ce.id === Y.id
-                                                              ? {
-                                                                  ...Ce,
-                                                                  level:
-                                                                    ee.target
-                                                                      .value,
-                                                                }
-                                                              : Ce,
-                                                          ),
-                                                        ),
-                                                      placeholder:
-                                                        "e.g. Level 1",
-                                                    }),
-                                                  ],
-                                                }),
-                                                x.jsx("div", {
-                                                  className:
-                                                    "md:col-span-1 flex items-end justify-between gap-4",
-                                                  children: x.jsx("button", {
-                                                    onClick: () =>
-                                                      yr(
-                                                        Gt.filter(
-                                                          (ee) =>
-                                                            ee.id !== Y.id,
-                                                        ),
-                                                      ),
+                                x.jsx("div", {
+                                  className: "divide-y divide-zinc-50",
+                                  children: Gt.filter(
+                                    (Y) =>
+                                      Y.categoryId === j.id && !isFriday(Y),
+                                  ).map((Y) =>
+                                    x.jsxs(
+                                      "div",
+                                      {
+                                        className:
+                                          "p-8 hover:bg-zinc-50/50 transition-colors",
+                                        children: [
+                                          x.jsxs("div", {
+                                            className:
+                                              "grid grid-cols-1 md:grid-cols-5 gap-6 mb-6",
+                                            children: [
+                                              j.id === "arrival"
+                                                ? x.jsxs("div", {
                                                     className:
-                                                      "text-red-500 p-3.5 hover:bg-red-50 rounded-2xl transition-colors border border-transparent hover:border-red-100 shadow-sm bg-white",
-                                                    children: x.jsx(zM, {
-                                                      size: 20,
-                                                    }),
-                                                  }),
-                                                }),
-                                              ],
-                                            }),
-                                            x.jsxs("div", {
-                                              className: "flex flex-col gap-3",
-                                              children: [
-                                                x.jsx("label", {
-                                                  className:
-                                                    "text-[9px] font-bold text-zinc-400 uppercase tracking-widest ml-1",
-                                                  children: menOnly(Y)
-                                                    ? "Pilih Guru Bertugas (lelaki sahaja)"
-                                                    : "Pilih Guru Bertugas",
-                                                }),
-                                                x.jsx("div", {
-                                                  className:
-                                                    "flex flex-wrap gap-2 p-4 bg-zinc-50/50 rounded-2xl border border-zinc-100",
-                                                  children: Xt.filter(
-                                                    (ee) =>
-                                                      mayDo(Y, ee) ||
-                                                      Y.teacherIds.includes(
-                                                        ee.id,
-                                                      ),
-                                                  )
-                                                    .sort((ee, Ce) =>
-                                                      ee.name.localeCompare(
-                                                        Ce.name,
-                                                      ),
-                                                    )
-                                                    .map((ee) =>
-                                                      x.jsx(
-                                                        "button",
-                                                        {
-                                                          onClick: () => {
-                                                            const Ce =
-                                                              Y.teacherIds.includes(
-                                                                ee.id,
-                                                              )
-                                                                ? Y.teacherIds.filter(
-                                                                    (de) =>
-                                                                      de !==
-                                                                      ee.id,
-                                                                  )
-                                                                : [
-                                                                    ...Y.teacherIds,
-                                                                    ee.id,
-                                                                  ];
-                                                            yr(
-                                                              Gt.map((de) =>
-                                                                de.id === Y.id
-                                                                  ? {
-                                                                      ...de,
-                                                                      teacherIds:
-                                                                        Ce,
-                                                                    }
-                                                                  : de,
-                                                              ),
-                                                            );
-                                                          },
-                                                          className: `px-3 py-1.5 rounded-xl text-[9px] font-bold border transition-all ${Y.teacherIds.includes(ee.id) ? "bg-zinc-900 text-white shadow-md border-zinc-900" : "bg-white text-zinc-400 hover:text-zinc-600 border-zinc-200 hover:border-zinc-300 shadow-sm"}`,
-                                                          children: ee.name,
+                                                      "flex flex-col gap-2",
+                                                    children: [
+                                                      x.jsx("label", {
+                                                        className:
+                                                          "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                        children:
+                                                          "Tarikh Tugasan",
+                                                      }),
+                                                      x.jsx("input", {
+                                                        type: "date",
+                                                        className:
+                                                          "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                        value: Y.date || "",
+                                                        onChange: (ee) => {
+                                                          const Ce =
+                                                              ee.target.value,
+                                                            de = na(Ce);
+                                                          yr(
+                                                            Gt.map((Te) =>
+                                                              Te.id === Y.id
+                                                                ? {
+                                                                    ...Te,
+                                                                    date: Ce,
+                                                                    day: de,
+                                                                  }
+                                                                : Te,
+                                                            ),
+                                                          );
                                                         },
-                                                        ee.id,
-                                                      ),
-                                                    ),
-                                                }),
-                                              ],
-                                            }),
-                                            D.createElement(NeedRow, {
-                                              slot: Y,
-                                              onChange: (q) =>
-                                                yr(
-                                                  Gt.map((de) =>
-                                                    de.id === Y.id ? q : de,
-                                                  ),
-                                                ),
-                                            }),
-                                            D.createElement(FixedRow, {
-                                              slot: Y,
-                                              teachers: Xt,
-                                              onChange: (q) =>
-                                                yr(
-                                                  Gt.map((de) =>
-                                                    de.id === Y.id ? q : de,
-                                                  ),
-                                                ),
-                                            }),
-                                            j.id === "arrival" &&
-                                              Y.date &&
+                                                      }),
+                                                    ],
+                                                  })
+                                                : x.jsxs("div", {
+                                                    className:
+                                                      "flex flex-col gap-2",
+                                                    children: [
+                                                      x.jsx("label", {
+                                                        className:
+                                                          "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                        children: "Hari",
+                                                      }),
+                                                      x.jsxs("select", {
+                                                        className:
+                                                          "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                        value: Y.day,
+                                                        onChange: (ee) =>
+                                                          yr(
+                                                            Gt.map((Ce) =>
+                                                              Ce.id === Y.id
+                                                                ? {
+                                                                    ...Ce,
+                                                                    day: ee
+                                                                      .target
+                                                                      .value,
+                                                                  }
+                                                                : Ce,
+                                                            ),
+                                                          ),
+                                                        children: [
+                                                          " ",
+                                                          ps.map((ee) =>
+                                                            x.jsx(
+                                                              "option",
+                                                              {
+                                                                value: ee,
+                                                                children: ee,
+                                                              },
+                                                              ee,
+                                                            ),
+                                                          ),
+                                                          " ",
+                                                        ],
+                                                      }),
+                                                    ],
+                                                  }),
                                               x.jsxs("div", {
                                                 className:
-                                                  "text-[9px] font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-xl w-fit uppercase mt-4 border border-blue-100 shadow-sm",
+                                                  "flex flex-col gap-2",
                                                 children: [
-                                                  "Auto-Generated Day: ",
-                                                  Y.day,
+                                                  x.jsx("label", {
+                                                    className:
+                                                      "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                    children: "Masa",
+                                                  }),
+                                                  x.jsx("input", {
+                                                    className:
+                                                      "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                    value: Y.time,
+                                                    onChange: (ee) =>
+                                                      yr(
+                                                        Gt.map((Ce) =>
+                                                          Ce.id === Y.id
+                                                            ? {
+                                                                ...Ce,
+                                                                time: ee.target
+                                                                  .value,
+                                                              }
+                                                            : Ce,
+                                                        ),
+                                                      ),
+                                                  }),
                                                 ],
                                               }),
-                                          ],
-                                        },
-                                        Y.id,
-                                      ),
+                                              x.jsxs("div", {
+                                                className:
+                                                  "flex flex-col gap-2",
+                                                children: [
+                                                  x.jsx("label", {
+                                                    className:
+                                                      "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                    children: "Lokasi",
+                                                  }),
+                                                  x.jsx("input", {
+                                                    className:
+                                                      "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                    value: Y.location,
+                                                    onChange: (ee) =>
+                                                      yr(
+                                                        Gt.map((Ce) =>
+                                                          Ce.id === Y.id
+                                                            ? {
+                                                                ...Ce,
+                                                                location:
+                                                                  ee.target
+                                                                    .value,
+                                                              }
+                                                            : Ce,
+                                                        ),
+                                                      ),
+                                                  }),
+                                                ],
+                                              }),
+                                              x.jsxs("div", {
+                                                className:
+                                                  "flex flex-col gap-2",
+                                                children: [
+                                                  x.jsx("label", {
+                                                    className:
+                                                      "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
+                                                    children: "Level",
+                                                  }),
+                                                  x.jsx("input", {
+                                                    className:
+                                                      "p-4 bg-zinc-50 rounded-2xl text-xs font-bold border border-zinc-200 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all",
+                                                    value: Y.level || "",
+                                                    onChange: (ee) =>
+                                                      yr(
+                                                        Gt.map((Ce) =>
+                                                          Ce.id === Y.id
+                                                            ? {
+                                                                ...Ce,
+                                                                level:
+                                                                  ee.target
+                                                                    .value,
+                                                              }
+                                                            : Ce,
+                                                        ),
+                                                      ),
+                                                    placeholder: "e.g. Level 1",
+                                                  }),
+                                                ],
+                                              }),
+                                              x.jsx("div", {
+                                                className:
+                                                  "md:col-span-1 flex items-end justify-between gap-4",
+                                                children: x.jsx("button", {
+                                                  onClick: () =>
+                                                    yr(
+                                                      Gt.filter(
+                                                        (ee) => ee.id !== Y.id,
+                                                      ),
+                                                    ),
+                                                  className:
+                                                    "text-red-500 p-3.5 hover:bg-red-50 rounded-2xl transition-colors border border-transparent hover:border-red-100 shadow-sm bg-white",
+                                                  children: x.jsx(zM, {
+                                                    size: 20,
+                                                  }),
+                                                }),
+                                              }),
+                                            ],
+                                          }),
+                                          x.jsxs("div", {
+                                            className: "flex flex-col gap-3",
+                                            children: [
+                                              x.jsx("label", {
+                                                className:
+                                                  "text-[9px] font-bold text-zinc-400 uppercase tracking-widest ml-1",
+                                                children: menOnly(Y)
+                                                  ? "Pilih Guru Bertugas (lelaki sahaja)"
+                                                  : "Pilih Guru Bertugas",
+                                              }),
+                                              x.jsx("div", {
+                                                className:
+                                                  "flex flex-wrap gap-2 p-4 bg-zinc-50/50 rounded-2xl border border-zinc-100",
+                                                children: Xt.filter(
+                                                  (ee) =>
+                                                    mayDo(Y, ee) ||
+                                                    Y.teacherIds.includes(
+                                                      ee.id,
+                                                    ),
+                                                )
+                                                  .sort((ee, Ce) =>
+                                                    ee.name.localeCompare(
+                                                      Ce.name,
+                                                    ),
+                                                  )
+                                                  .map((ee) =>
+                                                    x.jsx(
+                                                      "button",
+                                                      {
+                                                        onClick: () => {
+                                                          const Ce =
+                                                            Y.teacherIds.includes(
+                                                              ee.id,
+                                                            )
+                                                              ? Y.teacherIds.filter(
+                                                                  (de) =>
+                                                                    de !==
+                                                                    ee.id,
+                                                                )
+                                                              : [
+                                                                  ...Y.teacherIds,
+                                                                  ee.id,
+                                                                ];
+                                                          yr(
+                                                            Gt.map((de) =>
+                                                              de.id === Y.id
+                                                                ? {
+                                                                    ...de,
+                                                                    teacherIds:
+                                                                      Ce,
+                                                                  }
+                                                                : de,
+                                                            ),
+                                                          );
+                                                        },
+                                                        className: `px-3 py-1.5 rounded-xl text-[9px] font-bold border transition-all ${Y.teacherIds.includes(ee.id) ? "bg-zinc-900 text-white shadow-md border-zinc-900" : "bg-white text-zinc-400 hover:text-zinc-600 border-zinc-200 hover:border-zinc-300 shadow-sm"}`,
+                                                        children: ee.name,
+                                                      },
+                                                      ee.id,
+                                                    ),
+                                                  ),
+                                              }),
+                                            ],
+                                          }),
+                                          D.createElement(NeedRow, {
+                                            slot: Y,
+                                            onChange: (q) =>
+                                              yr(
+                                                Gt.map((de) =>
+                                                  de.id === Y.id ? q : de,
+                                                ),
+                                              ),
+                                          }),
+                                          D.createElement(FixedRow, {
+                                            slot: Y,
+                                            teachers: Xt,
+                                            onChange: (q) =>
+                                              yr(
+                                                Gt.map((de) =>
+                                                  de.id === Y.id ? q : de,
+                                                ),
+                                              ),
+                                          }),
+                                          j.id === "arrival" &&
+                                            Y.date &&
+                                            x.jsxs("div", {
+                                              className:
+                                                "text-[9px] font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-xl w-fit uppercase mt-4 border border-blue-100 shadow-sm",
+                                              children: [
+                                                "Auto-Generated Day: ",
+                                                Y.day,
+                                              ],
+                                            }),
+                                        ],
+                                      },
+                                      Y.id,
                                     ),
-                                  }),
-                                ],
-                              },
-                              j.id,
-                            ),
+                                  ),
+                                }),
+                              ],
+                            },
+                            j.id,
+                          ),
                         ),
                       }),
                     M === "teachers" &&
