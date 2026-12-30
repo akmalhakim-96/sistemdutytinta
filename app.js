@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V28";
+  const VERSION = "V29";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -118,6 +118,7 @@
   };
   // One-day replacements ("cikgu ganti") live in the Jadual tab as extra rows whose ID is
   // ganti|slot|date|absent teacher. They are kept apart from the weekly roster everywhere else.
+  // ganti|papan|date is the relief board on the school TV (papan/). It is carried along as it is.
   // Two more kinds are kept the same way: ganti|giliran|date holds the Arrival turns of one day (names in the order of
   // the places), and ganti|cuti|date a day without school, with the reason in the group column.
   const Turns = window.Giliran;
@@ -143,7 +144,8 @@
   const takeState = (st) => {
     const subs = [],
       plan = {},
-      cuti = {};
+      cuti = {},
+      papan = st.slots.filter((s) => String(s.id).startsWith("ganti|papan|"));
     st.slots.filter(isSub).forEach((s) => {
       const [, slotId, date, out] = s.id.split("|");
       if (slotId === "giliran") plan[date] = s.teacherIds;
@@ -157,11 +159,12 @@
       subs,
       plan,
       cuti,
+      papan,
     };
   };
   // Past replacements stay 60 days, so that the next suggestion goes to someone else
   // Arrival turns and holidays stay 90 days, which is enough to go on from; more would make every page load slower.
-  const withSubs = (slots, teachers, { subs, plan, cuti }) => {
+  const withSubs = (slots, teachers, { subs, plan, cuti, papan = [] }) => {
     const back = (n) =>
         new Date(Date.now() - n * 864e5).toISOString().slice(0, 10),
       from = back(60),
@@ -213,6 +216,7 @@
           date: d,
           group: cuti[d],
         })),
+      ...papan.filter((s) => s.date >= back(1)),
     ].map(toSheet);
   };
   const watchers = new Set();

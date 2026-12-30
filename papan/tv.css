@@ -1,0 +1,74 @@
+/* Relief board for the school TV. 1rem is 1/120 of the screen's width (set in tv.js), so it looks the same on any TV.
+   Old TV browsers: no light-dark(), nesting, inset, or gap in flex rows. */
+@font-face { font-family: Figtree; src: url(../figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: Bricolage; src: url(../bricolage.woff2) format("woff2"); font-weight: 500 800; font-display: swap; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  display: flex; flex-direction: column; overflow: hidden;
+  padding: 2.4rem 3rem 1.6rem;
+  background: #0a1f3d; color: #fff;
+  font-family: Figtree, system-ui, Arial, sans-serif; font-size: 1.6rem; line-height: 1.2;
+}
+body.diam { cursor: none; }
+header { display: flex; align-items: center; flex: none; }
+header img { width: 6.4rem; height: 6.4rem; object-fit: contain; margin-right: 1.8rem; }
+.tajuk { flex: 1; min-width: 0; }
+h1 { font: 700 3.9rem/1.05 Bricolage, Figtree, Arial, sans-serif; letter-spacing: -.02em; }
+#tarikh { margin-top: .4rem; font-size: 2.1rem; color: #bcd0ea; }
+#jam { font: 700 5rem/1 Bricolage, Figtree, Arial, sans-serif; font-variant-numeric: tabular-nums; }
+#jam small { font-size: 2rem; margin-left: .6rem; color: #bcd0ea; font-weight: 500; }
+#tiada { flex: none; margin-top: 1.5rem; font-size: 1.75rem; line-height: 1.35; color: #dce8f7; }
+#tiada b { color: #f9cd23; font-weight: 700; margin-right: .8rem; }
+#isi { flex: 1; min-height: 0; display: flex; margin-top: 1.5rem; transition: opacity .35s; }
+#isi.tukar { opacity: 0; }
+.lajur { flex: 1 1 0; min-width: 0; }
+.lajur + .lajur { margin-left: 2.4rem; }
+.waktu { display: flex; margin-bottom: .9rem; border-radius: 1rem; overflow: hidden; background: #15305a; }
+.no { flex: none; width: 9.4rem; padding: .55rem .4rem .35rem; text-align: center; background: #1f4176; }
+.no b { display: block; font: 700 2.7rem/1 Bricolage, Figtree, Arial, sans-serif; }
+.no b.kata { font-size: 1.9rem; line-height: 1.2; }
+.no span { display: block; margin-top: .1rem; font-size: 1.35rem; line-height: 1.2; color: #d3e2f5; white-space: nowrap; }
+.kini .no { background: #f9cd23; color: #0a1f3d; }
+.kini .no span { color: #0a1f3d; }
+.baris { flex: 1; min-width: 0; }
+.satu { display: flex; align-items: center; height: 5.5rem; padding: 0 1.5rem; }
+.satu + .satu { border-top: 1px solid #34558a; }
+.orang { flex: 1; min-width: 0; }
+.orang b, .orang span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.orang b { font-size: 2.35rem; font-weight: 700; line-height: 1.2; }
+.orang.panjang b { font-size: 1.85rem; }
+.orang.amat b { font-size: 1.55rem; }
+.orang span { margin-top: .1rem; font-size: 1.45rem; color: #bcd0ea; }
+.batal .orang b { font-weight: 500; color: #bcd0ea; }
+.belum .orang b { color: #ffb4a8; }
+.kelas { flex: none; max-width: 17rem; margin-left: 1.2rem; text-align: right; font-size: 2.35rem; font-weight: 700; line-height: 1.1; }
+.kelas.panjang { font-size: 1.55rem; }
+.kosong { margin: auto; text-align: center; }
+.kosong img { width: 20rem; height: 20rem; object-fit: contain; }
+.kosong h2 { margin-top: 2rem; font: 700 4.6rem/1.1 Bricolage, Figtree, Arial, sans-serif; letter-spacing: -.02em; }
+.kosong p { margin-top: 1rem; font-size: 2.2rem; color: #bcd0ea; }
+footer { flex: none; display: flex; justify-content: space-between; align-items: center; min-height: 2.4rem; margin-top: .6rem; font-size: 1.45rem; color: #bcd0ea; }
+#muka i { display: inline-block; width: 1.1rem; height: 1.1rem; margin-left: .8rem; border-radius: 50%; background: #34558a; }
+#muka i.on { background: #f9cd23; }
+/* On a phone it is one long list */
+body.telefon { overflow: auto; height: auto; min-height: 100%; padding: 1.8rem 1.6rem; }
+.telefon header img { width: 4.8rem; height: 4.8rem; margin-right: 1.1rem; }
+.telefon h1 { font-size: 2.7rem; }
+.telefon #tarikh { font-size: 1.6rem; }
+.telefon #jam { font-size: 2.5rem; }
+.telefon #jam small { font-size: 1.3rem; margin-left: .3rem; }
+.telefon #isi { flex: none; }
+.telefon .no { width: 7.4rem; }
+.telefon .no span { font-size: 1.2rem; }
+.telefon .satu { padding: 0 1.1rem; }
+.telefon .orang b, .telefon .kelas { font-size: 1.85rem; }
+.telefon .orang.panjang b { font-size: 1.4rem; }
+.telefon .orang.amat b { font-size: 1.2rem; }
+.telefon .kelas { max-width: 9rem; }
+.telefon .kelas.panjang { font-size: 1.3rem; }
+.telefon .kosong { padding: 5rem 0; }
+.telefon .kosong h2 { font-size: 3rem; }
+.telefon footer { display: block; }
+@media (prefers-reduced-motion: reduce) { #isi { transition: none; } }

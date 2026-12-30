@@ -1310,10 +1310,12 @@ td small {
 }
 
 /* ---- Timetables ---- */
-#jadual {
+#jadual,
+#papan {
   max-width: 820px;
 }
-#file {
+#file,
+#pdffail {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1354,9 +1356,57 @@ td small {
 .up:active {
   scale: 0.97;
 }
-.up:has(+ #file:focus-visible) {
+.up:has(+ input:focus-visible) {
   outline: 3px solid light-dark(#b07d00, #f9cd23);
   outline-offset: 2px;
+}
+/* ---- TV board ---- */
+#skrin {
+  position: relative;
+  aspect-ratio: 16/9;
+  margin: 14px 0;
+  border: 6px solid #05101f;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0a1f3d;
+}
+#tv {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1280px;
+  height: 720px;
+  border: 0;
+  transform: scale(var(--k, 0.5));
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+#ditv {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+}
+#ditv li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+#ditv small {
+  display: block;
+  color: var(--mut);
+  font-size: 14px;
+}
+#papan .buka {
+  display: inline-block;
+  padding: 10px 0;
+  color: var(--act);
+  font-weight: 650;
+}
+#pdfbaru .row {
+  margin-top: 14px;
 }
 #semak {
   margin-top: 12px;
