@@ -1405,6 +1405,16 @@ td small {
   color: var(--act);
   font-weight: 650;
 }
+#pdfnama {
+  margin-top: 14px;
+}
+#pdfnama label {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+}
 #pdfbaru .row {
   margin-top: 14px;
 }

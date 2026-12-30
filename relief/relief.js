@@ -73,7 +73,7 @@
     plan = {},
     cuti = {},
     subs = [],
-    papan = {}, // date -> what the TV in the school shows (papan/data.js)
+    papan = {}, // date -> what the TV in the school shows (tv/data.js)
     label = {}; // start of a period -> its number
   const takeSite = (r) => {
     site = r.state;
@@ -1328,7 +1328,7 @@
     dari: "app",
     masa: new Date().toISOString(),
     tiada: now.got.map(
-      (g) => byId[g.i].full + (g.part ? ` (${partOf(g)})` : ""),
+      (g) => byId[g.i].name + (g.part ? ` (${partOf(g)})` : ""),
     ),
     kelas: now.cls
       .filter((r) => r.v !== NO)
@@ -1927,13 +1927,54 @@
     const g = pdf || (d ? { tarikh: d, papan: papan[d] } : null);
     f.lihat(g && g.tarikh, g && g.papan);
   };
-  // A name in the PDF that is exactly one of the teachers goes by the short name, like in Relief Class
-  const brief = (n) => {
-    const w = words(n).join(),
-      l = w ? people.filter((p) => words(p.full).join() === w) : [];
-    return l.length === 1 ? l[0].name : n;
+  // Everyone on the TV goes by the short name. -> { short: { name in the PDF: short name }, check: [names to look at] }
+  const shortNames = (r) => {
+    const all = [
+        ...new Set([
+          ...r.tiada,
+          ...[...r.kelas, ...r.duty].flatMap((q) => [q.tiada, q.ganti]),
+        ]),
+      ].filter((n) => n && !/^(cancel+ed|combined?)$/i.test(n)),
+      // half a day away is written behind the name
+      bareName = (n) => plain(n.replace(/\s*\(.*$/, "")),
+      short = {},
+      used = new Set();
+    for (const n of all) {
+      const w = words(bareName(n)).join(),
+        l = people.filter(
+          (p) => bareName(n) === p.name || words(p.full).join() === w,
+        );
+      if (l.length !== 1) continue;
+      short[n] = l[0].name;
+      used.add(l[0].id);
+    }
+    const rest = all.filter((n) => !short[n]),
+      m = matchAll(
+        rest,
+        site.teachers.filter((t) => !used.has(t.id)),
+      ),
+      taken = new Set(people.map((p) => p.name));
+    rest.forEach((n) => {
+      short[n] = m.map[n] ? byId[m.map[n]].name : shortName(bareName(n), taken);
+      taken.add(short[n]);
+    });
+    all.forEach((n) => (short[n] += (/\s*\(.*$/.exec(n) || [""])[0]));
+    return {
+      short,
+      check: rest.filter((n) => !m.map[n] || m.guess.includes(n)),
+    };
   };
-  const fromPdf = (r, d) => {
+  const fromPdf = (r, d, short) => {
+    const brief = (n) => short[n] || n,
+      // a note that is only a teacher's name stands for the one who takes the class
+      noted = (n) => {
+        const w = words(bare(n || "")),
+          l =
+            w.length === 1
+              ? people.filter((p) => words(bare(p.name)).join() === w[0])
+              : [];
+        return l.length === 1 ? l[0].name : n;
+      };
     // the PDF has no times; the timetable that is uploaded gives them
     const at = {},
       day = J.DAYS[weekday(d)];
@@ -1956,10 +1997,17 @@
     return {
       dari: "pdf",
       masa: new Date().toISOString(),
-      tiada: r.tiada,
+      tiada: r.tiada.map(brief),
       kelas: r.kelas.map((q) => {
         const [mula, tamat] = time(q.waktu);
-        return { ...q, mula, tamat, tiada: brief(q.tiada), ganti: sub(q.ganti) };
+        return {
+          ...q,
+          mula,
+          tamat,
+          tiada: brief(q.tiada),
+          ganti: sub(q.ganti),
+          nota: q.ganti ? q.nota : noted(q.nota),
+        };
       }),
       duty: r.duty.map((q) => {
         const [mula, tamat] = span(q.masa).map(J.hhmm);
@@ -1974,6 +2022,19 @@
       $("pdfapa").textContent =
         `${n.kelas.length} kelas${n.duty.length ? ` dan ${n.duty.length} duty` : ""}, ${n.tiada.length} cikgu tidak hadir. Semak di skrin TV di atas sebelum paparkan.`;
       $("pdftarikh").value = pdf.tarikh;
+      const ask = pdf.nama.check;
+      $("pdfnama").hidden = !ask.length;
+      $("pdfnama").innerHTML = ask.length
+        ? `<summary>Semak ${ask.length} nama pendek</summary><p class="hint">Nama ini dipadankan dengan tekaan. Betulkan kalau salah.</p>${ask
+            .map(
+              (n) =>
+                `<label>${esc(n)}<input list="namap" data-n="${esc(n)}" value="${esc(pdf.nama.short[n])}"></label>`,
+            )
+            .join("")}<datalist id="namap">${people
+            .filter((p) => !p.post)
+            .map((p) => `<option value="${esc(p.name)}">`)
+            .join("")}</datalist>`
+        : "";
       const old = pdf.tarikh < today();
       $("pdfada").hidden = !old && !papan[pdf.tarikh];
       $("pdfada").textContent = old
@@ -2002,7 +2063,8 @@
           "Jadual relief tidak dijumpai dalam PDF ini. Guna PDF Substitution dari aSc atau PDF dari Relief Class.",
         );
       const d = r.tarikh || today();
-      pdf = { tarikh: d, papan: fromPdf(r, d), asal: r };
+      const nama = shortNames(r);
+      pdf = { tarikh: d, papan: fromPdf(r, d, nama.short), asal: r, nama };
       tellTv(r.tarikh ? "" : "Tiada tarikh dalam PDF. Pilih tarikh di bawah.", true);
       drawPdf();
     } catch (x) {
@@ -2017,8 +2079,16 @@
   $("pdftarikh").onchange = (e) => {
     if (!pdf || !e.target.value) return;
     pdf.tarikh = e.target.value;
-    pdf.papan = fromPdf(pdf.asal, pdf.tarikh);
+    pdf.papan = fromPdf(pdf.asal, pdf.tarikh, pdf.nama.short);
     drawPdf();
+  };
+  $("pdfnama").onchange = (e) => {
+    const n = e.target.dataset.n;
+    if (!pdf || !n) return;
+    pdf.nama.short[n] = e.target.value.trim() || pdf.nama.short[n];
+    e.target.value = pdf.nama.short[n];
+    pdf.papan = fromPdf(pdf.asal, pdf.tarikh, pdf.nama.short);
+    look();
   };
   $("pdfbatal").onclick = () => {
     pdf = null;
@@ -2070,7 +2140,7 @@
           : b.removeAttribute("aria-current"),
       );
     if (v === "papan") {
-      if (!$("tv").src) $("tv").src = "../papan/?pratonton";
+      if (!$("tv").src) $("tv").src = "tv/?pratonton";
       look();
     }
     scrollTo(0, 0);

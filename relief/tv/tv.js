@@ -94,7 +94,7 @@
     });
     return cols;
   };
-  var empty = function (h, p) { return ['<div class="kosong"><img src="../logo.png" alt=""><h2>' + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>"]; };
+  var empty = function (h, p) { return ['<div class="kosong"><img src="../../logo.png" alt=""><h2>' + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>"]; };
   var put = function () {
     $("isi").innerHTML = pages[at] || "";
     $("muka").innerHTML = pages.length > 1 ? pages.map(function (_, i) { return "<i" + (i === at ? ' class="on"' : "") + "></i>"; }).join("") : "";
@@ -111,7 +111,7 @@
     text("tarikh", HARI[d.getUTCDay()] + ", " + d.getUTCDate() + " " + BULAN[d.getUTCMonth()] + " " + d.getUTCFullYear());
     var names = b ? b.tiada : [];
     $("tiada").hidden = !names.length;
-    var html = "<b>Tidak hadir</b>" + esc(names.join(", "));
+    var html = "<b>Tidak hadir</b>" + esc(names.map(function (n) { return n.replace(/ /g, "\u00a0"); }).join(", "));
     if ($("tiada").getAttribute("data-t") !== html) { $("tiada").innerHTML = html; $("tiada").setAttribute("data-t", html); }
     var t = b && b.masa ? here(Date.parse(b.masa)) : null, note = t ? "Kemas kini " + (iso(t) === iso(now) ? "" : t.getUTCDate() + " " + BULAN[t.getUTCMonth()] + ", ") + show(t.getUTCHours() * 60 + t.getUTCMinutes()) + " " + part(t) : "";
     if (!preview && Date.now() - heard > 6e5) note = (note ? note + ". " : "") + "Internet terputus, papan ini mungkin bukan yang terkini.";

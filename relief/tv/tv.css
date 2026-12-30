@@ -1,7 +1,7 @@
 /* Relief board for the school TV. 1rem is 1/120 of the screen's width (set in tv.js), so it looks the same on any TV.
    Old TV browsers: no light-dark(), nesting, inset, or gap in flex rows. */
-@font-face { font-family: Figtree; src: url(../figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
-@font-face { font-family: Bricolage; src: url(../bricolage.woff2) format("woff2"); font-weight: 500 800; font-display: swap; }
+@font-face { font-family: Figtree; src: url(../../figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: Bricolage; src: url(../../bricolage.woff2) format("woff2"); font-weight: 500 800; font-display: swap; }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }

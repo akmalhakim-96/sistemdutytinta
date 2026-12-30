@@ -118,7 +118,7 @@
   };
   // One-day replacements ("cikgu ganti") live in the Jadual tab as extra rows whose ID is
   // ganti|slot|date|absent teacher. They are kept apart from the weekly roster everywhere else.
-  // ganti|papan|date is the relief board on the school TV (papan/). It is carried along as it is.
+  // ganti|papan|date is the relief board on the school TV (relief/tv/). It is carried along as it is.
   // Two more kinds are kept the same way: ganti|giliran|date holds the Arrival turns of one day (names in the order of
   // the places), and ganti|cuti|date a day without school, with the reason in the group column.
   const Turns = window.Giliran;

@@ -7,7 +7,7 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | `index.html`, `app.js`, `style.css` | Website |
 | `nama.js` | Kenal nama cikgu dalam senarai yang ditampal, dan jenis cuti yang dikira |
 | `relief/` | App Relief Class di `/relief/` (boleh dipasang di telefon): pengganti kelas dan duty, PDF, muat naik jadual, arahan untuk satu hari (`arahan.js`). Guna Google Sheet dan password yang sama |
-| `papan/` | Papan relief untuk TV sekolah di `/papan/`. Kemas kini sendiri setiap minit; diisi oleh Simpan relief atau PDF di Relief Class > Papan TV. `data.js` ialah format simpanannya, dan `relief/pdf.js` membaca PDF relief |
+| `relief/tv/` | Papan relief untuk TV sekolah di `/relief/tv/`. Kemas kini sendiri setiap minit; diisi oleh Simpan relief atau PDF di Relief Class > Papan TV. `data.js` ialah format simpanannya, dan `relief/pdf.js` membaca PDF relief |
 | `masa.js` | Baca half day, time slip dan waktu tidak hadir, termasuk typo |
 | `agih.js` | Agih relief ikut pusingan: semua yang lapang dapat 1 dahulu, baru ada yang dapat 2 |
 | `jadual.js` | Baca jadual waktu guru (aSc XML atau PDF), masukkan duty, dan lukis PDF |
@@ -39,4 +39,4 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 
 ## Setiap kali fail diubah
 
-Naikkan nombor `?v=` untuk `config.js`, `jadual.js`, `app.js` dan `style.css` dalam `index.html`. Fail dalam `relief/` dan `papan/` ada nombor sendiri dalam `relief/index.html` dan `papan/index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.
+Naikkan nombor `?v=` untuk `config.js`, `jadual.js`, `app.js` dan `style.css` dalam `index.html`. Fail dalam `relief/` ada nombor sendiri dalam `relief/index.html` dan `relief/tv/index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.
