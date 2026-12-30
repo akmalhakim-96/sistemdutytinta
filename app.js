@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V27";
+  const VERSION = "V28";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -6980,7 +6980,7 @@ Lokasi: ${r}
         [V, q] = D.useState(!1),
         [M, setTab] = D.useState("ganti"),
         P = (to) => to !== M && Gerak.move(() => setTab(to), "tab"),
-        [R, O] = D.useState(!1),
+        [R, O] = D.useState(TAP_PLAYER),
         // Loudness: what admin has set, until this visitor chooses another
         usual = usualVolume(c),
         [chosen, G] = D.useState(null),
@@ -6989,9 +6989,15 @@ Lokasi: ${r}
         Ae = D.useRef(null),
         // What the YouTube player says it is doing (only asked on iPhone and iPad)
         [sounding, setSounding] = D.useState(!1),
+        ready = D.useRef(!TAP_PLAYER),
+        // On opening, the player fills the screen, so a tap anywhere is a tap on it. Only when it is ready
+        // in good time: a slow or missing connection must not keep anyone from the roster.
+        [cover, setCover] = D.useState(!1),
+        level = D.useRef(U),
         needTap = TAP_PLAYER && R && U > 0 && !sounding,
         musicOn = R && U > 0 && !needTap,
         Ne = (j) => {
+          if (!ready.current) return;
           try {
             Ae.current &&
               Ae.current.contentWindow &&
@@ -7034,8 +7040,21 @@ Lokasi: ${r}
           };
         }
       }, [U, R]);
+      level.current = U;
       D.useEffect(() => {
         if (!TAP_PLAYER || !R) return;
+        // The player answers only once it hears this, so ask until it does
+        const call = setInterval(() => {
+          Ae.current &&
+            Ae.current.contentWindow.postMessage(
+              JSON.stringify({
+                event: "listening",
+                id: "lagu",
+                channel: "widget",
+              }),
+              "*",
+            );
+        }, 250);
         let wait;
         const hear = (e) => {
           if (!Ae.current || e.source !== Ae.current.contentWindow) return;
@@ -7045,12 +7064,19 @@ Lokasi: ${r}
           } catch {
             return;
           }
+          clearInterval(call);
+          if (d.event === "onReady") {
+            ready.current = !0;
+            Ne(level.current);
+            if (performance.now() < 8e3) setCover(!0);
+          }
           const n =
             d.event === "onStateChange"
               ? d.info
               : d.info && d.info.playerState;
           if (typeof n !== "number") return;
           clearTimeout(wait);
+          if (n === 1 || n === 3) setCover(!1);
           if (n === 1) setSounding(!0);
           // Ended (0) and buffering (3) pass by themselves as the song repeats
           else wait = setTimeout(() => setSounding(!1), n === 2 ? 600 : 6e3);
@@ -7058,8 +7084,11 @@ Lokasi: ${r}
         addEventListener("message", hear);
         return () => {
           clearTimeout(wait);
+          clearInterval(call);
+          ready.current = !1;
           removeEventListener("message", hear);
           setSounding(!1);
+          setCover(!1);
         };
       }, [R]);
       const [ne, ve] = D.useState(!1),
@@ -7254,6 +7283,7 @@ Lokasi: ${r}
           };
         }, [_n, Cr]);
       (D.useEffect(() => {
+        if (TAP_PLAYER) return;
         const j = () => {
           (O(!0),
             document.removeEventListener("click", j),
@@ -8270,13 +8300,20 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   "div",
                   {
                     key: "muzik",
-                    className: "dm-lagu no-print" + (needTap ? "" : " diam"),
+                    className: "dm-lagu no-print" +
+                      (needTap ? (cover ? " penuh" : "") : " diam"),
                     "aria-hidden": !needTap,
                   },
                   D.createElement(
                     "p",
                     null,
-                    D.createElement("b", null, "Tekan ▶ untuk dengar lagu"),
+                    D.createElement(
+                      "b",
+                      null,
+                      cover
+                        ? "Tekan video untuk masuk"
+                        : "Tekan ▶ untuk dengar lagu",
+                    ),
                     D.createElement(
                       "button",
                       {
@@ -8285,24 +8322,17 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         tabIndex: needTap ? 0 : -1,
                         onClick: () => O(!1),
                       },
-                      "✕",
+                      cover ? "Masuk tanpa lagu" : "✕",
                     ),
                   ),
                   D.createElement("iframe", {
                     ref: Ae,
+                    // No pop-ups: a tap on the title must not throw anyone out to YouTube
+                    sandbox: "allow-scripts allow-same-origin allow-presentation",
                     tabIndex: needTap ? 0 : -1,
                     src: `https://www.youtube.com/embed/${Rs}?playsinline=1&loop=1&playlist=${Rs}&rel=0&enablejsapi=1`,
                     allow: "autoplay; encrypted-media",
                     title: "Lagu",
-                    onLoad: (e) =>
-                      e.target.contentWindow.postMessage(
-                        JSON.stringify({
-                          event: "listening",
-                          id: "lagu",
-                          channel: "widget",
-                        }),
-                        "*",
-                      ),
                   }),
                 )
               : x.jsx("div", {
