@@ -4603,3 +4603,9 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 .dm-ganti ul.chips[aria-label="Tidak hadir"] li{box-sizing:border-box;width:100%;padding:2px 0 8px 14px;gap:6px}.dm-ganti .chips li>span{flex:1 1 calc(100% - 60px)}.dm-ganti ul.chips[aria-label="Tidak hadir"] button:not(.kira){order:1;min-height:44px}.dm-ganti .chips select,.dm-ganti ul.chips[aria-label="Tidak hadir"] button.kira{order:2;margin:0}
 .dm-ganti .chips select{width:auto;min-height:40px;padding:0 10px;border:0;border-radius:14px;background:#fff;color:#7f1d1d;font:600 13px/1 Figtree,sans-serif}.dm-ganti .chips select.separa{background:#f9d65c;color:#0a1f3d}
 @media(min-width:700px){.dm-ganti ul.chips[aria-label="Tidak hadir"] li{width:calc(50% - 4px)}}
+/* Song player on iPhone and iPad: has to be seen and tapped; once it plays it stays, unseen */
+.dm-lagu{position:fixed;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:60;width:min(272px,calc(100vw - 24px));padding:8px;border-radius:18px;background:#0a1f3d;color:#fff;box-shadow:0 14px 40px #0a1f3d66;transition:opacity .35s,transform .35s cubic-bezier(.16,1,.3,1)}
+.dm-lagu p{display:flex;align-items:center;justify-content:space-between;padding-left:8px;font-size:14px}
+.dm-lagu button{width:44px;height:44px;font-size:16px}
+.dm-lagu iframe{width:100%;height:200px;border:0;border-radius:12px;background:#000}
+.dm-lagu.diam{z-index:-1;opacity:.01;pointer-events:none;transform:translateY(12px)}

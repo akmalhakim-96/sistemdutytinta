@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V26";
+  const VERSION = "V27";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -5067,6 +5067,12 @@
     const v = parseInt(settings.muzik_aras, 10);
     return v >= 0 && v <= 100 ? v : 30;
   };
+  // iPhone and iPad start sound only when the person taps inside the YouTube player itself. A tap on our
+  // own page does not count there (it does on Android), so on these the player is shown to be tapped.
+  // Their loudness also follows the phone's own buttons; a page cannot set it.
+  const TAP_PLAYER =
+    /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   // Four quick choices; the usual loudness takes the place of the one nearest to it
   const volumeSteps = (usual) => {
     const l = [0, 30, 60, 100];
@@ -6981,6 +6987,10 @@ Lokasi: ${r}
         U = chosen === null ? usual : chosen,
         [H, $] = D.useState(!1),
         Ae = D.useRef(null),
+        // What the YouTube player says it is doing (only asked on iPhone and iPad)
+        [sounding, setSounding] = D.useState(!1),
+        needTap = TAP_PLAYER && R && U > 0 && !sounding,
+        musicOn = R && U > 0 && !needTap,
         Ne = (j) => {
           try {
             Ae.current &&
@@ -7024,6 +7034,34 @@ Lokasi: ${r}
           };
         }
       }, [U, R]);
+      D.useEffect(() => {
+        if (!TAP_PLAYER || !R) return;
+        let wait;
+        const hear = (e) => {
+          if (!Ae.current || e.source !== Ae.current.contentWindow) return;
+          let d;
+          try {
+            d = JSON.parse(e.data);
+          } catch {
+            return;
+          }
+          const n =
+            d.event === "onStateChange"
+              ? d.info
+              : d.info && d.info.playerState;
+          if (typeof n !== "number") return;
+          clearTimeout(wait);
+          if (n === 1) setSounding(!0);
+          // Ended (0) and buffering (3) pass by themselves as the song repeats
+          else wait = setTimeout(() => setSounding(!1), n === 2 ? 600 : 6e3);
+        };
+        addEventListener("message", hear);
+        return () => {
+          clearTimeout(wait);
+          removeEventListener("message", hear);
+          setSounding(!1);
+        };
+      }, [R]);
       const [ne, ve] = D.useState(!1),
         [xe, Ve] = D.useState(!1),
         [He, Q] = D.useState(!1),
@@ -8227,7 +8265,47 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
             }),
           R &&
             Rs &&
-            x.jsx("div", {
+            (TAP_PLAYER
+              ? D.createElement(
+                  "div",
+                  {
+                    key: "muzik",
+                    className: "dm-lagu no-print" + (needTap ? "" : " diam"),
+                    "aria-hidden": !needTap,
+                  },
+                  D.createElement(
+                    "p",
+                    null,
+                    D.createElement("b", null, "Tekan ▶ untuk dengar lagu"),
+                    D.createElement(
+                      "button",
+                      {
+                        type: "button",
+                        "aria-label": "Tutup muzik",
+                        tabIndex: needTap ? 0 : -1,
+                        onClick: () => O(!1),
+                      },
+                      "✕",
+                    ),
+                  ),
+                  D.createElement("iframe", {
+                    ref: Ae,
+                    tabIndex: needTap ? 0 : -1,
+                    src: `https://www.youtube.com/embed/${Rs}?playsinline=1&loop=1&playlist=${Rs}&rel=0&enablejsapi=1`,
+                    allow: "autoplay; encrypted-media",
+                    title: "Lagu",
+                    onLoad: (e) =>
+                      e.target.contentWindow.postMessage(
+                        JSON.stringify({
+                          event: "listening",
+                          id: "lagu",
+                          channel: "widget",
+                        }),
+                        "*",
+                      ),
+                  }),
+                )
+              : x.jsx("div", {
               className: "fixed pointer-events-none",
               style: {
                 left: "-9999px",
@@ -8249,7 +8327,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   (Ne(U), setTimeout(() => Ne(U), 1e3));
                 },
               }),
-            }),
+            })),
           En &&
             x.jsxs("div", {
               className:
@@ -8397,12 +8475,12 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       children: [
                         x.jsxs("button", {
                           onClick: () => $(!H),
-                          className: `p-1.5 sm:p-2 rounded-lg sm:rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border ${R && U > 0 ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-500 shadow-sm shadow-blue-500/30" : "bg-zinc-100 hover:bg-zinc-200 text-zinc-500 border-zinc-200"}`,
+                          className: `p-1.5 sm:p-2 rounded-lg sm:rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border ${musicOn ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-500 shadow-sm shadow-blue-500/30" : "bg-zinc-100 hover:bg-zinc-200 text-zinc-500 border-zinc-200"}`,
                           title: R
                             ? `Muzik Berbunyi (${U}%) - Klik untuk kawal aras suara`
                             : "Muzik Ditutup - Klik untuk buka kawalan",
                           children: [
-                            R && U > 0
+                            musicOn
                               ? x.jsx(Tp, {
                                   size: 13,
                                   className: "sm:w-4 sm:h-4 animate-pulse",
@@ -8414,7 +8492,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                             x.jsx("span", {
                               className:
                                 "text-[8px] sm:text-[9px] font-black uppercase tracking-tight",
-                              children: R && U > 0 ? `${U}%` : "Off",
+                              children: musicOn ? `${U}%` : "Off",
                             }),
                           ],
                         }),
@@ -8437,9 +8515,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                         className: "flex items-center gap-2",
                                         children: [
                                           x.jsx("div", {
-                                            className: `p-2 rounded-xl ${R && U > 0 ? "bg-blue-50 text-blue-600" : "bg-zinc-100 text-zinc-400"}`,
+                                            className: `p-2 rounded-xl ${musicOn ? "bg-blue-50 text-blue-600" : "bg-zinc-100 text-zinc-400"}`,
                                             children:
-                                              R && U > 0
+                                              musicOn
                                                 ? x.jsx(Tp, { size: 16 })
                                                 : x.jsx(sv, { size: 16 }),
                                           }),
@@ -8454,9 +8532,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                                 className:
                                                   "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
                                                 children:
-                                                  R && U > 0
+                                                  musicOn
                                                     ? `Status: Berbunyi (${U}%)`
-                                                    : "Status: Ditutup",
+                                                    : needTap
+                                                      ? "Status: tekan ▶ pada kotak lagu"
+                                                      : "Status: Ditutup",
                                               }),
                                             ],
                                           }),
@@ -8552,7 +8632,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                     className:
                                       "pt-4 border-t border-zinc-100 mt-3 flex gap-2",
                                     children: [
-                                      R && U > 0
+                                      musicOn
                                         ? x.jsxs("button", {
                                             onClick: () => {
                                               (O(!1), Ne(0));
