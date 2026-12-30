@@ -12,12 +12,12 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=8">
+<link rel="stylesheet" href="relief.css?v=9">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
 <header><span class="logo"><img class="cincin" src="logo.png" alt="" width="48" height="48"><img src="logo.png" alt="" width="48" height="48"></span><h1>Relief Class</h1>
-<nav id="nav" hidden><button data-v="hari" aria-current="page">Relief</button><button data-v="jadual">Jadual cikgu</button></nav>
+<nav id="nav" hidden><button data-v="hari" aria-current="page">Relief</button><button data-v="jadual">Jadual cikgu</button><button data-v="papan">Papan TV</button></nav>
 <button id="keluar" hidden>Keluar</button></header>
 
 <main id="masuk"><div class="salam"><span class="logo"><img class="cincin" src="logo.png" alt="" width="170" height="170"><img src="logo.png" alt="" width="170" height="170"></span><p class="besar">Relief Class</p><p>Cikgu ganti untuk kelas dan duty, terus tersusun.</p></div>
@@ -54,6 +54,17 @@
 <section class="card"><h2>Tak pernah diberi relief</h2><p class="hint">Untuk principal dan sesiapa yang Sir tak nak beri relief kelas atau duty ganti. Tanda ini kekal setiap hari. Kelas mereka tetap dicari pengganti bila mereka tidak hadir.</p>
 <p id="tetapN" class="ok"></p><input id="cariT" type="search" placeholder="Cari nama" aria-label="Cari nama"><div id="tetapL"></div><button id="simpanT" class="go" disabled>Simpan tanda</button><p id="sayT" role="status"></p></section>
 <section class="card"><h2>Semak jadual seorang cikgu</h2><label for="siapa">Cikgu</label><select id="siapa"></select><div id="lihat"></div></section></main>
+<main id="papan" hidden><section class="card"><h2>Papan relief di TV</h2><p>Setiap kali <b>Simpan relief</b> ditekan, papan di TV kemas kini sendiri.</p>
+<div id="skrin"><iframe id="tv" title="Pratonton papan TV" tabindex="-1"></iframe></div>
+<ul id="ditv" aria-label="Relief yang ada di TV"></ul>
+<a class="buka" href="tv/" target="_blank" rel="noopener">Buka papan penuh</a>
+<p class="hint">Di TV: buka browser, taip <b>duty.sekolahtinta.my/relief/tv</b>, kemudian tekan OK untuk skrin penuh.</p></section>
+<section class="card"><h2>Papar daripada PDF</h2><p class="hint">Kalau relief dibuat dalam aSc, muat naik PDF Substitution di sini. Hanya papan TV yang berubah; rekod relief tidak disentuh.</p>
+<label class="up" for="pdffail">Pilih PDF relief</label><input id="pdffail" type="file" accept=".pdf,application/pdf">
+<p id="sayP" role="status" hidden></p>
+<div id="pdfbaru" hidden><p id="pdfapa"></p><label for="pdftarikh">Tarikh relief</label><input id="pdftarikh" type="date"><p id="pdfada" class="warn" hidden></p>
+<details id="pdfnama" hidden></details>
+<div class="row"><button id="pdfpapar" class="go">Paparkan di TV</button><button id="pdfbatal">Batal</button></div></div></section></main>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
 <script src="../config.js?v=39"></script>
 <script src="../nama.js?v=40"></script>
@@ -62,9 +73,11 @@
 <script src="../jadual.js?v=39"></script>
 <script src="../giliran.js?v=40"></script>
 <script src="../agih.js?v=1"></script>
+<script src="tv/data.js?v=1"></script>
+<script src="pdf.js?v=1"></script>
 <script src="arahan.js?v=2"></script>
-<script src="gerak.js?v=2"></script>
-<script src="relief.js?v=12"></script>
+<script src="gerak.js?v=3"></script>
+<script src="relief.js?v=13"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

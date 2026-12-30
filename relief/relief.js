@@ -73,12 +73,14 @@
     plan = {},
     cuti = {},
     subs = [],
+    papan = {}, // date -> what the TV in the school shows (tv/data.js)
     label = {}; // start of a period -> its number
   const takeSite = (r) => {
     site = r.state;
     plan = {};
     cuti = {};
     subs = [];
+    papan = window.Papan.all(site.slots);
     site.slots.filter(isExtra).forEach((s) => {
       const [, slot, date, out] = s.id.split("|");
       if (slot === "giliran") plan[date] = s.teacherIds;
@@ -871,7 +873,13 @@
     $("saved").hidden = same && !any;
     $("saved").className = same ? "ok" : "";
     $("saved").textContent = same ? "Sudah disimpan" : "Belum disimpan";
-    $("save").disabled = same || !!out.off;
+    // saved, but the TV does not have it yet: pressing again sends it there
+    const tv = papan[date],
+      behind =
+        any &&
+        date >= today() &&
+        (!tv || (tv.dari === "app" && !sameBoard(boardOf(out), tv)));
+    $("save").disabled = (same && !behind) || !!out.off;
   };
   // The whole day, half of it, or some hours
   const options = (l, now) =>
@@ -1248,43 +1256,106 @@
             )
           : o,
     );
-  const saveDuties = async (d, want) => {
+  // Publish the roster with other extra rows; `change` takes the live roster and gives all its rows
+  const publish = async (change) => {
     const [live, { draf }] = await Promise.all([call(), post("draf")]);
-    const { teachers, slots, settings, masa } = live.state;
-    const mine = (s) => {
-      const [, slot, on] = s.id.split("|");
-      return isExtra(s) && on === d && slot !== "giliran" && slot !== "cuti";
-    };
-    const rows = want.flatMap((g) => {
-      const b = slots.find((s) => s.id === g.slotId),
-        o = teachers.find((t) => t.id === g.out);
-      if (!b) return [];
-      const kind = KIND.exec(b.group || "");
-      return {
-        id: ["ganti", g.slotId, d, g.out].join("|"),
-        categoryId: b.categoryId,
-        day: b.day,
-        time: b.time,
-        location: b.location,
-        level: b.level,
-        teacherIds: [g.in],
-        need: 1,
-        date: d,
-        group: `Ganti ${o ? o.name : ""}${kind ? " jenis:" + kind[1] : ""}`,
-      };
-    });
+    const { teachers, settings, masa } = live.state;
     const next = await post("terbit", {
-      data: {
-        teachers,
-        slots: [...slots.filter((s) => !mine(s)), ...rows],
-        settings,
-        masa,
-      },
+      data: { teachers, slots: change(live.state), settings, masa },
     });
     // work on the roster that is not published yet is put back
     if (draf && canon(draf) !== canon(live.state))
       await post("simpanDraf", { data: draf });
     takeSite(next);
+  };
+  // The TV board of one day: a board to show, null to take it away. Past days go, so that the roster stays small.
+  const withBoard = (slots, d, board) => [
+    ...slots.filter((s) => {
+      const on = String(s.id).startsWith(window.Papan.ID)
+        ? s.id.split("|")[2]
+        : "";
+      return !on || (on >= today() && on !== d);
+    }),
+    ...(board
+      ? [
+          {
+            id: window.Papan.ID + d,
+            categoryId: "arrival",
+            day: J.DAYS[weekday(d)] || "Monday", // the Sheet keeps school days only; the date is in the ID
+            time: "",
+            location: "Papan relief TV",
+            level: "",
+            teacherIds: [],
+            date: d,
+            group: window.Papan.pack(board),
+          },
+        ]
+      : []),
+  ];
+  const saveDuties = (d, want, board) =>
+    publish(({ teachers, slots }) => {
+      const mine = (s) => {
+        const [, slot, on] = s.id.split("|");
+        return (
+          isExtra(s) &&
+          on === d &&
+          !["giliran", "cuti", "papan"].includes(slot)
+        );
+      };
+      const rows = want.flatMap((g) => {
+        const b = slots.find((s) => s.id === g.slotId),
+          o = teachers.find((t) => t.id === g.out);
+        if (!b) return [];
+        const kind = KIND.exec(b.group || "");
+        return {
+          id: ["ganti", g.slotId, d, g.out].join("|"),
+          categoryId: b.categoryId,
+          day: b.day,
+          time: b.time,
+          location: b.location,
+          level: b.level,
+          teacherIds: [g.in],
+          need: 1,
+          date: d,
+          group: `Ganti ${o ? o.name : ""}${kind ? " jenis:" + kind[1] : ""}`,
+        };
+      });
+      const all = [...slots.filter((s) => !mine(s)), ...rows];
+      return board === undefined ? all : withBoard(all, d, board);
+    });
+  // What the TV shows for the day on screen. Why someone is away is never on it.
+  const boardOf = (now) => ({
+    dari: "app",
+    masa: new Date().toISOString(),
+    tiada: now.got.map(
+      (g) => byId[g.i].name + (g.part ? ` (${partOf(g)})` : ""),
+    ),
+    kelas: now.cls
+      .filter((r) => r.v !== NO)
+      .map((r) => ({
+        waktu: r.p,
+        mula: J.hhmm(r.t[0]),
+        tamat: J.hhmm(r.t[1]),
+        subjek: r.sub,
+        kelas: r.kls,
+        tiada: byId[r.i].name,
+        ganti: MARK[r.v] || shown(r),
+        nota: noteOf(r),
+      })),
+    duty: now.dut
+      .filter((r) => r.v !== NO)
+      .map((r) => ({
+        mula: J.hhmm(r.t[0]),
+        tamat: J.hhmm(r.t[1]),
+        duty: r.duty,
+        tempat: r.place,
+        tiada: byId[r.i].name,
+        ganti: shown(r),
+      })),
+  });
+  const sameBoard = (a, b) => {
+    const t = (x) => x && window.Papan.pack({ ...x, masa: "" });
+    return t(a) === t(b);
   };
   const save = async () => {
     const d = date,
@@ -1317,8 +1388,15 @@
         .map((r) => ({ slotId: r.slot, out: r.i, in: r.v }));
     const same = (l) =>
       JSON.stringify(l.map((g) => [g.slotId, g.out, g.in].join("|")).sort());
+    // with nobody away, a board that came from a PDF stays
+    const board = now.got.length
+        ? boardOf(now)
+        : papan[d] && papan[d].dari === "app"
+          ? null
+          : undefined,
+      onTv = d >= today() && board !== undefined;
     if (same(duty) !== same(subs.filter((g) => g.date === d)))
-      await saveDuties(d, duty);
+      await saveDuties(d, duty, onTv ? board : undefined);
     const ck = (g) => g.tarikh + "|" + g.id,
       rk = (g) =>
         [
@@ -1338,6 +1416,17 @@
         buang: gone(guru.relief, rk, new Set(relief.map(rk))),
       }),
     );
+    let tv = "";
+    if (onTv) {
+      try {
+        if (!sameBoard(board, papan[d]))
+          await publish((l) => withBoard(l.slots, d, board));
+        tv = " Papan TV dikemas kini dalam satu minit.";
+      } catch {
+        tv = " Papan TV belum dikemas kini. Tekan Simpan relief sekali lagi.";
+      }
+      boards();
+    }
     // what is in the Sheet now is what was chosen, so it stays even if a list changes later
     if (date === d) {
       [...now.cls, ...now.dut].filter(filled).forEach((r) => {
@@ -1347,9 +1436,9 @@
       draw();
     }
     say(
-      duty.length
+      (duty.length
         ? "Sudah disimpan. Duty yang diganti sudah nampak di website duty."
-        : "Sudah disimpan.",
+        : "Sudah disimpan.") + tv,
     );
   };
   $("save").onclick = (e) =>
@@ -1808,9 +1897,240 @@
       }
     });
 
-  // ---- In and out, and the two views ----
+  // ---- The TV board: what it shows, and a relief PDF put on it ----
+  let pdf = null; // { tarikh, papan } read from a file, not on the TV yet
+  const frame = () => $("tv").contentWindow && $("tv").contentWindow.PapanTV;
+  const dayText = (d) => {
+    const [y, m, n] = d.split("-").map(Number);
+    return `${HARI[weekday(d)] || "hujung minggu"}, ${n}/${m}/${y}`;
+  };
+  const boards = () => {
+    const l = Object.keys(papan)
+      .filter((d) => d >= today())
+      .sort();
+    $("ditv").innerHTML = l.length
+      ? l
+          .map(
+            (d) =>
+              `<li><span><b>${esc(dayText(d))}</b><small>${papan[d].kelas.length} kelas, ${papan[d].duty.length} duty, ${papan[d].dari === "pdf" ? "daripada PDF" : "daripada Relief Class"}</small></span><button data-d="${d}">Buang dari TV</button></li>`,
+          )
+          .join("")
+      : "<li>Belum ada relief di TV.</li>";
+    look();
+  };
+  const look = () => {
+    const f = frame();
+    if (!f || $("papan").hidden) return;
+    const d = Object.keys(papan)
+      .filter((x) => x >= today())
+      .sort()[0];
+    const g = pdf || (d ? { tarikh: d, papan: papan[d] } : null);
+    f.lihat(g && g.tarikh, g && g.papan);
+  };
+  // Everyone on the TV goes by the short name. -> { short: { name in the PDF: short name }, check: [names to look at] }
+  const shortNames = (r) => {
+    const all = [
+        ...new Set([
+          ...r.tiada,
+          ...[...r.kelas, ...r.duty].flatMap((q) => [q.tiada, q.ganti]),
+        ]),
+      ].filter((n) => n && !/^(cancel+ed|combined?)$/i.test(n)),
+      // half a day away is written behind the name
+      bareName = (n) => plain(n.replace(/\s*\(.*$/, "")),
+      short = {},
+      used = new Set();
+    for (const n of all) {
+      const w = words(bareName(n)).join(),
+        l = people.filter(
+          (p) => bareName(n) === p.name || words(p.full).join() === w,
+        );
+      if (l.length !== 1) continue;
+      short[n] = l[0].name;
+      used.add(l[0].id);
+    }
+    const rest = all.filter((n) => !short[n]),
+      m = matchAll(
+        rest,
+        site.teachers.filter((t) => !used.has(t.id)),
+      ),
+      taken = new Set(people.map((p) => p.name));
+    rest.forEach((n) => {
+      short[n] = m.map[n] ? byId[m.map[n]].name : shortName(bareName(n), taken);
+      taken.add(short[n]);
+    });
+    all.forEach((n) => (short[n] += (/\s*\(.*$/.exec(n) || [""])[0]));
+    return {
+      short,
+      check: rest.filter((n) => !m.map[n] || m.guess.includes(n)),
+    };
+  };
+  const fromPdf = (r, d, short) => {
+    const brief = (n) => short[n] || n,
+      // a note that is only a teacher's name stands for the one who takes the class
+      noted = (n) => {
+        const w = words(bare(n || "")),
+          l =
+            w.length === 1
+              ? people.filter((p) => words(bare(p.name)).join() === w[0])
+              : [];
+        return l.length === 1 ? l[0].name : n;
+      };
+    // the PDF has no times; the timetable that is uploaded gives them
+    const at = {},
+      day = J.DAYS[weekday(d)];
+    guru.rows
+      .filter((q) => q.hari === day)
+      .forEach((q) => {
+        const c = (at[q.waktu] = at[q.waktu] || {}),
+          k = q.mula + "|" + q.tamat;
+        c[k] = (c[k] || 0) + 1;
+      });
+    const time = (p) =>
+      at[p]
+        ? Object.keys(at[p])
+            .sort((a, b) => at[p][b] - at[p][a])[0]
+            .split("|")
+            .map((m) => J.hhmm(+m))
+        : ["", ""];
+    const sub = (v = "") =>
+      /^cancel+ed$/i.test(v) ? "x" : /^combined?$/i.test(v) ? "c" : brief(v);
+    return {
+      dari: "pdf",
+      masa: new Date().toISOString(),
+      tiada: r.tiada.map(brief),
+      kelas: r.kelas.map((q) => {
+        const [mula, tamat] = time(q.waktu);
+        return {
+          ...q,
+          mula,
+          tamat,
+          tiada: brief(q.tiada),
+          ganti: sub(q.ganti),
+          nota: q.ganti ? q.nota : noted(q.nota),
+        };
+      }),
+      duty: r.duty.map((q) => {
+        const [mula, tamat] = span(q.masa).map(J.hhmm);
+        return { ...q, mula, tamat, tiada: brief(q.tiada), ganti: sub(q.ganti) };
+      }),
+    };
+  };
+  const drawPdf = () => {
+    $("pdfbaru").hidden = !pdf;
+    if (pdf) {
+      const n = pdf.papan;
+      $("pdfapa").textContent =
+        `${n.kelas.length} kelas${n.duty.length ? ` dan ${n.duty.length} duty` : ""}, ${n.tiada.length} cikgu tidak hadir. Semak di skrin TV di atas sebelum paparkan.`;
+      $("pdftarikh").value = pdf.tarikh;
+      const ask = pdf.nama.check;
+      $("pdfnama").hidden = !ask.length;
+      $("pdfnama").innerHTML = ask.length
+        ? `<summary>Semak ${ask.length} nama pendek</summary><p class="hint">Nama ini dipadankan dengan tekaan. Betulkan kalau salah.</p>${ask
+            .map(
+              (n) =>
+                `<label>${esc(n)}<input list="namap" data-n="${esc(n)}" value="${esc(pdf.nama.short[n])}"></label>`,
+            )
+            .join("")}<datalist id="namap">${people
+            .filter((p) => !p.post)
+            .map((p) => `<option value="${esc(p.name)}">`)
+            .join("")}</datalist>`
+        : "";
+      const old = pdf.tarikh < today();
+      $("pdfada").hidden = !old && !papan[pdf.tarikh];
+      $("pdfada").textContent = old
+        ? "Tarikh ini sudah lepas. Tukar tarikh untuk paparkan."
+        : "Sudah ada relief untuk tarikh ini di TV. Ia akan diganti dengan PDF ini.";
+      $("pdfpapar").disabled = old;
+    }
+    look();
+  };
+  const tellTv = (t, bad) => {
+    $("sayP").textContent = t;
+    $("sayP").className = bad ? "warn" : "ok";
+    $("sayP").hidden = !t;
+  };
+  $("pdffail").onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    pdf = null;
+    drawPdf();
+    tellTv("Membaca PDF...");
+    try {
+      const r = await window.ReliefPdf.read(f);
+      if (!r.kelas.length && !r.duty.length)
+        throw new Error(
+          "Jadual relief tidak dijumpai dalam PDF ini. Guna PDF Substitution dari aSc atau PDF dari Relief Class.",
+        );
+      const d = r.tarikh || today();
+      const nama = shortNames(r);
+      pdf = { tarikh: d, papan: fromPdf(r, d, nama.short), asal: r, nama };
+      tellTv(r.tarikh ? "" : "Tiada tarikh dalam PDF. Pilih tarikh di bawah.", true);
+      drawPdf();
+    } catch (x) {
+      tellTv(
+        /tidak dijumpai/.test(x.message)
+          ? x.message
+          : "Fail ini tidak dapat dibaca. Pastikan ia PDF.",
+        true,
+      );
+    }
+  };
+  $("pdftarikh").onchange = (e) => {
+    if (!pdf || !e.target.value) return;
+    pdf.tarikh = e.target.value;
+    pdf.papan = fromPdf(pdf.asal, pdf.tarikh, pdf.nama.short);
+    drawPdf();
+  };
+  $("pdfnama").onchange = (e) => {
+    const n = e.target.dataset.n;
+    if (!pdf || !n) return;
+    pdf.nama.short[n] = e.target.value.trim() || pdf.nama.short[n];
+    e.target.value = pdf.nama.short[n];
+    pdf.papan = fromPdf(pdf.asal, pdf.tarikh, pdf.nama.short);
+    look();
+  };
+  $("pdfbatal").onclick = () => {
+    pdf = null;
+    tellTv("");
+    drawPdf();
+  };
+  $("pdfpapar").onclick = (e) =>
+    work(e.currentTarget, async () => {
+      const g = pdf;
+      try {
+        await publish((l) => withBoard(l.slots, g.tarikh, g.papan));
+        pdf = null;
+        drawPdf();
+        boards();
+        marks();
+        tellTv("Sudah dihantar. TV dikemas kini dalam satu minit.");
+      } catch (x) {
+        tellTv(x.message, true);
+      }
+    });
+  $("ditv").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    work(b, async () => {
+      try {
+        await publish((l) => withBoard(l.slots, b.dataset.d, null));
+        boards();
+        marks();
+        tellTv("Sudah dibuang dari TV.");
+      } catch (x) {
+        tellTv(x.message, true);
+      }
+    });
+  };
+  const size = () =>
+    $("tv").style.setProperty("--k", $("skrin").clientWidth / 1280);
+  new ResizeObserver(size).observe($("skrin"));
+  $("tv").onload = look;
+
+  // ---- In and out, and the views ----
   const show = (v) => {
-    ["masuk", "hari", "jadual"].forEach((i) => ($(i).hidden = i !== v));
+    ["masuk", "hari", "jadual", "papan"].forEach((i) => ($(i).hidden = i !== v));
     $("nav").hidden = $("keluar").hidden = v === "masuk";
     document
       .querySelectorAll("nav button")
@@ -1819,6 +2139,10 @@
           ? b.setAttribute("aria-current", "page")
           : b.removeAttribute("aria-current"),
       );
+    if (v === "papan") {
+      if (!$("tv").src) $("tv").src = "tv/?pratonton";
+      look();
+    }
     scrollTo(0, 0);
   };
   $("nav").onclick = (e) => e.target.dataset.v && show(e.target.dataset.v);
@@ -1842,6 +2166,7 @@
         .join("");
     jadual();
     nevers();
+    boards();
     let d = date || today();
     if (!date) while (!Turns.dayName(d) || cuti[d]) d = Turns.plus(d, 1);
     open(d);

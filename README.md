@@ -7,6 +7,7 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | `index.html`, `app.js`, `style.css` | Website |
 | `nama.js` | Kenal nama cikgu dalam senarai yang ditampal, dan jenis cuti yang dikira |
 | `relief/` | App Relief Class di `/relief/` (boleh dipasang di telefon): pengganti kelas dan duty, PDF, muat naik jadual, arahan untuk satu hari (`arahan.js`). Guna Google Sheet dan password yang sama |
+| `relief/tv/` | Papan relief untuk TV sekolah di `/relief/tv/`. Kemas kini sendiri setiap minit; diisi oleh Simpan relief atau PDF di Relief Class > Papan TV. `data.js` ialah format simpanannya, dan `relief/pdf.js` membaca PDF relief |
 | `masa.js` | Baca half day, time slip dan waktu tidak hadir, termasuk typo |
 | `agih.js` | Agih relief ikut pusingan: semua yang lapang dapat 1 dahulu, baru ada yang dapat 2 |
 | `jadual.js` | Baca jadual waktu guru (aSc XML atau PDF), masukkan duty, dan lukis PDF |
@@ -32,9 +33,10 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 - Tab `Jadual Waktu`, `Relief Kelas`, `Rekod Cuti` dan `Email Guru` hanya boleh dibaca oleh admin yang sudah masuk. Alamat email diisi terus dalam Sheet dan tidak pernah dihantar ke website.
 - Giliran ganti: semua orang sekali seminggu dahulu, kemudian baki paling banyak. Baki = kali dibantu (duty dan kelas) tolak kali ganti, 60 hari terakhir. Cuti bertanda "Tidak dikira" tidak masuk kiraan.
 - Duty Jumaat ialah tambahan: dipaparkan, tetapi tidak dikira dalam jumlah duty atau mata. `pusing:1..3` (perempuan) dan `pusing:L1..L5` (lelaki) dalam lajur Kumpulan menandakan slot yang dipusing, dan `kira:ID*n` bilangan kali setiap cikgu sudah buat slot itu. Diurus di admin > Duty Jumaat. Program (HRT, Students Affairs) ditulis sebagai Breakfast dengan `jenis:program` dan `pic:`.
+- `ganti|papan|tarikh` dalam tab Jadual ialah papan relief TV hari itu (nama, kelas, waktu; tanpa sebab cuti). Ia awam seperti jadual duty, dan yang lepas dibuang sendiri.
 - Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
 - Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.
 
 ## Setiap kali fail diubah
 
-Naikkan nombor `?v=` untuk `config.js`, `jadual.js`, `app.js` dan `style.css` dalam `index.html`. Fail dalam `relief/` ada nombor sendiri dalam `relief/index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.
+Naikkan nombor `?v=` untuk `config.js`, `jadual.js`, `app.js` dan `style.css` dalam `index.html`. Fail dalam `relief/` ada nombor sendiri dalam `relief/index.html` dan `relief/tv/index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.

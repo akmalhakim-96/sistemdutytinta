@@ -121,14 +121,14 @@
   new ResizeObserver(place).observe(nav);
 
   // ---- Changing view ----
-  const VIEWS = ["masuk", "hari", "jadual"];
+  const VIEWS = ["masuk", "hari", "jadual", "papan"];
   let view = "";
   const cards = (v) => $(v).querySelectorAll(".card,.tools,#paper,.salam>*");
   const enter = () => {
     const now = VIEWS.find((v) => !$(v).hidden);
     place();
     if (now === view) return;
-    const dir = view === "jadual" || !view ? -1 : 1,
+    const dir = VIEWS.indexOf(now) < VIEWS.indexOf(view) || !view ? -1 : 1,
       side = view && view !== "masuk" && now !== "masuk";
     view = now;
     [...cards(now)]
