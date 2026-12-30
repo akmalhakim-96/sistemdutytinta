@@ -119,7 +119,7 @@
     }
     return out;
   };
-  var empty = function (h, p) { return ['<div class="kosong">' + $("dakwat").innerHTML + '<h2>' + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>"]; };
+  var empty = function (h, p) { return ['<div class="kosong">' + $("logo").innerHTML + '<h2>' + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>"]; };
   var put = function (how) {
     G.papar($("isi"), pages[at] || "", how, function () { document.body.classList[size ? "add" : "remove"]("besar"); });
     var dots = $("muka"), n = pages.length > 1 ? pages.length : 0;
@@ -164,7 +164,7 @@
       var same = !force && !first && how === "hidup" && next[at] === pages[at] && next.length === pages.length;
       draw.was = kind; last = key; pages = next; size = big;
       if (!same) put(how);
-      if (fresh && !first && b) G.khabar($("dakwat"), $("khabar"));
+      if (fresh && !first && b) G.khabar($("logo"), $("khabar"));
     }
     fresh = false;
   };

@@ -19,17 +19,10 @@ body::before { width: 62rem; height: 62rem; top: -47rem; left: -14rem; backgroun
 body::after { animation-duration: 34s; animation-direction: alternate-reverse; width: 58rem; height: 58rem; right: -22rem; bottom: -40rem; background: #b5dcfb; }
 body.diam { cursor: none; }
 header { display: flex; align-items: center; flex: none; }
-header img { width: 7rem; height: 7rem; object-fit: contain; margin-left: 2rem; }
-#dakwat { flex: none; width: 7.4rem; margin-right: 1.6rem; }
-svg { display: block; width: 100%; overflow: visible; transform-origin: 50% 100%; animation: goyang 5s ease-in-out infinite; }
-.badan { fill: #1766c4; }
-.kilat { fill: none; stroke: #7dbcf5; stroke-width: 6; stroke-linecap: round; }
-.tangan { fill: none; stroke: #1766c4; stroke-width: 8; stroke-linecap: round; }
-.mata { fill: #fff; transform-origin: 60px 76px; animation: kelip 5s infinite; }
-.senyum { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; }
-.pipi { fill: #ff9db0; }
-@keyframes goyang { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
-@keyframes kelip { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+/* the school's own logo, swaying softly; it jumps when there is news */
+#logo { flex: none; width: 12.4rem; margin: -.4rem 1.8rem -.4rem -.6rem; }
+#logo img, .kosong img { display: block; width: 100%; transform-origin: 50% 100%; animation: goyang 5s ease-in-out infinite; }
+@keyframes goyang { 0%, 100% { transform: rotate(-2.5deg); } 50% { transform: rotate(2.5deg) scale(1.03); } }
 .tajuk { flex: 1; min-width: 0; }
 h1 { position: relative; min-height: 4.8rem; font: 800 4.3rem/1.12 Bricolage, Figtree, Arial, sans-serif; letter-spacing: -.02em; }
 #tarikh { margin-top: .1rem; font-size: 2.1rem; font-weight: 600; }
@@ -101,7 +94,7 @@ h1 { position: relative; min-height: 4.8rem; font: 800 4.3rem/1.12 Bricolage, Fi
 .besar .orang > span { white-space: normal; max-height: 3.7rem; font-size: 1.6rem; line-height: 1.15; }
 .besar .orang > b + span { margin-top: .1rem; }
 .kosong { margin: auto; text-align: center; }
-.kosong svg { width: 20rem; margin: 0 auto; }
+.kosong img { width: 34rem; margin: 0 auto; }
 .kosong h2 { margin-top: 2.4rem; font: 800 5rem/1.1 Bricolage, Figtree, Arial, sans-serif; letter-spacing: -.02em; }
 .kosong p { margin-top: .8rem; font-size: 2.3rem; font-weight: 600; }
 footer { flex: none; display: flex; justify-content: space-between; align-items: center; min-height: 2.2rem; margin-top: .4rem; font-size: 1.4rem; font-weight: 600; }
@@ -114,8 +107,7 @@ footer { flex: none; display: flex; justify-content: space-between; align-items:
 /* On a phone it is one long list */
 body.telefon { overflow: auto; height: auto; min-height: 100%; padding: 1.6rem 1.4rem; }
 .telefon::before { width: 40rem; height: 40rem; top: -31rem; left: -12rem; }
-.telefon header img { display: none; }
-.telefon #dakwat { width: 4.8rem; margin-right: 1.1rem; }
+.telefon #logo { width: 8rem; margin: 0 1.1rem 0 -.3rem; }
 .telefon h1 { font-size: 2.3rem; }
 .telefon #tarikh { font-size: 1.4rem; }
 .telefon #jam { font-size: 2.2rem; }
@@ -126,4 +118,4 @@ body.telefon { overflow: auto; height: auto; min-height: 100%; padding: 1.6rem 1
 .telefon .kosong h2 { font-size: 3rem; }
 .telefon .kosong p { font-size: 1.7rem; }
 .telefon footer { display: block; }
-@media (prefers-reduced-motion: reduce) { svg, .mata, body::before, body::after { animation: none; } #muka i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #logo img, .kosong img, body::before, body::after { animation: none; } #muka i { transition: none; } }

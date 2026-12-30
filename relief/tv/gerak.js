@@ -122,7 +122,7 @@
     });
     var k = box.querySelector(".kosong");
     if (k) {
-      come(k.querySelector("svg"), { transform: "translateY(-6rem) scale(.6)", opacity: 0 }, 1100, wait, POP);
+      come(k.querySelector("img"), { transform: "translateY(-6rem) scale(.6)", opacity: 0 }, 1100, wait, POP);
       letters(k.querySelector("h2"), k.querySelector("h2").textContent, 32, wait + 250);
       come(k.querySelector("p"), { transform: "translateY(60%)", opacity: 0 }, 800, wait + 750);
     }
@@ -236,12 +236,12 @@
     gone(l, 4250);
   };
 
-  // ---- News: the drop of ink jumps and says so ----
+  // ---- News: the logo jumps and says so ----
   var news = function (drop, bubble) {
     if (!can()) return;
     drop.animate([
-      { transform: "none" }, { transform: "scale(1.12,.86)", offset: .14 }, { transform: "translateY(-28%) scale(.94,1.08)", offset: .36 },
-      { transform: "scale(1.1,.9)", offset: .6 }, { transform: "translateY(-10%)", offset: .78 }, { transform: "none" }
+      { transform: "none" }, { transform: "scale(1.12,.86)", offset: .14 }, { transform: "translateY(-9%) scale(.97,1.04)", offset: .36 },
+      { transform: "scale(1.1,.9)", offset: .6 }, { transform: "translateY(-4%)", offset: .78 }, { transform: "none" }
     ], { duration: 1300, easing: "ease-in-out" });
     bubble.hidden = false;
     bubble.animate([
