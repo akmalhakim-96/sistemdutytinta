@@ -122,9 +122,8 @@
     });
     var k = box.querySelector(".kosong");
     if (k) {
-      come(k.querySelector("img"), { transform: "translateY(-6rem) scale(.6)", opacity: 0 }, 1100, wait, POP);
-      letters(k.querySelector("h2"), k.querySelector("h2").textContent, 32, wait + 250);
-      come(k.querySelector("p"), { transform: "translateY(60%)", opacity: 0 }, 800, wait + 750);
+      letters(k.querySelector("h2"), k.querySelector("h2").textContent, 32, wait);
+      come(k.querySelector("p"), { transform: "translateY(60%)", opacity: 0 }, 800, wait + 500);
     }
   };
   var layer = function (box) {
