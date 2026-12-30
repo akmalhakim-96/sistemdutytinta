@@ -4,8 +4,9 @@
   "use strict";
   var $ = function (i) { return document.getElementById(i); },
     P = window.Papan,
-    HARI = ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"],
-    BULAN = ["Januari", "Februari", "Mac", "April", "Mei", "Jun", "Julai", "Ogos", "September", "Oktober", "November", "Disember"],
+    G = window.Gerak,
+    DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+    MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
     SATU_MUKA = 13000, // how long one page stays
     HABIS = 16 * 60 + 30, // after school the next school day's board is shown, if there is one
     preview = /[?&]pratonton/.test(location.search);
@@ -15,9 +16,9 @@
   var iso = function (d) { return d.toISOString().slice(0, 10); };
   var mins = function (t) { var m = /^(\d{1,2}):(\d{2})$/.exec(t || ""); return m ? +m[1] * 60 + +m[2] : null; };
   var show = function (m) { var h = Math.floor(m / 60), n = m % 60; return (h % 12 || 12) + ":" + (n < 10 ? "0" : "") + n; };
-  var part = function (d) { var h = d.getUTCHours(); return h < 12 ? "pagi" : h < 14 ? "tengah hari" : h < 19 ? "petang" : "malam"; };
+  var part = function (d) { return d.getUTCHours() < 12 ? "am" : "pm"; };
 
-  var boards = {}, version = "", heard = 0, given = null; // `given`: a board handed in by the admin page to look at
+  var ready = false, boards = {}, version = "", heard = 0, given = null; // `given`: a board handed in by the admin page to look at
 
   // ---- What to show now: one card for each class, because pupils look for their own class ----
   var rank = function (k) { var m = /^(F?)\s*(\d+)/i.exec(k); return m ? (m[1] ? 10 : 0) + +m[2] : 50; };
@@ -65,17 +66,20 @@
 
   // ---- Draw ----
   var pages = [], at = 0, turned = Date.now(), last = "";
-  var card = function (c, rows, m) {
-    var w = /^(\S+)\s+(.+)$/.exec(c.nama) || ["", c.nama, ""];
-    return '<section class="kad w' + (c.urut === 99 ? "d" : c.urut === 50 ? 0 : c.urut % 10 || 0) + (c.urut > 10 && c.urut < 50 ? " f" : "") + '"><h2' + (w[1].length > 3 ? ' class="kata"' : "") + "><b>" + esc(w[1]) + "</b>" + (w[2] ? "<span" + (w[2].length > 4 ? ' class="panjang"' : "") + ">" + esc(w[2]) + "</span>" : "") + '</h2><div class="baris">' +
+  // Words on the board are English; the names of subjects stay as they were given
+  var card = function (c, rows, m, more) {
+    var w = /^(\S+)\s+(.+)$/.exec(c.nama) || ["", c.nama, ""], id = esc(c.nama) + (more ? "+" + more : ""), seen = {};
+    return '<section class="kad w' + (c.urut === 99 ? "d" : c.urut === 50 ? 0 : c.urut % 10 || 0) + (c.urut > 10 && c.urut < 50 ? " f" : "") + '" data-k="c' + id + '"><div class="alas"><u></u></div><h2 data-k="h' + id + '"' + (w[1].length > 3 ? ' class="kata"' : "") + "><b>" + esc(w[1]) + "</b>" + (w[2] ? "<span" + (w[2].length > 4 ? ' class="panjang"' : "") + ">" + esc(w[2]) + "</span>" : "") + '</h2><div class="baris">' +
       rows.map(function (r) {
         var on = m !== undefined && r.a !== null && r.b !== null && r.a <= m && m < r.b;
         var off = /^(x|cancelled|batal)$/i.test(r.ganti), both = /^(c|combined?)$/i.test(r.ganti), none = !r.ganti;
-        var name = off ? "Kelas batal" : both ? "Gabung kelas" : r.ganti || r.nota || "Belum ada cikgu ganti";
-        var under = [r.apa, r.tiada ? (off || both ? "kelas " : "ganti ") + r.tiada : "", r.tempat, none ? "" : r.nota].filter(Boolean).join(", ");
-        var small = on ? "Sekarang" : r.p ? "Waktu " + r.p : "";
-        return '<div class="satu' + (on ? " kini" : "") + (off || both ? " batal" : none && !r.nota ? " belum" : "") + '"><div class="bila"><b>' + (r.a !== null ? show(r.a) : esc(r.p || "-")) + "</b><span>" + esc(r.a === null && !on ? "waktu" : small) +
-          '</span></div><div class="orang' + (name.length > 22 ? " panjang amat" : name.length > 16 ? " panjang" : name.length > 10 ? " sedang" : "") + '"><b>' + esc(name) + "</b><span>" + esc(under) + "</span></div></div>";
+        var name = off ? "Class cancelled" : both ? "Combined class" : r.ganti || r.nota || "No relief teacher yet";
+        var under = [r.apa, r.tiada ? (off || both ? r.tiada + "’s class" : "for " + r.tiada) : "", r.tempat, none ? "" : r.nota].filter(Boolean).join(", ");
+        var small = on ? "Now" : r.a === null ? "period" : r.p ? "Period " + r.p.replace("-", "–") : "";
+        var key = "r" + id + "|" + esc([r.p || r.a, r.apa, r.tiada].join("|"));
+        if (seen[key]) key += "|" + seen[key]++; else seen[key] = 1;
+        return '<div class="satu' + (on ? " kini" : "") + (off || both ? " batal" : none && !r.nota ? " belum" : "") + '" data-k="' + key + '" data-n="' + esc(name) + '">' + (on ? '<u class="cahaya"></u>' : "") + '<div class="bila"><b>' + (r.a !== null ? show(r.a) : esc(r.p || "-")) + "</b><span>" + esc(small) +
+          '</span></div><div class="orang' + (name.length > 22 ? " panjang amat" : name.length > 16 ? " panjang" : name.length > 10 ? " sedang" : "") + '"><b class="nama"><i>' + esc(name) + '</i></b><span class="apa">' + esc(under) + "</span></div></div>";
       }).join("") + "</div></section>";
   };
   // Fill the columns of a page with whole cards; a class with more lines than a column goes on in the next one
@@ -83,24 +87,24 @@
   var columns = function (list, m, high) {
     var cols = [[]], left = high;
     list.forEach(function (c) {
-      var rows = c.rows.slice();
+      var rows = c.rows.slice(), more = 0;
       while (rows.length) {
         var n = Math.min(rows.length, Math.max(1, Math.floor((high + 0.01) / ROW)));
         if (n * ROW > left + 0.01 && left < high) { cols.push([]); left = high; }
-        cols[cols.length - 1].push(card(c, rows.splice(0, n), m));
+        cols[cols.length - 1].push(card(c, rows.splice(0, n), m, more++));
         left -= n * ROW + GAP;
       }
     });
     return cols;
   };
   var fill = function (list, m, high, phone) {
-    if (phone) document.body.classList.remove("besar");
+    fill.big = false;
     if (phone) return [list.map(function (c) { return card(c, c.rows, m); }).join("")];
     var N = 3, out = [];
     // a short day is written larger, to be read from further away
     ROW = 8.2;
     var all = columns(list, m, high), big = all.length <= N && list.every(function (c) { return c.rows.length * ROW <= high; });
-    document.body.classList[big ? "add" : "remove"]("besar");
+    fill.big = big;
     if (!big) { ROW = 5.3; all = columns(list, m, high); }
     // a page that is not full is shared evenly between the columns
     if (all.length <= N)
@@ -116,23 +120,27 @@
     return out;
   };
   var empty = function (h, p) { return ['<div class="kosong">' + $("dakwat").innerHTML + '<h2>' + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>"]; };
-  var put = function () {
-    $("isi").innerHTML = pages[at] || "";
-    $("muka").innerHTML = pages.length > 1 ? pages.map(function (_, i) { return "<i" + (i === at ? ' class="on"' : "") + "></i>"; }).join("") : "";
+  var put = function (how) {
+    G.papar($("isi"), pages[at] || "", how, function () { document.body.classList[size ? "add" : "remove"]("besar"); });
+    var dots = $("muka"), n = pages.length > 1 ? pages.length : 0;
+    while (dots.children.length > n) dots.removeChild(dots.lastChild);
+    while (dots.children.length < n) dots.appendChild(document.createElement("i")).appendChild(document.createElement("u"));
+    for (var i = 0; i < n; i++) dots.children[i].className = i === at ? "on" : "";
   };
-  var text = function (i, t) { if ($(i).textContent !== t) $(i).textContent = t; };
+  var size = false, fresh = false;
   var draw = function (force) {
+    if (!ready) return;
     var phone = innerWidth < innerHeight && innerWidth < 700;
     document.documentElement.style.fontSize = (phone ? innerWidth / 40 : Math.min(innerWidth / 120, innerHeight / 67.5)) + "px";
     document.body.classList[phone ? "add" : "remove"]("telefon");
     var now = here(), c = choose(), b = c.b, d = new Date(c.d + "T00:00:00Z"),
       tomorrow = c.d === iso(here(Date.now() + 864e5)), today = c.d === iso(now);
-    $("jam").innerHTML = show(now.getUTCHours() * 60 + now.getUTCMinutes()) + "<small>" + part(now) + "</small>";
-    text("tajuk", "Siapa ganti cikgu " + (today ? "hari ini" : tomorrow ? "esok" : "hari " + HARI[d.getUTCDay()]) + "?");
-    text("tarikh", HARI[d.getUTCDay()] + ", " + d.getUTCDate() + " " + BULAN[d.getUTCMonth()] + " " + d.getUTCFullYear() + (b ? ". Cari kelas kamu!" : ""));
-    var t = b && b.masa ? here(Date.parse(b.masa)) : null, note = t ? "Kemas kini " + (iso(t) === iso(now) ? "" : t.getUTCDate() + " " + BULAN[t.getUTCMonth()] + ", ") + show(t.getUTCHours() * 60 + t.getUTCMinutes()) + " " + part(t) : "";
-    if (!preview && Date.now() - heard > 6e5) note = (note ? note + ". " : "") + "Internet terputus, papan ini mungkin bukan yang terkini.";
-    text("kemas", note);
+    G.jam($("jam"), show(now.getUTCHours() * 60 + now.getUTCMinutes()), part(now));
+    G.tulis($("tajuk"), "Who’s our relief teacher " + (today ? "today" : tomorrow ? "tomorrow" : "on " + DAY[d.getUTCDay()]) + "?");
+    G.tulis($("tarikh"), DAY[d.getUTCDay()] + ", " + d.getUTCDate() + " " + MONTH[d.getUTCMonth()] + " " + d.getUTCFullYear() + (b ? ". Find your class!" : ""), true);
+    var t = b && b.masa ? here(Date.parse(b.masa)) : null, note = t ? "Updated " + (iso(t) === iso(now) ? "" : t.getUTCDate() + " " + MONTH[t.getUTCMonth()] + ", ") + show(t.getUTCHours() * 60 + t.getUTCMinutes()) + " " + part(t) : "";
+    if (!preview && Date.now() - heard > 6e5) note = (note ? note + ". " : "") + "No internet, so this board may be out of date.";
+    G.tulis($("kemas"), note, true);
     var list = b ? cards(b) : [], left = list;
     // lessons that are over leave the board; one without a time goes when a later lesson is over
     if (c.live && c.m !== undefined) {
@@ -144,23 +152,28 @@
       }).filter(function (k) { return k.rows.length; });
     }
     var high = $("isi").clientHeight / parseFloat(document.documentElement.style.fontSize);
-    var next = !b ? (heard || preview ? empty("Selamat belajar!", "Belum ada kelas ganti setakat ini.") : empty("Sekejap ya", "Papan sedang dimuatkan."))
-      : !list.length ? empty("Selamat belajar!", "Tiada kelas yang perlu diganti.")
-      : !left.length ? empty("Kelas ganti hari ini sudah habis", "Jumpa lagi!")
+    var next = !b ? (heard || preview ? empty("Have a great day!", "No relief classes so far.") : empty("Just a moment", "The board is loading."))
+      : !list.length ? empty("Have a great day!", "No classes need a relief teacher.")
+      : !left.length ? empty("Relief classes are over for today", "See you!")
       : fill(left, c.live ? c.m : undefined, high, phone);
     var key = next.join("");
     if (force || key !== last) {
-      if (c.d + next.length !== draw.was) { at = 0; turned = Date.now(); }
-      draw.was = c.d + next.length;
-      last = key; pages = next; at = Math.min(at, pages.length - 1);
-      put();
+      var big = fill.big && !!b && left.length > 0, first = !last, kind = c.d + (!b || !left.length) + big, how = force ? "diam" : first || kind !== draw.was ? "tukar" : "hidup";
+      if (kind !== draw.was || at >= next.length) { at = 0; turned = Date.now(); if (how === "hidup") how = "tukar"; }
+      // the page on screen did not change, only another one
+      var same = !force && !first && how === "hidup" && next[at] === pages[at] && next.length === pages.length;
+      draw.was = kind; last = key; pages = next; size = big;
+      if (!same) put(how);
+      if (fresh && !first && b) G.khabar($("dakwat"), $("khabar"));
     }
+    fresh = false;
   };
   var turn = function () {
     if (pages.length < 2 || Date.now() - turned < SATU_MUKA) return;
     turned = Date.now();
-    $("isi").className = "tukar";
-    setTimeout(function () { at = (at + 1) % pages.length; put(); $("isi").className = ""; }, 360);
+    at = (at + 1) % pages.length;
+    put("tukar");
+    G.ombak($("tajuk"));
   };
 
   // ---- Ask the Sheet ----
@@ -169,6 +182,7 @@
     if (r.sama) return;
     version = r.versi;
     boards = P.all(r.state.slots);
+    fresh = true;
     try { localStorage.setItem("papan", JSON.stringify(boards)); } catch (e) {}
   };
   var ask = function () {
@@ -181,10 +195,12 @@
     };
     x.send();
   };
-  window.PapanTV = { lihat: function (tarikh, papan) { given = papan ? { tarikh: tarikh, papan: papan } : null; draw(true); } };
+  window.PapanTV = { lihat: function (tarikh, papan) { given = papan ? { tarikh: tarikh, papan: papan } : null; draw(); }, segar: function () { draw(); turn(); } };
   addEventListener("resize", function () { draw(true); });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(true); });
-  draw();
+  // the first cards come in once the letters are there
+  var begin = function () { if (!ready) { ready = true; draw(); } };
+  if (document.fonts && document.fonts.load) Promise.all([document.fonts.load("700 20px Figtree"), document.fonts.load("800 20px Bricolage")]).then(begin, begin);
+  setTimeout(begin, 1500);
   setInterval(function () { draw(); turn(); }, 1000);
   if (preview) return;
   try { boards = JSON.parse(localStorage.getItem("papan")) || {}; } catch (e) {}
