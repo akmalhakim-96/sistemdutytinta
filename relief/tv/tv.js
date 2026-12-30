@@ -19,27 +19,39 @@
 
   var boards = {}, version = "", heard = 0, given = null; // `given`: a board handed in by the admin page to look at
 
-  // ---- What to show now ----
-  var groups = function (b) {
+  // ---- What to show now: one card for each class, because pupils look for their own class ----
+  var rank = function (k) { var m = /^(F?)\s*(\d+)/i.exec(k); return m ? (m[1] ? 10 : 0) + +m[2] : 50; };
+  var cards = function (b) {
     var l = [], by = {};
-    var add = function (key, g, row) {
-      if (!by[key]) { by[key] = g; g.rows = []; l.push(g); }
+    var add = function (key, name, order, row) {
+      if (!by[key]) { by[key] = { nama: name, urut: order, i: l.length, rows: [] }; l.push(by[key]); }
       by[key].rows.push(row);
     };
     b.kelas.forEach(function (r) {
-      add("k" + r.waktu + "|" + r.mula, { nama: r.waktu, a: mins(r.mula), b: mins(r.tamat), n: parseFloat(r.waktu) }, {
-        ganti: r.ganti, kanan: r.kelas, bawah: ["Ganti " + r.tiada, r.subjek], nota: r.nota
+      r.kelas.split(/\s*,\s*/).forEach(function (k) {
+        var at = /^(.*?)\s*\((.*)\)$/.exec(k) || ["", k, ""]; // "6 PIO (Lib)" is class 6 PIO in the library
+        add(at[1].toUpperCase(), at[1], rank(at[1]), {
+          p: r.waktu, a: mins(r.mula), b: mins(r.tamat), n: parseFloat(r.waktu), ganti: r.ganti, apa: r.subjek, tiada: r.tiada, nota: r.nota, tempat: at[2]
+        });
       });
     });
     b.duty.forEach(function (r) {
-      add("d" + r.mula + r.tamat, { nama: "Duty", duty: true, a: mins(r.mula), b: mins(r.tamat), n: 99 }, {
-        ganti: r.ganti, kanan: r.duty, bawah: ["Ganti " + r.tiada, r.tempat], nota: ""
+      add("|duty", "Duty", 99, { p: "", a: mins(r.mula), b: mins(r.tamat), n: 0, ganti: r.ganti, apa: r.duty, tiada: r.tiada, nota: "", tempat: r.tempat });
+    });
+    l.forEach(function (c) {
+      var rows = c.rows.map(function (r, i) { r.i = i; return r; }).sort(function (x, y) {
+        return (x.a !== null && y.a !== null ? x.a - y.a : (x.n || 0) - (y.n || 0)) || x.i - y.i;
+      });
+      // two lessons in a row with the same teacher are one line
+      c.rows = [];
+      rows.forEach(function (r) {
+        var q = c.rows[c.rows.length - 1];
+        var same = q && r.p && [q.ganti, q.apa, q.tiada, q.nota, q.tempat].join("|") === [r.ganti, r.apa, r.tiada, r.nota, r.tempat].join("|") &&
+          (q.b !== null && r.a !== null ? q.b === r.a : q.b === null && r.a === null && r.n === q.n + 1);
+        if (same) { q.b = r.b; q.n = r.n; q.p = q.p.split("-")[0] + "-" + r.p; } else c.rows.push(r);
       });
     });
-    var timed = l.every(function (g) { return g.a !== null; });
-    return l.map(function (g, i) { g.i = i; return g; }).sort(function (x, y) {
-      return (timed ? x.a - y.a : (x.duty ? 1 : 0) - (y.duty ? 1 : 0) || (x.n || 0) - (y.n || 0) || x.a - y.a) || x.i - y.i;
-    });
+    return l.sort(function (x, y) { return x.urut - y.urut || (x.nama < y.nama ? -1 : x.nama > y.nama ? 1 : 0) || x.i - y.i; });
   };
   var choose = function () {
     var now = here(), today = iso(now), m = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -53,48 +65,57 @@
 
   // ---- Draw ----
   var pages = [], at = 0, turned = Date.now(), last = "";
-  var card = function (g, rows, m) {
-    var on = m !== undefined && g.a !== null && g.b !== null && g.a <= m && m < g.b;
-    return '<section class="waktu' + (on ? " kini" : "") + '"><div class="no"><b' + (/^\d{1,2}$/.test(g.nama) ? "" : ' class="kata"') + ">" + esc(g.nama || "-") + "</b>" +
-      (g.a !== null ? "<span>" + show(g.a) + (rows.length > 1 && g.b !== null ? "</span><span>hingga " + show(g.b) : "") + "</span>" : "") +
-      '</div><div class="baris">' + rows.map(function (r) {
+  var card = function (c, rows, m) {
+    var w = /^(\S+)\s+(.+)$/.exec(c.nama) || ["", c.nama, ""];
+    return '<section class="kad w' + (c.urut === 99 ? "d" : c.urut === 50 ? 0 : c.urut % 10 || 0) + (c.urut > 10 && c.urut < 50 ? " f" : "") + '"><h2' + (w[1].length > 3 ? ' class="kata"' : "") + "><b>" + esc(w[1]) + "</b>" + (w[2] ? "<span" + (w[2].length > 4 ? ' class="panjang"' : "") + ">" + esc(w[2]) + "</span>" : "") + '</h2><div class="baris">' +
+      rows.map(function (r) {
+        var on = m !== undefined && r.a !== null && r.b !== null && r.a <= m && m < r.b;
         var off = /^(x|cancelled|batal)$/i.test(r.ganti), both = /^(c|combined?)$/i.test(r.ganti), none = !r.ganti;
-        var name = off ? "Kelas batal" : both ? "Gabung kelas" : r.ganti || r.nota || "Belum ada pengganti";
-        var under = (off || both ? [r.bawah[0].replace(/^Ganti/, "Kelas")].concat(r.bawah.slice(1)) : r.bawah).concat(none ? [] : [r.nota]).filter(Boolean).join(", ");
-        return '<div class="satu' + (off || both ? " batal" : none && !r.nota ? " belum" : "") + '"><div class="orang' + (name.length > 30 ? " panjang amat" : name.length > 24 ? " panjang" : "") + '"><b>' + esc(name) + "</b><span>" + esc(under) +
-          '</span></div><div class="kelas' + (r.kanan.length > 11 ? " panjang" : "") + '">' + esc(r.kanan) + "</div></div>";
+        var name = off ? "Kelas batal" : both ? "Gabung kelas" : r.ganti || r.nota || "Belum ada cikgu ganti";
+        var under = [r.apa, r.tiada ? (off || both ? "kelas " : "ganti ") + r.tiada : "", r.tempat, none ? "" : r.nota].filter(Boolean).join(", ");
+        var small = on ? "Sekarang" : r.p ? "Waktu " + r.p : "";
+        return '<div class="satu' + (on ? " kini" : "") + (off || both ? " batal" : none && !r.nota ? " belum" : "") + '"><div class="bila"><b>' + (r.a !== null ? show(r.a) : esc(r.p || "-")) + "</b><span>" + esc(r.a === null && !on ? "waktu" : small) +
+          '</span></div><div class="orang' + (name.length > 22 ? " panjang amat" : name.length > 16 ? " panjang" : name.length > 10 ? " sedang" : "") + '"><b>' + esc(name) + "</b><span>" + esc(under) + "</span></div></div>";
       }).join("") + "</div></section>";
   };
-  // Fill two columns a page; a lesson that does not fit goes on in the next column under the same number
-  var fill = function (list, m, high, phone) {
-    var all = columns(list, m, high, phone, false), out = [];
-    // a short day is shared evenly between the two columns
-    if (!phone && list.length > 1 && all.length < 3)
-      for (var h = 5.5; h <= high; h += 1) {
-        var even = columns(list, m, h, phone, true);
-        if (even.length < 3) { all = even; break; }
-      }
-    while (all.length) {
-      var two = all.splice(0, phone ? 1 : 2);
-      out.push(two.concat(two.length < 2 && !phone ? [[]] : []).map(function (c) { return '<div class="lajur">' + c.join("") + "</div>"; }).join(""));
-    }
-    return out;
-  };
-  var columns = function (list, m, high, phone, whole) {
-    var ROW = 5.5, GAP = 0.9, cols = [[]], left = high;
-    list.forEach(function (g) {
-      var rows = g.rows.slice();
+  // Fill the columns of a page with whole cards; a class with more lines than a column goes on in the next one
+  var ROW = 5.3, GAP = 1.1;
+  var columns = function (list, m, high) {
+    var cols = [[]], left = high;
+    list.forEach(function (c) {
+      var rows = c.rows.slice();
       while (rows.length) {
-        var n = phone ? rows.length : Math.min(rows.length, Math.floor((left + 0.01) / ROW));
-        if (whole && n < rows.length && left === high) return { length: 99 };
-        if (n < 1 || (whole && n < rows.length) || (n < rows.length && n < 2 && left < high)) { cols.push([]); left = high; continue; }
-        cols[cols.length - 1].push(card(g, rows.splice(0, n), m));
+        var n = Math.min(rows.length, Math.max(1, Math.floor((high + 0.01) / ROW)));
+        if (n * ROW > left + 0.01 && left < high) { cols.push([]); left = high; }
+        cols[cols.length - 1].push(card(c, rows.splice(0, n), m));
         left -= n * ROW + GAP;
       }
     });
     return cols;
   };
-  var empty = function (h, p) { return ['<div class="kosong"><img src="../../logo.png" alt=""><h2>' + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>"]; };
+  var fill = function (list, m, high, phone) {
+    if (phone) document.body.classList.remove("besar");
+    if (phone) return [list.map(function (c) { return card(c, c.rows, m); }).join("")];
+    var N = 3, out = [];
+    // a short day is written larger, to be read from further away
+    ROW = 8.2;
+    var all = columns(list, m, high), big = all.length <= N && list.every(function (c) { return c.rows.length * ROW <= high; });
+    document.body.classList[big ? "add" : "remove"]("besar");
+    if (!big) { ROW = 5.3; all = columns(list, m, high); }
+    // a page that is not full is shared evenly between the columns
+    if (all.length <= N)
+      for (var h = ROW; h <= high; h += 1) {
+        var even = columns(list, m, h);
+        if (even.length <= N) { all = even; break; }
+      }
+    while (all.length) {
+      var some = all.splice(0, N);
+      while (some.length < N) some.push([]);
+      out.push(some.map(function (c) { return '<div class="lajur">' + c.join("") + "</div>"; }).join(""));
+    }
+    return out;
+  };
+  var empty = function (h, p) { return ['<div class="kosong">' + $("dakwat").innerHTML + '<h2>' + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>"]; };
   var put = function () {
     $("isi").innerHTML = pages[at] || "";
     $("muka").innerHTML = pages.length > 1 ? pages.map(function (_, i) { return "<i" + (i === at ? ' class="on"' : "") + "></i>"; }).join("") : "";
@@ -107,28 +128,30 @@
     var now = here(), c = choose(), b = c.b, d = new Date(c.d + "T00:00:00Z"),
       tomorrow = c.d === iso(here(Date.now() + 864e5)), today = c.d === iso(now);
     $("jam").innerHTML = show(now.getUTCHours() * 60 + now.getUTCMinutes()) + "<small>" + part(now) + "</small>";
-    text("tajuk", "Relief " + (today ? "hari ini" : tomorrow ? "esok" : "hari " + HARI[d.getUTCDay()]));
-    text("tarikh", HARI[d.getUTCDay()] + ", " + d.getUTCDate() + " " + BULAN[d.getUTCMonth()] + " " + d.getUTCFullYear());
-    var names = b ? b.tiada : [];
-    $("tiada").hidden = !names.length;
-    var html = "<b>Tidak hadir</b>" + esc(names.map(function (n) { return n.replace(/ /g, "\u00a0"); }).join(", "));
-    if ($("tiada").getAttribute("data-t") !== html) { $("tiada").innerHTML = html; $("tiada").setAttribute("data-t", html); }
+    text("tajuk", "Siapa ganti cikgu " + (today ? "hari ini" : tomorrow ? "esok" : "hari " + HARI[d.getUTCDay()]) + "?");
+    text("tarikh", HARI[d.getUTCDay()] + ", " + d.getUTCDate() + " " + BULAN[d.getUTCMonth()] + " " + d.getUTCFullYear() + (b ? ". Cari kelas kamu!" : ""));
     var t = b && b.masa ? here(Date.parse(b.masa)) : null, note = t ? "Kemas kini " + (iso(t) === iso(now) ? "" : t.getUTCDate() + " " + BULAN[t.getUTCMonth()] + ", ") + show(t.getUTCHours() * 60 + t.getUTCMinutes()) + " " + part(t) : "";
     if (!preview && Date.now() - heard > 6e5) note = (note ? note + ". " : "") + "Internet terputus, papan ini mungkin bukan yang terkini.";
     text("kemas", note);
-    var list = b ? groups(b) : [], over = -1;
+    var list = b ? cards(b) : [], left = list;
     // lessons that are over leave the board; one without a time goes when a later lesson is over
-    if (c.live && c.m !== undefined) list.forEach(function (g) { if (!g.duty && g.b !== null && g.b <= c.m && g.n > over) over = g.n; });
-    var left = c.live && c.m !== undefined ? list.filter(function (g) { return g.b === null ? !(g.n < over) : g.b > c.m; }) : list;
+    if (c.live && c.m !== undefined) {
+      var over = -1;
+      list.forEach(function (k) { if (k.urut < 99) k.rows.forEach(function (q) { if (q.b !== null && q.b <= c.m && q.n > over) over = q.n; }); });
+      left = list.map(function (k) {
+        k.rows = k.rows.filter(function (q) { return q.b === null ? k.urut === 99 || !(q.n < over) : q.b > c.m; });
+        return k;
+      }).filter(function (k) { return k.rows.length; });
+    }
     var high = $("isi").clientHeight / parseFloat(document.documentElement.style.fontSize);
-    var next = !b ? (heard || preview ? empty("Tiada relief dipaparkan", "Jadual akan keluar di sini sebaik sahaja relief disimpan.") : empty("Sekejap ya", "Papan sedang dimuatkan."))
-      : !list.length ? empty("Tiada kelas perlu diganti", "")
-      : !left.length ? empty("Relief hari ini sudah selesai", "Terima kasih, cikgu.")
+    var next = !b ? (heard || preview ? empty("Selamat belajar!", "Belum ada kelas ganti setakat ini.") : empty("Sekejap ya", "Papan sedang dimuatkan."))
+      : !list.length ? empty("Selamat belajar!", "Tiada kelas yang perlu diganti.")
+      : !left.length ? empty("Kelas ganti hari ini sudah habis", "Jumpa lagi!")
       : fill(left, c.live ? c.m : undefined, high, phone);
     var key = next.join("");
     if (force || key !== last) {
-      if (c.d + names.length + next.length !== draw.was) { at = 0; turned = Date.now(); }
-      draw.was = c.d + names.length + next.length;
+      if (c.d + next.length !== draw.was) { at = 0; turned = Date.now(); }
+      draw.was = c.d + next.length;
       last = key; pages = next; at = Math.min(at, pages.length - 1);
       put();
     }
