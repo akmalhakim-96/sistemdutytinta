@@ -96,7 +96,9 @@
         return DUTY[k] ? { ...s, categoryId: k } : s;
       });
   };
+  let turn = 0; // goes up with every answer taken in, so that an older one that comes late is known
   const takeGuru = (r) => {
+    turn++;
     const time = (q) => ({
       ...q,
       mula: J.mins(q.mula),
@@ -1874,9 +1876,19 @@
         ...[...up.never].map((n) => key(n, up.map[n])),
       ]),
     );
-    takeGuru(await post("simpanJadualGuru", { rows: send }));
-    if (!guru.rows.length)
-      throw new Error("Google Sheet tidak memulangkan jadual ini.");
+    // "Saved" is said only when the Sheet gives back every lesson that was sent
+    const lessons = (l) => (l ? J.unpack(l).rows.length : 0),
+      want = lessons(send);
+    let back = await post("simpanJadualGuru", { rows: send });
+    for (let n = 0; n < 2 && lessons(back.rows) < want; n++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      back = await post("jadualGuru");
+    }
+    if (lessons(back.rows) < want)
+      throw new Error(
+        `Google Sheet hanya memulangkan ${lessons(back.rows)} daripada ${want} waktu kelas.`,
+      );
+    takeGuru(back);
     const { again, map, guess, missed } = up;
     up = null;
     ready();
@@ -2199,7 +2211,12 @@
     }
     scrollTo(0, 0);
   };
-  $("nav").onclick = (e) => e.target.dataset.v && show(e.target.dataset.v);
+  $("nav").onclick = (e) => {
+    if (!e.target.dataset.v) return;
+    show(e.target.dataset.v);
+    // perhaps it was uploaded somewhere else in the meantime
+    if (guru && !guru.rows.length) refresh();
+  };
   const door = (t) => {
     token = null;
     try {
@@ -2257,14 +2274,21 @@
   document.addEventListener("visibilitychange", async () => {
     if (document.hidden) return void (seen = Date.now());
     if (!token || !guru || up || Date.now() - seen < 60000) return;
-    if (result() !== inSheet(date) && out.got.length) return;
+    refresh();
+  });
+  const refresh = async () => {
+    const mine = () => up || (result() !== inSheet(date) && out.got.length),
+      at = turn;
+    if (mine()) return;
     try {
       const [a, b] = await Promise.all([call(), post("jadualGuru")]);
+      // read before something was saved here: it would take that away again
+      if (at !== turn || mine() || document.querySelector(".tunggu")) return;
       takeSite(a);
       takeGuru(b);
       ready();
     } catch {}
-  });
+  };
 
   // ---- Install as an app ----
   const installed =

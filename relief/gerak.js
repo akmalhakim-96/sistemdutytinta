@@ -111,6 +111,9 @@
     const first = !nav.classList.contains("pil");
     if (first) pill.style.transition = "none";
     pill.style.width = b.offsetWidth + "px";
+    // as tall as the button, also when large letters take two lines
+    pill.style.top = b.offsetTop + "px";
+    pill.style.height = b.offsetHeight + "px";
     pill.style.transform = `translateX(${b.offsetLeft}px)`;
     if (first) {
       pill.offsetWidth;

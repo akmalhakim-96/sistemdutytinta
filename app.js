@@ -70,7 +70,7 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V31";
+  const VERSION = "V32";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",
@@ -2077,7 +2077,9 @@
   // A teacher in the timetable who has no duty is known here as "n:" and the name in the timetable.
   let guru = null,
     guruError = null;
+  let guruTurn = 0;
   const guruSet = (r) => {
+    guruTurn++;
     const time = (q) => ({
       ...q,
       mula: J.mins(q.mula),
@@ -2105,7 +2107,10 @@
   };
   const guruLoad = async () => {
     try {
-      guruSet(await call({ aksi: "jadualGuru", token }));
+      const at = guruTurn,
+        r = await call({ aksi: "jadualGuru", token });
+      // read before something was saved here: it would take that away again
+      if (at === guruTurn) guruSet(r);
     } catch (e) {
       guruError = e;
       dispatchEvent(new Event("dm-guru"));
@@ -7075,9 +7080,7 @@ Lokasi: ${r}
             if (performance.now() < 8e3) setCover(!0);
           }
           const n =
-            d.event === "onStateChange"
-              ? d.info
-              : d.info && d.info.playerState;
+            d.event === "onStateChange" ? d.info : d.info && d.info.playerState;
           if (typeof n !== "number") return;
           clearTimeout(wait);
           if (n === 1 || n === 3) setCover(!1);
@@ -8304,7 +8307,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   "div",
                   {
                     key: "muzik",
-                    className: "dm-lagu no-print" +
+                    className:
+                      "dm-lagu no-print" +
                       (needTap ? (cover ? " penuh" : "") : " diam"),
                     "aria-hidden": !needTap,
                   },
@@ -8332,7 +8336,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   D.createElement("iframe", {
                     ref: Ae,
                     // No pop-ups: a tap on the title must not throw anyone out to YouTube
-                    sandbox: "allow-scripts allow-same-origin allow-presentation",
+                    sandbox:
+                      "allow-scripts allow-same-origin allow-presentation",
                     tabIndex: needTap ? 0 : -1,
                     src: `https://www.youtube.com/embed/${Rs}?playsinline=1&loop=1&playlist=${Rs}&rel=0&enablejsapi=1`,
                     allow: "autoplay; encrypted-media",
@@ -8340,28 +8345,28 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                   }),
                 )
               : x.jsx("div", {
-              className: "fixed pointer-events-none",
-              style: {
-                left: "-9999px",
-                top: "-9999px",
-                width: "200px",
-                height: "200px",
-                opacity: 0.01,
-                zIndex: -9999,
-              },
-              children: x.jsx("iframe", {
-                ref: Ae,
-                width: "200",
-                height: "200",
-                src: `https://www.youtube.com/embed/${Rs}?autoplay=1&mute=0&loop=1&playlist=${Rs}&controls=0&showinfo=0&rel=0&enablejsapi=1`,
-                allow: "autoplay; encrypted-media",
-                title: "School Ambient Music Player",
-                style: { border: "none" },
-                onLoad: () => {
-                  (Ne(U), setTimeout(() => Ne(U), 1e3));
-                },
-              }),
-            })),
+                  className: "fixed pointer-events-none",
+                  style: {
+                    left: "-9999px",
+                    top: "-9999px",
+                    width: "200px",
+                    height: "200px",
+                    opacity: 0.01,
+                    zIndex: -9999,
+                  },
+                  children: x.jsx("iframe", {
+                    ref: Ae,
+                    width: "200",
+                    height: "200",
+                    src: `https://www.youtube.com/embed/${Rs}?autoplay=1&mute=0&loop=1&playlist=${Rs}&controls=0&showinfo=0&rel=0&enablejsapi=1`,
+                    allow: "autoplay; encrypted-media",
+                    title: "School Ambient Music Player",
+                    style: { border: "none" },
+                    onLoad: () => {
+                      (Ne(U), setTimeout(() => Ne(U), 1e3));
+                    },
+                  }),
+                })),
           En &&
             x.jsxs("div", {
               className:
@@ -8550,10 +8555,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                         children: [
                                           x.jsx("div", {
                                             className: `p-2 rounded-xl ${musicOn ? "bg-blue-50 text-blue-600" : "bg-zinc-100 text-zinc-400"}`,
-                                            children:
-                                              musicOn
-                                                ? x.jsx(Tp, { size: 16 })
-                                                : x.jsx(sv, { size: 16 }),
+                                            children: musicOn
+                                              ? x.jsx(Tp, { size: 16 })
+                                              : x.jsx(sv, { size: 16 }),
                                           }),
                                           x.jsxs("div", {
                                             children: [
@@ -8565,12 +8569,11 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                               x.jsx("p", {
                                                 className:
                                                   "text-[9px] font-bold text-zinc-400 uppercase tracking-widest",
-                                                children:
-                                                  musicOn
-                                                    ? `Status: Berbunyi (${U}%)`
-                                                    : needTap
-                                                      ? "Status: tekan ▶ pada kotak lagu"
-                                                      : "Status: Ditutup",
+                                                children: musicOn
+                                                  ? `Status: Berbunyi (${U}%)`
+                                                  : needTap
+                                                    ? "Status: tekan ▶ pada kotak lagu"
+                                                    : "Status: Ditutup",
                                               }),
                                             ],
                                           }),
