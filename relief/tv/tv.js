@@ -32,12 +32,9 @@
       r.kelas.split(/\s*,\s*/).forEach(function (k) {
         var at = /^(.*?)\s*\((.*)\)$/.exec(k) || ["", k, ""]; // "6 PIO (Lib)" is class 6 PIO in the library
         add(at[1].toUpperCase(), at[1], rank(at[1]), {
-          p: r.waktu, a: mins(r.mula), b: mins(r.tamat), n: parseFloat(r.waktu), ganti: r.ganti, apa: r.subjek, tiada: r.tiada, nota: r.nota, tempat: at[2]
+          p: r.waktu, a: mins(r.mula), b: mins(r.tamat), n: parseFloat(r.waktu), ganti: r.ganti, apa: r.subjek, nota: r.nota, tempat: at[2]
         });
       });
-    });
-    b.duty.forEach(function (r) {
-      add("|duty", "Duty", 99, { p: "", a: mins(r.mula), b: mins(r.tamat), n: 0, ganti: r.ganti, apa: r.duty, tiada: r.tiada, nota: "", tempat: r.tempat });
     });
     l.forEach(function (c) {
       var rows = c.rows.map(function (r, i) { r.i = i; return r; }).sort(function (x, y) {
@@ -47,7 +44,9 @@
       c.rows = [];
       rows.forEach(function (r) {
         var q = c.rows[c.rows.length - 1];
-        var same = q && r.p && [q.ganti, q.apa, q.tiada, q.nota, q.tempat].join("|") === [r.ganti, r.apa, r.tiada, r.nota, r.tempat].join("|") &&
+        var like = q && r.p && [q.ganti, q.apa, q.nota, q.tempat].join("|") === [r.ganti, r.apa, r.nota, r.tempat].join("|");
+        if (like && q.p === r.p) return; // two teachers of the same lesson are away
+        var same = like &&
           (q.b !== null && r.a !== null ? q.b === r.a : q.b === null && r.a === null && r.n === q.n + 1);
         if (same) { q.b = r.b; q.n = r.n; q.p = q.p.split("-")[0] + "-" + r.p; } else c.rows.push(r);
       });
@@ -67,23 +66,26 @@
   // ---- Draw ----
   var pages = [], at = 0, turned = Date.now(), last = "";
   // Words on the board are English; the names of subjects stay as they were given
+  // `m`: the time now, when it is today's board; without it every lesson of the day is listed
   var card = function (c, rows, m, more) {
     var w = /^(\S+)\s+(.+)$/.exec(c.nama) || ["", c.nama, ""], id = esc(c.nama) + (more ? "+" + more : ""), seen = {};
-    return '<section class="kad w' + (c.urut === 99 ? "d" : c.urut === 50 ? 0 : c.urut % 10 || 0) + (c.urut > 10 && c.urut < 50 ? " f" : "") + '" data-k="c' + id + '"><div class="alas"><u></u></div><h2 data-k="h' + id + '"' + (w[1].length > 3 ? ' class="kata"' : "") + "><b>" + esc(w[1]) + "</b>" + (w[2] ? "<span" + (w[2].length > 4 ? ' class="panjang"' : "") + ">" + esc(w[2]) + "</span>" : "") + '</h2><div class="baris">' +
+    return '<section class="kad w' + (c.urut === 50 ? 0 : c.urut % 10 || 0) + (c.urut > 10 && c.urut < 50 ? " f" : "") + '" data-k="c' + id + '"><div class="alas"><u></u></div><h2 data-k="h' + id + '"' + (w[1].length > 3 ? ' class="kata"' : "") + "><b>" + esc(w[1]) + "</b>" + (w[2] ? "<span" + (w[2].length > 4 ? ' class="panjang"' : "") + ">" + esc(w[2]) + "</span>" : "") + '</h2><div class="baris">' +
       rows.map(function (r) {
         var on = m !== undefined && r.a !== null && r.b !== null && r.a <= m && m < r.b;
         var off = /^(x|cancelled|batal)$/i.test(r.ganti), both = /^(c|combined?)$/i.test(r.ganti), none = !r.ganti;
-        var name = off ? "Class cancelled" : both ? "Combined class" : r.ganti || r.nota || "No relief teacher yet";
-        var under = [r.apa, r.tiada ? (off || both ? r.tiada + "’s class" : "for " + r.tiada) : "", r.tempat, none ? "" : r.nota].filter(Boolean).join(", ");
-        var small = on ? "Now" : r.a === null ? "period" : r.p ? "Period " + r.p.replace("-", "–") : "";
-        var key = "r" + id + "|" + esc([r.p || r.a, r.apa, r.tiada].join("|"));
+        var name = off ? "Class cancelled" : both ? "Combined class" : r.ganti || r.nota || "Please wait in class";
+        var under = [r.apa, r.tempat ? "at " + r.tempat : "", none ? "" : r.nota].filter(Boolean).join(", ");
+        var next = !on && m !== undefined && r.a !== null;
+        var small = on ? "Now" : next ? "Next" : r.a === null ? "period" : r.p ? "Period " + r.p.replace("-", "–") : "";
+        var key = "r" + id + "|" + esc([r.p || r.a, r.apa].join("|"));
         if (seen[key]) key += "|" + seen[key]++; else seen[key] = 1;
-        return '<div class="satu' + (on ? " kini" : "") + (off || both ? " batal" : none && !r.nota ? " belum" : "") + '" data-k="' + key + '" data-n="' + esc(name) + '">' + (on ? '<u class="cahaya"></u>' : "") + '<div class="bila"><b>' + (r.a !== null ? show(r.a) : esc(r.p || "-")) + "</b><span>" + esc(small) +
-          '</span></div><div class="orang' + (name.length > 22 ? " panjang amat" : name.length > 16 ? " panjang" : name.length > 10 ? " sedang" : "") + '"><b class="nama"><i>' + esc(name) + '</i></b><span class="apa">' + esc(under) + "</span></div></div>";
+        return '<div class="satu' + (on ? " kini" : next ? " nanti" : "") + (off || both ? " batal" : none && !r.nota ? " belum" : "") + '" data-k="' + key + '" data-n="' + esc(name) + '">' + (on ? '<u class="cahaya"></u>' : "") + '<div class="bila"><b>' + (r.a !== null ? show(r.a) : esc(r.p || "-")) + "</b><span>" + esc(small) +
+          '</span></div><div class="orang' + (name.length > 22 ? " panjang amat" : name.length > 16 ? " panjang" : name.length > 12 ? " sedang lebar" : name.length > 10 ? " sedang" : "") + '"><b class="nama"><i>' + esc(name) + '</i></b><span class="apa">' + esc(under) + "</span></div></div>";
       }).join("") + "</div></section>";
   };
-  // Fill the columns of a page with whole cards; a class with more lines than a column goes on in the next one
-  var ROW = 5.3, GAP = 1.1;
+  // Fill the columns of a page with whole cards; a class with more lines than a column goes on in the next one.
+  // The size never shrinks to fit, because pupils read it from across the room: what is left comes on the next page.
+  var ROW, N, GAP = 1.1;
   var columns = function (list, m, high) {
     var cols = [[]], left = high;
     list.forEach(function (c) {
@@ -100,12 +102,11 @@
   var fill = function (list, m, high, phone) {
     fill.big = false;
     if (phone) return [list.map(function (c) { return card(c, c.rows, m); }).join("")];
-    var N = 3, out = [];
-    // a short day is written larger, to be read from further away
-    ROW = 8.2;
-    var all = columns(list, m, high), big = all.length <= N && list.every(function (c) { return c.rows.length * ROW <= high; });
-    fill.big = big;
-    if (!big) { ROW = 5.3; all = columns(list, m, high); }
+    // a quiet day has room for two wide columns with even larger letters
+    N = 2; ROW = 11.4;
+    var out = [], all = columns(list, m, high);
+    fill.big = all.length <= N && list.every(function (c) { return c.rows.length * ROW <= high; });
+    if (!fill.big) { N = 3; ROW = 8.2; all = columns(list, m, high); }
     // a page that is not full is shared evenly between the columns
     if (all.length <= N)
       for (var h = ROW; h <= high; h += 1) {
@@ -121,7 +122,7 @@
   };
   var empty = function (h, p) { return ['<div class="kosong"><h2>' + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>"]; };
   var put = function (how) {
-    G.papar($("isi"), pages[at] || "", how, function () { document.body.classList[size ? "add" : "remove"]("besar"); });
+    G.papar($("isi"), pages[at] || "", how, function () { document.body.classList[size ? "add" : "remove"]("lega"); });
     var dots = $("muka"), n = pages.length > 1 ? pages.length : 0;
     while (dots.children.length > n) dots.removeChild(dots.lastChild);
     while (dots.children.length < n) dots.appendChild(document.createElement("i")).appendChild(document.createElement("u"));
@@ -133,6 +134,7 @@
     var phone = innerWidth < innerHeight && innerWidth < 700;
     document.documentElement.style.fontSize = (phone ? innerWidth / 40 : Math.min(innerWidth / 120, innerHeight / 67.5)) + "px";
     document.body.classList[phone ? "add" : "remove"]("telefon");
+    document.body.classList[phone ? "remove" : "add"]("besar");
     var now = here(), c = choose(), b = c.b, d = new Date(c.d + "T00:00:00Z"),
       tomorrow = c.d === iso(here(Date.now() + 864e5)), today = c.d === iso(now);
     G.jam($("jam"), show(now.getUTCHours() * 60 + now.getUTCMinutes()), part(now));
@@ -145,9 +147,12 @@
     // lessons that are over leave the board; one without a time goes when a later lesson is over
     if (c.live && c.m !== undefined) {
       var over = -1;
-      list.forEach(function (k) { if (k.urut < 99) k.rows.forEach(function (q) { if (q.b !== null && q.b <= c.m && q.n > over) over = q.n; }); });
+      list.forEach(function (k) { k.rows.forEach(function (q) { if (q.b !== null && q.b <= c.m && q.n > over) over = q.n; }); });
       left = list.map(function (k) {
-        k.rows = k.rows.filter(function (q) { return q.b === null ? k.urut === 99 || !(q.n < over) : q.b > c.m; });
+        k.rows = k.rows.filter(function (q) { return q.b === null ? !(q.n < over) : q.b > c.m; });
+        // now and next is all a pupil needs, and leaves room for large letters; a lesson without a time cannot be placed, so it stays
+        var next = Math.min.apply(null, k.rows.map(function (q) { return q.a !== null && q.a > c.m ? q.a : Infinity; }));
+        k.rows = k.rows.filter(function (q) { return q.a === null || q.a <= next; });
         return k;
       }).filter(function (k) { return k.rows.length; });
     }
@@ -158,7 +163,7 @@
       : fill(left, c.live ? c.m : undefined, high, phone);
     var key = next.join("");
     if (force || key !== last) {
-      var big = fill.big && !!b && left.length > 0, first = !last, kind = c.d + (!b || !left.length) + big, how = force ? "diam" : first || kind !== draw.was ? "tukar" : "hidup";
+      var big = !!fill.big && !!b && left.length > 0, first = !last, kind = c.d + (!b || !left.length) + big, how = force ? "diam" : first || kind !== draw.was ? "tukar" : "hidup";
       if (kind !== draw.was || at >= next.length) { at = 0; turned = Date.now(); if (how === "hidup") how = "tukar"; }
       // the page on screen did not change, only another one
       var same = !force && !first && how === "hidup" && next[at] === pages[at] && next.length === pages.length;

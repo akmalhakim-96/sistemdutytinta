@@ -56,7 +56,7 @@ h1 { position: relative; min-height: 4.8rem; font: 800 4.3rem/1.12 Bricolage, Fi
 .w4 .alas u { background: #74d8d2; }
 .w5 .alas u { background: #8fc6ff; }
 .w6 .alas u { background: #cdb0ff; }
-.w0 .alas u, .wd .alas u { background: #dbe4ef; }
+.w0 .alas u { background: #dbe4ef; }
 .f.w1 .alas u { background: #ffaec4; }
 .baris { flex: 1; min-width: 0; }
 .satu { position: relative; display: flex; align-items: center; height: 5.3rem; padding: 0 1rem 0 0; }
@@ -77,8 +77,9 @@ h1 { position: relative; min-height: 4.8rem; font: 800 4.3rem/1.12 Bricolage, Fi
 .orang > span { font-size: 1.35rem; color: #465a77; }
 .kini .bila span { display: inline-block; padding: .1rem .7rem; border-radius: 1rem; background: #0a1f3d; color: #fff; font-weight: 700; font-size: 1.15rem; }
 .batal .orang > b { font-weight: 600; color: #465a77; }
-.belum .orang > b { color: #b3261e; }
-/* a short day, written larger */
+.belum .orang > b { color: #1257a6; }
+.nanti .bila span { display: inline-block; padding: .1rem .7rem; border-radius: 1rem; background: #d9efff; color: #0a1f3d; font-weight: 700; font-size: 1.15rem; }
+/* on a TV, to be read from across the room */
 .besar .satu { height: 8.2rem; }
 .besar .kad h2, .besar .alas u { width: 9.4rem; }
 .besar .kad h2 b { font-size: 4rem; }
@@ -86,13 +87,30 @@ h1 { position: relative; min-height: 4.8rem; font: 800 4.3rem/1.12 Bricolage, Fi
 .besar .kad h2.kata b { font-size: 2.3rem; }
 .besar .bila { width: 9rem; }
 .besar .bila b { font-size: 2.5rem; }
-.besar .bila span { font-size: 1.5rem; }
+.besar .bila span { font-size: 1.6rem; }
 .besar .orang > b { font-size: 2.7rem; }
 .besar .orang.sedang > b { font-size: 2.2rem; }
+.besar .orang.lebar > b { font-size: 1.85rem; }
 .besar .orang.panjang > b { font-size: 1.7rem; }
 .besar .orang.amat > b { font-size: 1.4rem; }
-.besar .orang > span { white-space: normal; max-height: 3.7rem; font-size: 1.6rem; line-height: 1.15; }
+.besar .orang > span { white-space: normal; max-height: 4.2rem; font-size: 1.8rem; line-height: 1.15; }
 .besar .orang > b + span { margin-top: .1rem; }
+.besar .belum .orang.panjang > b { font-size: 1.85rem; }
+/* a quiet day: two columns, larger still */
+.lega .satu { height: 11.4rem; }
+.lega .kad h2, .lega .alas u { width: 13rem; }
+.lega .kad h2 b { font-size: 5.6rem; }
+.lega .kad h2 span { font-size: 3rem; }
+.lega .kad h2.kata b { font-size: 3rem; }
+.lega .bila { width: 13rem; }
+.lega .bila b { font-size: 3.6rem; }
+.lega .bila span { font-size: 2.1rem; }
+.lega .orang > b, .lega .orang.sedang > b { font-size: 4rem; }
+.lega .orang.lebar > b { font-size: 3.1rem; }
+.lega .orang.panjang > b { font-size: 2.7rem; }
+.lega .belum .orang.panjang > b { font-size: 3.2rem; }
+.lega .orang.amat > b { font-size: 2.4rem; }
+.lega .orang > span { max-height: 5.4rem; font-size: 2.3rem; }
 .kosong { margin: auto; text-align: center; }
 .kosong h2 { font: 800 7rem/1.1 Bricolage, Figtree, Arial, sans-serif; letter-spacing: -.02em; }
 .kosong p { margin-top: 1.2rem; font-size: 2.8rem; font-weight: 600; }

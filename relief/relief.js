@@ -1323,13 +1323,10 @@
       const all = [...slots.filter((s) => !mine(s)), ...rows];
       return board === undefined ? all : withBoard(all, d, board);
     });
-  // What the TV shows for the day on screen. Why someone is away is never on it.
+  // What the TV shows for the day on screen: pupils need their class and who comes in, never who is away.
   const boardOf = (now) => ({
     dari: "app",
     masa: new Date().toISOString(),
-    tiada: now.got.map(
-      (g) => byId[g.i].name + (g.part ? ` (${partOf(g)})` : ""),
-    ),
     kelas: now.cls
       .filter((r) => r.v !== NO)
       .map((r) => ({
@@ -1338,19 +1335,8 @@
         tamat: J.hhmm(r.t[1]),
         subjek: r.sub,
         kelas: r.kls,
-        tiada: byId[r.i].name,
         ganti: MARK[r.v] || shown(r),
         nota: noteOf(r),
-      })),
-    duty: now.dut
-      .filter((r) => r.v !== NO)
-      .map((r) => ({
-        mula: J.hhmm(r.t[0]),
-        tamat: J.hhmm(r.t[1]),
-        duty: r.duty,
-        tempat: r.place,
-        tiada: byId[r.i].name,
-        ganti: shown(r),
       })),
   });
   const sameBoard = (a, b) => {
@@ -1912,7 +1898,7 @@
       ? l
           .map(
             (d) =>
-              `<li><span><b>${esc(dayText(d))}</b><small>${papan[d].kelas.length} kelas, ${papan[d].duty.length} duty, ${papan[d].dari === "pdf" ? "daripada PDF" : "daripada Relief Class"}</small></span><button data-d="${d}">Buang dari TV</button></li>`,
+              `<li><span><b>${esc(dayText(d))}</b><small>${papan[d].kelas.length} kelas, ${papan[d].dari === "pdf" ? "daripada PDF" : "daripada Relief Class"}</small></span><button data-d="${d}">Buang dari TV</button></li>`,
           )
           .join("")
       : "<li>Belum ada relief di TV.</li>";
@@ -1930,10 +1916,7 @@
   // Everyone on the TV goes by the short name. -> { short: { name in the PDF: short name }, check: [names to look at] }
   const shortNames = (r) => {
     const all = [
-        ...new Set([
-          ...r.tiada,
-          ...[...r.kelas, ...r.duty].flatMap((q) => [q.tiada, q.ganti]),
-        ]),
+        ...new Set(r.kelas.map((q) => q.ganti)),
       ].filter((n) => n && !/^(cancel+ed|combined?)$/i.test(n)),
       // half a day away is written behind the name
       bareName = (n) => plain(n.replace(/\s*\(.*$/, "")),
@@ -1997,21 +1980,15 @@
     return {
       dari: "pdf",
       masa: new Date().toISOString(),
-      tiada: r.tiada.map(brief),
       kelas: r.kelas.map((q) => {
         const [mula, tamat] = time(q.waktu);
         return {
           ...q,
           mula,
           tamat,
-          tiada: brief(q.tiada),
           ganti: sub(q.ganti),
           nota: q.ganti ? q.nota : noted(q.nota),
         };
-      }),
-      duty: r.duty.map((q) => {
-        const [mula, tamat] = span(q.masa).map(J.hhmm);
-        return { ...q, mula, tamat, tiada: brief(q.tiada), ganti: sub(q.ganti) };
       }),
     };
   };
@@ -2020,7 +1997,7 @@
     if (pdf) {
       const n = pdf.papan;
       $("pdfapa").textContent =
-        `${n.kelas.length} kelas${n.duty.length ? ` dan ${n.duty.length} duty` : ""}, ${n.tiada.length} cikgu tidak hadir. Semak di skrin TV di atas sebelum paparkan.`;
+        `${n.kelas.length} kelas. Semak di skrin TV di atas sebelum paparkan.`;
       $("pdftarikh").value = pdf.tarikh;
       const ask = pdf.nama.check;
       $("pdfnama").hidden = !ask.length;
@@ -2058,7 +2035,7 @@
     tellTv("Membaca PDF...");
     try {
       const r = await window.ReliefPdf.read(f);
-      if (!r.kelas.length && !r.duty.length)
+      if (!r.kelas.length)
         throw new Error(
           "Jadual relief tidak dijumpai dalam PDF ini. Guna PDF Substitution dari aSc atau PDF dari Relief Class.",
         );
