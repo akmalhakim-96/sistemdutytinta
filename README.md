@@ -37,6 +37,12 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 - Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
 - Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.
 
-## Setiap kali fail diubah
+## Nombor versi
 
-Naikkan nombor `?v=` untuk `config.js`, `jadual.js`, `app.js` dan `style.css` dalam `index.html`. Fail dalam `relief/` ada nombor sendiri dalam `relief/index.html` dan `relief/tv/index.html`. Kalau tidak, tab yang sedang terbuka masih guna fail lama.
+Nombor di bawah website, app Relief Class dan papan TV naik sendiri pada setiap commit yang mengubah failnya (`.githooks/pre-commit`). Sekali sahaja dalam setiap clone:
+
+```
+git config core.hooksPath .githooks
+```
+
+Jangan ubah `?v=` dengan tangan. Website duty ada nombornya sendiri; Relief Class dan papan TV berkongsi satu nombor. Nombor yang dipapar dibaca daripada alamat fail yang sedang berjalan.

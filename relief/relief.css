@@ -1003,7 +1003,8 @@ aside section details ul {
   background-color: #ffffff24;
   padding-inline: 18px;
 }
-.btns button::before {
+.btns button::before,
+#pra .kaki button::before {
   content: "";
   flex: none;
   width: 20px;
@@ -1015,14 +1016,22 @@ aside section details ul {
 #save {
   --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E");
 }
-#pdf {
+#pdf,
+#praPdf {
   --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11m-5-5 5 5 5-5M5 20h14'/%3E%3C/svg%3E");
 }
-#wa {
+#lihatpdf {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+}
+#wa,
+#praWa {
   --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4 3.5 10.5l6.5 3 3 6.5L20 4zM10 13.5l4-4'/%3E%3C/svg%3E");
 }
 #redo {
   --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5'/%3E%3C/svg%3E");
+}
+#lihatpdf:not(:disabled):hover::before {
+  transform: scale(1.12);
 }
 #pdf:not(:disabled):hover::before {
   transform: translateY(2px);
@@ -1042,6 +1051,112 @@ aside section details ul {
 #wa,
 #wa:not(:disabled):hover {
   background-color: #167a45;
+}
+#hak {
+  padding: 8px 16px max(24px, env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mut);
+}
+#pra {
+  width: 100%;
+  max-width: 900px;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: #dfe7f1;
+  color: var(--deep);
+  overflow: hidden;
+}
+#pra[open] {
+  display: flex;
+  flex-direction: column;
+  animation: pra 0.45s var(--out);
+}
+@keyframes pra {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+#pra::backdrop {
+  background: #0a1f3dd9;
+}
+html:has(#pra[open]) {
+  overflow: hidden;
+}
+#pra .kepala,
+#pra .kaki {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--deep);
+  color: #fff;
+  padding: 10px 14px;
+}
+#pra .kepala {
+  justify-content: space-between;
+  padding-top: max(10px, env(safe-area-inset-top));
+}
+#pra .kaki {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+#pra h2 {
+  margin: 0;
+  color: #fff;
+}
+#pra button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  color: #fff;
+  border-color: transparent;
+  background-color: #ffffff24;
+}
+#pra .kaki button {
+  flex: 1;
+}
+#pra #praWa {
+  background-color: #167a45;
+}
+#praIsi {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+}
+#praS {
+  position: sticky;
+  left: 0;
+  margin: 0 0 10px;
+  text-align: center;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #465a77;
+}
+#praM {
+  display: grid;
+  gap: 12px;
+}
+#praM canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 2px 14px #0a1f3d33;
+  cursor: zoom-in;
+}
+#praM.besar {
+  width: 220%;
+}
+#praM.besar canvas {
+  cursor: zoom-out;
 }
 #say {
   display: block;
@@ -1663,8 +1778,7 @@ td small {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  #save,
-  #redo {
+  #save {
     grid-column: 1/-1;
   }
   #save {

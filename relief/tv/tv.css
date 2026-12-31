@@ -135,4 +135,6 @@ body.telefon { overflow: auto; height: auto; min-height: 100%; padding: 1.6rem 1
 .telefon .kosong h2 { font-size: 3.6rem; }
 .telefon .kosong p { font-size: 1.7rem; }
 .telefon footer { display: block; }
+#hak { font-size: .9rem; opacity: .6; white-space: nowrap; margin-left: 1.2rem; }
+.telefon #hak { display: block; margin: .4rem 0 0; }
 @media (prefers-reduced-motion: reduce) { #logo img, body::before, body::after { animation: none; } #muka i { transition: none; } }

@@ -70,7 +70,9 @@
 
   // ---- Google Sheet, through the Apps Script web app named in config.js ----
   // Shown at the bottom of every page. Goes up by one with every big update.
-  const VERSION = "V32";
+  // the number in this file's own address, which .githooks/pre-commit raises
+  const VERSION =
+    (/\?v=(V\d+)/.exec(document.currentScript?.src) || [])[1] || "";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",

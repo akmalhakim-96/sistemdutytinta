@@ -2,6 +2,7 @@
    Reads and writes the same Google Sheet as the duty site, through the same script and passwords. No names in this file. */
 "use strict";
 {
+  const HERE = document.currentScript?.src || "";
   const $ = (i) => document.getElementById(i),
     J = window.JadualGuru,
     Turns = window.Giliran,
@@ -962,8 +963,11 @@
         : out.got.length
           ? "Tiada kelas atau duty yang perlu diganti"
           : "Belum ada yang tidak hadir";
-    $("pdf").disabled = $("redo").disabled = !all.length;
-    $("wa").disabled = !all.some(filled);
+    $("lihatpdf").disabled =
+      $("pdf").disabled =
+      $("redo").disabled =
+        !all.length;
+    $("wa").disabled = $("praWa").disabled = !all.some(filled);
     $("paper").innerHTML = out.off
       ? `<p class="empty">${esc(out.off)}</p>`
       : (guru.rows.length ? "" : "") +
@@ -1244,6 +1248,90 @@
     download(pdfFile());
     say("PDF sudah disimpan. Cari dalam Downloads.");
   };
+  // The version that is really running: the number in this file's own address
+  $("versi").textContent = (/\?v=(V\d+)/.exec(HERE) || ["", ""])[1].replace(
+    /^V/,
+    " · V",
+  );
+  // Preview: the pages of the very same PDF drawn on the screen. Nothing is downloaded or saved.
+  const pdfLib = async () => {
+    const lib = await import("../pdf.min.mjs");
+    lib.GlobalWorkerOptions.workerSrc = new URL(
+      "../pdf.worker.min.mjs",
+      HERE,
+    ).href;
+    return lib;
+  };
+  let peek = 0; // a page still being drawn when the preview was closed or opened again is dropped
+  $("lihatpdf").onclick = async () => {
+    const me = ++peek,
+      box = $("praM"),
+      note = guru.rows.length
+        ? ""
+        : "Kelas TIADA di sini, hanya duty, sebab jadual cikgu belum disimpan.";
+    box.replaceChildren();
+    box.classList.remove("besar");
+    $("praS").textContent = "Sedang buka…";
+    $("pra").showModal();
+    $("praIsi").scrollTo(0, 0);
+    try {
+      const data = makePdf().output("arraybuffer"),
+        lib = await pdfLib(),
+        task = lib.getDocument({ data }),
+        doc = await task.promise;
+      for (let n = 1; n <= doc.numPages && me === peek; n++) {
+        const page = await doc.getPage(n),
+          c = document.createElement("canvas"),
+          v = page.getViewport({
+            // sharp also when enlarged
+            scale: 1700 / page.getViewport({ scale: 1 }).width,
+          });
+        c.width = v.width;
+        c.height = v.height;
+        c.setAttribute("role", "img");
+        c.setAttribute("aria-label", `Muka ${n} daripada ${doc.numPages}`);
+        await page.render({ canvasContext: c.getContext("2d"), viewport: v })
+          .promise;
+        if (me !== peek) break;
+        box.append(c);
+        $("praS").textContent = note || "Tekan pada kertas untuk besarkan.";
+      }
+      task.destroy();
+    } catch (e) {
+      console.error(e);
+      if (me === peek)
+        $("praS").textContent =
+          "Preview tak dapat dibuka. Semak internet, kemudian cuba lagi.";
+    }
+  };
+  $("praX").onclick = () => $("pra").close();
+  $("pra").onclose = () => {
+    peek++;
+    $("praM").replaceChildren();
+  };
+  // Tap the paper: larger, keeping the tapped spot under the finger; tap again: whole page
+  $("praM").onclick = (e) => {
+    const c = e.target.closest("canvas"),
+      view = $("praIsi");
+    if (!c) return;
+    const a = c.getBoundingClientRect(),
+      x = (e.clientX - a.left) / a.width,
+      y = (e.clientY - a.top) / a.height;
+    $("praM").classList.toggle("besar");
+    const b = c.getBoundingClientRect();
+    view.scrollBy(
+      b.left + x * b.width - e.clientX,
+      b.top + y * b.height - e.clientY,
+    );
+  };
+  for (const [from, to] of [
+    ["praPdf", "pdf"],
+    ["praWa", "wa"],
+  ])
+    $(from).onclick = () => {
+      $("pra").close();
+      $(to).click();
+    };
   // A web page cannot put a file into WhatsApp by itself: the phone's share sheet does it, and WhatsApp is picked there.
   // Where files cannot be shared, the PDF is downloaded and WhatsApp opens with the text.
   $("wa").onclick = async () => {

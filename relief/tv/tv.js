@@ -2,7 +2,8 @@
    Written for old TV browsers: no newer JavaScript here. */
 (function () {
   "use strict";
-  var $ = function (i) { return document.getElementById(i); },
+  var FAIL = document.currentScript, // its address carries the version number that is running
+    $ = function (i) { return document.getElementById(i); },
     P = window.Papan,
     G = window.Gerak,
     DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
@@ -213,6 +214,7 @@
   setInterval(ask, 60000);
   // A new page every night, so that the TV takes in changes to this site; only when the internet is there
   var born = iso(here());
+  $("hak").textContent = "\u00a9 SIR AKMAL " + ((/\?v=(V\d+)/.exec(FAIL && FAIL.src) || [])[1] || "");
   setInterval(function () { if (iso(here()) !== born && here().getUTCHours() >= 4 && Date.now() - heard < 120000) location.reload(); }, 60000);
 
   // ---- Keep the screen on, and full screen with one press ----

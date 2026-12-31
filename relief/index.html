@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=10">
+<link rel="stylesheet" href="relief.css?v=V1">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
@@ -40,7 +40,7 @@
 </aside><section>
 <div class="tools"><div class="atas"><div id="gelang" aria-hidden="true" hidden><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34"/><circle class="isi" cx="40" cy="40" r="34" pathLength="1"/></svg><b></b><svg class="siap" viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></div>
 <div><span id="tarikh" aria-hidden="true"></span><p id="sum" role="status"></p><span id="saved"></span></div></div>
-<div class="btns"><button id="save" class="go">Simpan relief</button><button id="pdf">Simpan PDF</button><button id="wa">WhatsApp</button><button id="redo">Susun semula</button></div><span id="say" role="status"></span></div>
+<div class="btns"><button id="save" class="go">Simpan relief</button><button id="lihatpdf">Preview</button><button id="pdf">Simpan PDF</button><button id="wa">WhatsApp</button><button id="redo">Susun semula</button></div><span id="say" role="status"></span></div>
 <div id="tiadaJ" class="warn" role="status" hidden></div>
 <div id="lebih" class="warn" hidden></div>
 <div id="paper"></div>
@@ -66,19 +66,23 @@
 <div id="pdfbaru" hidden><p id="pdfapa"></p><label for="pdftarikh">Tarikh relief</label><input id="pdftarikh" type="date"><p id="pdfada" class="warn" hidden></p>
 <details id="pdfnama" hidden></details>
 <div class="row"><button id="pdfpapar" class="go">Paparkan di TV</button><button id="pdfbatal">Batal</button></div></div></section></main>
+<footer id="hak">Hak terpelihara SIR AKMAL<span id="versi"></span></footer>
+<dialog id="pra" aria-labelledby="praT"><div class="kepala"><h2 id="praT">Preview</h2><button id="praX" autofocus>Tutup</button></div>
+<div id="praIsi" tabindex="0"><p id="praS" role="status"></p><div id="praM"></div></div>
+<div class="kaki"><button id="praPdf">Simpan PDF</button><button id="praWa">WhatsApp</button></div></dialog>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
-<script src="../config.js?v=39"></script>
-<script src="../nama.js?v=40"></script>
-<script src="../masa.js?v=1"></script>
+<script src="../config.js?v=V1"></script>
+<script src="../nama.js?v=V1"></script>
+<script src="../masa.js?v=V1"></script>
 <script src="../jspdf.umd.min.js"></script>
-<script src="../jadual.js?v=39"></script>
-<script src="../giliran.js?v=40"></script>
-<script src="../agih.js?v=1"></script>
-<script src="tv/data.js?v=2"></script>
-<script src="pdf.js?v=1"></script>
-<script src="arahan.js?v=2"></script>
-<script src="gerak.js?v=4"></script>
-<script src="relief.js?v=16"></script>
+<script src="../jadual.js?v=V1"></script>
+<script src="../giliran.js?v=V1"></script>
+<script src="../agih.js?v=V1"></script>
+<script src="tv/data.js?v=V1"></script>
+<script src="pdf.js?v=V1"></script>
+<script src="arahan.js?v=V1"></script>
+<script src="gerak.js?v=V1"></script>
+<script src="relief.js?v=V1"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>
