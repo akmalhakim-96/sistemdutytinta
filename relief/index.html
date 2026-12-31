@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=9">
+<link rel="stylesheet" href="relief.css?v=10">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
@@ -41,13 +41,14 @@
 <div class="tools"><div class="atas"><div id="gelang" aria-hidden="true" hidden><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34"/><circle class="isi" cx="40" cy="40" r="34" pathLength="1"/></svg><b></b><svg class="siap" viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></div>
 <div><span id="tarikh" aria-hidden="true"></span><p id="sum" role="status"></p><span id="saved"></span></div></div>
 <div class="btns"><button id="save" class="go">Simpan relief</button><button id="pdf">Simpan PDF</button><button id="wa">WhatsApp</button><button id="redo">Susun semula</button></div><span id="say" role="status"></span></div>
+<div id="tiadaJ" class="warn" role="status" hidden></div>
 <div id="lebih" class="warn" hidden></div>
 <div id="paper"></div>
 <div class="card" id="after"><h2>Siapa dapat berapa</h2><p class="hint">Yang paling kurang kelas hari itu didahulukan. Semua yang lapang dapat 1 dahulu, tak kira berapa kelas mereka. Bila semua sudah dapat, baru ada yang dapat kali kedua. Yang dapat 0 ada kelas pada waktu itu, atau relief sudah cukup.</p><table><thead><tr><th>Cikgu</th><th>Kelas sendiri</th><th>Relief</th></tr></thead><tbody id="fair"></tbody></table></div>
 </section></main>
 
 <main id="jadual" hidden><section class="card"><h2>Jadual cikgu terkini</h2><p id="ada" class="hint"></p><p id="tiada" class="warn" hidden></p>
-<p>Muat naik PDF atau XML dari aSc Timetables. Satu muka PDF untuk seorang cikgu, macam yang selalu dicetak.</p>
+<p>Muat naik PDF atau XML dari aSc Timetables. Satu muka PDF untuk seorang cikgu, macam yang selalu dicetak. Jadual terus disimpan selepas dibaca.</p>
 <label class="up" for="file">Pilih fail jadual</label><input id="file" type="file" accept=".pdf,.xml,application/pdf,text/xml">
 <button id="semak" hidden>Semak padanan nama</button>
 <div id="baru"></div></section>
@@ -77,7 +78,7 @@
 <script src="pdf.js?v=1"></script>
 <script src="arahan.js?v=2"></script>
 <script src="gerak.js?v=3"></script>
-<script src="relief.js?v=14"></script>
+<script src="relief.js?v=15"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

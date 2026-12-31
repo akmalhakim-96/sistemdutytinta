@@ -964,9 +964,7 @@
     $("wa").disabled = !all.some(filled);
     $("paper").innerHTML = out.off
       ? `<p class="empty">${esc(out.off)}</p>`
-      : (guru.rows.length
-          ? ""
-          : '<p class="empty">Jadual cikgu belum dimuat naik, jadi hanya duty boleh diganti. Buka Jadual cikgu di atas.</p>') +
+      : (guru.rows.length ? "" : "") +
         (!out.got.length
           ? '<p class="empty">Taip nama cikgu yang tidak hadir. Jadual relief akan keluar di sini.</p>'
           : `<h3>Substitution</h3><p class="d">${title()}</p><p class="a">Unfortunately, following teachers will not teach today:<br><b>${esc(awayNames())}</b></p>${out.cls.length ? sheet(out.cls) : ""}${out.dut.length ? "<h4>Duty</h4>" + sheet(out.dut, true) : ""}`);
@@ -985,6 +983,17 @@
       nx = new Set([...st.noK, ...st.noD]).size;
     $("cnt").textContent = nx ? nx + " cikgu" : "";
     $("after").hidden = !all.length;
+    // Without a timetable there are only duties here, which must not pass for the whole list
+    const wait = !guru.rows.length,
+      blank = wait ? [] : out.got.filter((g) => noTable(g.i));
+    $("tiadaJ").hidden = out.off || (!wait && !blank.length);
+    $("tiadaJ").innerHTML = wait
+      ? `<b>Kelas belum masuk. Relief ini hanya ada duty.</b><p>${
+          up && !up.again
+            ? "Jadual cikgu yang Sir pilih BELUM disimpan."
+            : "Jadual cikgu belum ada dalam Google Sheet, jadi sistem tak tahu kelas mereka."
+        }</p><button type="button" class="go">Buka Jadual cikgu</button>`
+      : `<b>Tiada dalam jadual cikgu: ${esc(blank.map((g) => byId[g.i].name).join(", "))}</b><p>Kelas mereka, kalau ada, tidak keluar di sini.</p><button type="button">Semak padanan nama</button>`;
     const more = out.more || [];
     $("lebih").hidden = !more.length;
     $("lebih").innerHTML = more.length
@@ -1216,13 +1225,27 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   };
+  // A list with duties only leaves the page when that is what was meant
+  const dutyOnly = () =>
+    !guru.rows.length &&
+    !confirm(
+      "Kelas TIADA dalam PDF ini. Hanya duty, sebab jadual cikgu belum disimpan.\n\nTeruskan juga?",
+    );
+  $("tiadaJ").onclick = (e) => {
+    if (!e.target.closest("button")) return;
+    show("jadual");
+    scrollTo(0, 0);
+    if (guru.rows.length) $("semak").click();
+  };
   $("pdf").onclick = () => {
+    if (dutyOnly()) return;
     download(pdfFile());
     say("PDF sudah disimpan. Cari dalam Downloads.");
   };
   // A web page cannot put a file into WhatsApp by itself: the phone's share sheet does it, and WhatsApp is picked there.
   // Where files cannot be shared, the PDF is downloaded and WhatsApp opens with the text.
   $("wa").onclick = async () => {
+    if (dutyOnly()) return;
     const file = pdfFile();
     if (navigator.canShare && navigator.canShare({ files: [file] }))
       try {
@@ -1297,9 +1320,7 @@
       const mine = (s) => {
         const [, slot, on] = s.id.split("|");
         return (
-          isExtra(s) &&
-          on === d &&
-          !["giliran", "cuti", "papan"].includes(slot)
+          isExtra(s) && on === d && !["giliran", "cuti", "papan"].includes(slot)
         );
       };
       const rows = want.flatMap((g) => {
@@ -1591,7 +1612,7 @@
     const names = new Set(guru.rows.map((q) => q.who));
     $("ada").textContent = names.size
       ? `Sekarang ada jadual ${names.size} cikgu, ${guru.rows.length} waktu kelas seminggu.`
-      : "Belum ada jadual cikgu.";
+      : "Belum ada jadual cikgu dalam Google Sheet.";
     const none = people.filter((p) => !p.post && !names.has(p.id));
     $("semak").hidden = !names.size;
     $("tiada").hidden = !names.size || !none.length;
@@ -1666,12 +1687,51 @@
           Object.keys(map).length * 2 >=
           new Set(guru.rows.map((q) => q.nama)).size,
       };
+      const l = Object.values(map).filter(Boolean),
+        now = new Set(guru.rows.map((q) => q.nama));
       review();
+      // Saved at once, so that nothing waits for a button further down. Only a file that would drop
+      // some of the teachers there are now is asked about first; the matches can be put right afterwards.
+      if (
+        new Set(l).size === l.length &&
+        (!up.whole || [...now].every((n) => n in map))
+      )
+        await keepTable();
+      else
+        warnTable(
+          "Jadual ini BELUM disimpan. Pilih di atas, kemudian tekan Simpan jadual ini.",
+        );
+      $("baru").scrollIntoView({ block: "start", behavior: "smooth" });
     } catch (x) {
       up = null;
       tell(x.message, true);
     }
+    draw();
   };
+  const warnTable = (t) => {
+    $("dua").hidden = false;
+    $("dua").textContent = t;
+    draw();
+  };
+  const keepTable = () =>
+    work($("simpanJ"), async () => {
+      $("belum").className = "hint";
+      $("belum").textContent = "Menyimpan jadual ke Google Sheet...";
+      // a match changed now would be lost
+      $("baru").inert = true;
+      try {
+        await saveTable();
+      } catch (x) {
+        if (!$("belum")) return;
+        $("belum").className = "warn";
+        $("belum").textContent = "Jadual BELUM disimpan.";
+        warnTable(
+          `Jadual BELUM disimpan: ${x.message} Tekan Simpan jadual ini untuk cuba lagi.`,
+        );
+      } finally {
+        $("baru").inert = false;
+      }
+    });
   const review = () => {
     up.never = new Set(
       Object.keys(up.map).filter(
@@ -1698,9 +1758,11 @@
         )}</select><label class="tik"><input type="checkbox" data-v="${esc(a)}"${up.never.has(a) ? " checked" : ""}>Jangan bagi relief dan duty ganti</label></div>`;
     };
     $("baru").innerHTML = `<div>${
-      up.again
-        ? ""
-        : `<p class="ok">${all.length} cikgu dan ${up.rows.length} waktu kelas dibaca. Belum disimpan.</p>`
+      up.saved
+        ? `<p class="ok" role="status"><b>Jadual sudah disimpan.</b> ${up.saved} cikgu dibaca. Kelas mereka terus masuk dalam relief.</p>${up.guess.length || none.length ? '<p class="hint">Kalau semua nama di bawah betul, Sir tak perlu tekan apa-apa lagi.</p>' : ""}`
+        : up.again
+          ? ""
+          : `<p id="belum" class="warn" role="status">${all.length} cikgu dan ${up.rows.length} waktu kelas dibaca. BELUM disimpan.</p>`
     }${
       up.missed && up.missed.length
         ? `<p class="warn">Muka ${up.missed.join(", ")} tidak dapat dibaca.</p>`
@@ -1763,14 +1825,12 @@
     if (e.target.id === "batalJ") {
       up = null;
       $("baru").innerHTML = "";
+      draw();
     }
     if (e.target.id === "simpanJ")
-      work(e.target, () =>
-        saveTable().catch((x) => {
-          $("dua").hidden = false;
-          $("dua").textContent = x.message;
-        }),
-      );
+      up.again
+        ? work(e.target, () => saveTable().catch((x) => warnTable(x.message)))
+        : keepTable();
   };
   const saveTable = async () => {
     const time = (q) => ({
@@ -1815,14 +1875,26 @@
       ]),
     );
     takeGuru(await post("simpanJadualGuru", { rows: send }));
-    const again = up.again;
+    if (!guru.rows.length)
+      throw new Error("Google Sheet tidak memulangkan jadual ini.");
+    const { again, map, guess, missed } = up;
     up = null;
     ready();
-    tell(
-      again
-        ? "Padanan nama sudah disimpan."
-        : "Jadual sudah disimpan. Relief terus ikut jadual ini.",
-    );
+    if (again) return tell("Padanan nama sudah disimpan.");
+    // what was matched stays on screen, for a second look
+    const was = {};
+    guru.rows.forEach((q) => (was[q.nama] = q.id || ""));
+    up = {
+      again: true,
+      whole: true,
+      saved: Object.keys(map).length,
+      missed,
+      rows: guru.rows,
+      was,
+      map: { ...was },
+      guess: guess.filter((n) => was[n]),
+    };
+    review();
   };
 
   // ---- Who is never given relief, whatever the day ----
@@ -1915,9 +1987,9 @@
   };
   // Everyone on the TV goes by the short name. -> { short: { name in the PDF: short name }, check: [names to look at] }
   const shortNames = (r) => {
-    const all = [
-        ...new Set(r.kelas.map((q) => q.ganti)),
-      ].filter((n) => n && !/^(cancel+ed|combined?)$/i.test(n)),
+    const all = [...new Set(r.kelas.map((q) => q.ganti))].filter(
+        (n) => n && !/^(cancel+ed|combined?)$/i.test(n),
+      ),
       // half a day away is written behind the name
       bareName = (n) => plain(n.replace(/\s*\(.*$/, "")),
       short = {},
@@ -2042,7 +2114,10 @@
       const d = r.tarikh || today();
       const nama = shortNames(r);
       pdf = { tarikh: d, papan: fromPdf(r, d, nama.short), asal: r, nama };
-      tellTv(r.tarikh ? "" : "Tiada tarikh dalam PDF. Pilih tarikh di bawah.", true);
+      tellTv(
+        r.tarikh ? "" : "Tiada tarikh dalam PDF. Pilih tarikh di bawah.",
+        true,
+      );
       drawPdf();
     } catch (x) {
       tellTv(
@@ -2107,7 +2182,9 @@
 
   // ---- In and out, and the views ----
   const show = (v) => {
-    ["masuk", "hari", "jadual", "papan"].forEach((i) => ($(i).hidden = i !== v));
+    ["masuk", "hari", "jadual", "papan"].forEach(
+      (i) => ($(i).hidden = i !== v),
+    );
     $("nav").hidden = $("keluar").hidden = v === "masuk";
     document
       .querySelectorAll("nav button")

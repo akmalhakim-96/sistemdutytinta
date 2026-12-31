@@ -1774,3 +1774,26 @@ td small {
 #baca:empty {
   display: none;
 }
+
+/* No timetable: the list is not complete */
+#tiadaJ {
+  margin: 0 0 16px;
+}
+#tiadaJ b {
+  font-size: 17px;
+}
+#tiadaJ p {
+  margin: 6px 0 12px;
+}
+.warn .go {
+  color: #fff;
+}
+#nav button {
+  white-space: nowrap;
+  padding-inline: 4px;
+}
+@media (max-width: 480px) {
+  #nav button {
+    font-size: 14.5px;
+  }
+}
