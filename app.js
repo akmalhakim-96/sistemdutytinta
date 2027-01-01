@@ -313,21 +313,28 @@
   // Up to this day the Arrival turns are already on everyone's screen, so they are changed only where they must be
   const seenUntil = (plan, today, ...more) =>
     [Turns.plus(Turns.shownWeek(plan, today), 4), ...more].sort().pop();
-  const putRight = (plan, slots, teachers, ...more) => {
+  const putRightWith = (rows, list, plan, slots, teachers, ...more) => {
     const today = klNow().date;
     return Turns.tidy(plan, {
       slots,
       teachers: arrivalStaff(slots, teachers),
-      heavy: heavyDay(guru && guru.rows),
+      heavy: heavyDay(rows, list),
       today,
       after: seenUntil(plan, today, ...more),
     });
   };
+  const putRight = (...a) => putRightWith(guru && guru.rows, null, ...a);
   const publish = async (v) => {
     accept(await call(), true); // first take in replacements another admin has just made
     if (!guru) await guruLoad().catch(() => {});
-    const slots = putFriday(v.slots, roster.slots),
-      plan = putRight(roster.plan, slots, v.teachers);
+    const slots = v.friday ? v.slots : putFriday(v.slots, roster.slots),
+      plan = putRightWith(
+        v.rows || (guru && guru.rows),
+        v.rules,
+        roster.plan,
+        slots,
+        v.teachers,
+      );
     accept(
       await call({
         aksi: "terbit",
@@ -705,13 +712,18 @@
     campur: "ya",
   };
   let rules = RULES;
-  const useRules = (settings) =>
-    (rules = Object.fromEntries(
+  // `typed` are the rules that Admin Master wrote, see susun.js
+  const Susun = window.Susun;
+  let typed = [];
+  const useRules = (settings) => {
+    typed = Susun.parse(settings);
+    return (rules = Object.fromEntries(
       Object.keys(RULES).map((k) => [
         k,
         String((settings || {})["peraturan_" + k] || RULES[k]),
       ]),
     ));
+  };
   // The Friday turns are for the women or for the men, since the men are at prayers
   const mayDo = (s, t) =>
     isTurn(s)
@@ -909,13 +921,14 @@
   };
   // Dismissal takes an hour and counts as two; every other duty counts as one. Admin can change these in Tetapan.
   // More lessons than this on a day: no duty and no Arrival that day, except a duty that is "tetap"
-  const FULL = 6;
-  const heavyDay = (rows) => {
-    const n = {};
+  const full = (list) => Susun.limits(list || typed).full;
+  const heavyDay = (rows, list) => {
+    const n = {},
+      most = full(list);
     (rows || []).forEach(
       (q) => (n[q.who + q.hari] = (n[q.who + q.hari] || 0) + 1),
     );
-    return (id, day) => n[id + day] > FULL;
+    return (id, day) => n[id + day] > most;
   };
   const noRoom = (rows) => {
     const clash = classClash(rows),
@@ -958,249 +971,6 @@
           ? "khamis"
           : "dismissal";
     return +rules[k] > 0 ? +rules[k] : +RULES[k];
-  };
-  // Two teachers trade duties while that keeps someone out of class or brings everyone's points closer. How many duties each one has does not
-  // change, nobody gets two duties on one day, and fixed duties stay. Teachers marked `light` get the fewer points.
-  const levelPoints = (slots, got, teachers, inClass) => {
-    const who = Object.fromEntries(teachers.map((t) => [t.id, t])),
-      sum = {},
-      day = {},
-      seats = [];
-    slots.forEach((s) =>
-      (got[s.id] || []).forEach((i, at) => {
-        day[i] = day[i] || {};
-        day[i][s.day] = 1;
-        if (s.categoryId === "arrival") return;
-        sum[i] = (sum[i] || 0) + points(s);
-        if (!fixedIn(s).includes(i)) seats.push([s, at]);
-      }),
-    );
-    const cost = (i, n) => 2 * n * n + (who[i].light ? n : 0),
-      free = (i, to, from) =>
-        to.day === from.day || !day[i][to.day]
-          ? !got[to.id].includes(i) &&
-            mayDo(to, who[i]) &&
-            // Name Taker once a week
-            !(
-              menOnly(to) &&
-              slots.some(
-                (s) =>
-                  menOnly(s) &&
-                  s !== to &&
-                  s !== from &&
-                  (got[s.id] || []).includes(i),
-              )
-            )
-          : false;
-    const lopsided = (s, out, into) =>
-      +oneSided(
-        s,
-        got[s.id].map((k) => who[k === out ? into : k]),
-      );
-    for (let again = true; again; ) {
-      again = false;
-      for (const [a, x] of seats)
-        for (const [b, y] of seats) {
-          const d = points(a) - points(b),
-            i = got[a.id][x],
-            j = got[b.id][y];
-          if (a === b || i === j) continue;
-          const better =
-            1000 *
-              (inClass(b, i) + inClass(a, j) - inClass(a, i) - inClass(b, j)) +
-            30 *
-              (lopsided(a, i, j) +
-                lopsided(b, j, i) -
-                lopsided(a) -
-                lopsided(b)) +
-            cost(i, sum[i] - d) +
-            cost(j, sum[j] + d) -
-            cost(i, sum[i]) -
-            cost(j, sum[j]);
-          if (better >= 0 || !free(i, b, a) || !free(j, a, b)) continue;
-          got[a.id][x] = j;
-          got[b.id][y] = i;
-          sum[i] -= d;
-          sum[j] += d;
-          delete day[i][a.day];
-          delete day[j][b.day];
-          day[i][b.day] = day[j][a.day] = 1;
-          again = true;
-        }
-    }
-    const v = teachers.map((t) => sum[t.id] || 0),
-      low = Math.min(...v),
-      high = Math.max(...v),
-      clashes = slots.reduce(
-        (n, s) => n + (got[s.id] || []).filter((i) => inClass(s, i)).length,
-        0,
-      );
-    const odd = slots.filter((s) => got[s.id] && lopsided(s)).length;
-    return { low, high, clashes, bad: 100 * clashes + 10 * odd + high - low };
-  };
-  // Arrival has its own turns, so whoever has it stays, and is given nothing else on that day.
-  const susunDuty = (slots, teachers, rows) => {
-    if (!teachers.length) return null;
-    const clash = noRoom(rows),
-      seen = {},
-      inClass = (s, i) => {
-        const k = s.id + "|" + i;
-        return k in seen ? seen[k] : (seen[k] = +clash(s, i));
-      };
-    const known = new Set(teachers.map((t) => t.id)),
-      held = slots
-        .filter((s) => s.categoryId !== "arrival")
-        .flatMap((s) =>
-          fixedIn(s)
-            .filter((i) => known.has(i))
-            .map((i) => [s, i]),
-        ),
-      holds = (t) => held.filter((q) => q[1] === t.id).length;
-    // with a plan for the year, Arrival has no fixed weekday; its turns are fitted around the duties afterwards
-    const yearly = roster && Turns.daysOf(roster.plan).length > 0,
-      arr = slots.filter((s) => s.categoryId === "arrival" && !yearly),
-      rest = slots
-        .filter((s) => s.categoryId !== "arrival")
-        .flatMap((s) =>
-          Array.from(
-            {
-              length:
-                s.need === undefined
-                  ? Math.max(1, s.teacherIds.length || 2)
-                  : s.need,
-            },
-            () => s,
-          ),
-        );
-    // whoever already holds more than an even share by fixed duties gets no more; the rest is shared by the others
-    let pool = teachers,
-      low,
-      extra;
-    for (;;) {
-      const over = teachers.filter((t) => !pool.includes(t)),
-        open = rest.length - over.reduce((n, t) => n + holds(t), 0);
-      low = Math.floor(open / pool.length);
-      extra = open % pool.length;
-      const next = pool.filter((t) => holds(t) <= low);
-      if (next.length === pool.length) break;
-      if (!next.length) return null;
-      pool = next;
-    }
-    const n = pool.length;
-    const days = [...new Set(rest.map((s) => s.day))].sort(
-      (a, b) =>
-        rest.filter((s) => s.day === b).length -
-        rest.filter((s) => s.day === a).length,
-    );
-    let best = null;
-    for (let attempt = 0, made = 0; attempt < 400 && made < 12; attempt++) {
-      const order = mixUp(pool).sort(
-          (a, b) =>
-            (a.light ? 1 : 0) - (b.light ? 1 : 0) ||
-            (a.dutyTotal || 0) - (b.dutyTotal || 0),
-        ),
-        left = {},
-        kinds = {},
-        got = {},
-        off = {};
-      order.forEach((t) => {
-        left[t.id] = low;
-        kinds[t.id] = {};
-        off[t.id] = {};
-      });
-      order.slice(0, extra).forEach((t) => left[t.id]++);
-      // Name Taker once a week for each man; twice only when there are too few men
-      const taken = {},
-        again = (t) => attempt < 200 && taken[t.id];
-      const give = (s, t) => {
-        (got[s.id] = got[s.id] || []).push(t.id);
-        if (menOnly(s)) taken[t.id] = 1;
-        off[t.id][s.day] = 1;
-      };
-      for (const s of arr)
-        for (const i of s.teacherIds)
-          if (known.has(i)) {
-            off[i] = off[i] || {};
-            (got[s.id] = got[s.id] || []).push(i);
-            off[i][s.day] = 1;
-          }
-      let ok = true;
-      const open = [...rest];
-      for (const [s, i] of held) {
-        const t = teachers.find((q) => q.id === i),
-          at = open.indexOf(s);
-        if (at < 0) continue;
-        open.splice(at, 1);
-        off[i] = off[i] || {};
-        give(s, t);
-        if (left[i] === undefined) continue;
-        left[i]--;
-        kinds[i][s.categoryId] = (kinds[i][s.categoryId] || 0) + 1;
-      }
-      for (let d = 0; ok && d < days.length; d++) {
-        const day = days[d],
-          need = open.filter((s) => s.day === day),
-          slack = (t) =>
-            days.slice(d).filter((q) => !off[t.id][q]).length - left[t.id];
-        const can = mixUp(order)
-            .filter((t) => left[t.id] > 0 && !off[t.id][day])
-            .sort((a, b) => slack(a) - slack(b)),
-          forMen = need.filter(menOnly).length,
-          men = can.filter((t) => isMan(t) && !again(t)).slice(0, forMen),
-          today = [...men, ...can.filter((t) => !men.includes(t))].slice(
-            0,
-            need.length,
-          );
-        if (today.length < need.length || men.length < forMen) {
-          ok = false;
-          break;
-        }
-        // spread duty types, so nobody repeats one while others have none
-        for (const s of mixUp(need).sort((a, b) => menOnly(b) - menOnly(a))) {
-          today.sort(
-            (a, b) =>
-              inClass(s, a.id) - inClass(s, b.id) ||
-              (kinds[a.id][s.categoryId] || 0) -
-                (kinds[b.id][s.categoryId] || 0),
-          );
-          const [t] = today.splice(
-            today.findIndex((q) => mayDo(s, q) && !(menOnly(s) && again(q))),
-            1,
-          );
-          give(s, t);
-          left[t.id]--;
-          kinds[t.id][s.categoryId] = (kinds[t.id][s.categoryId] || 0) + 1;
-        }
-      }
-      if (!ok || Object.values(left).some((v) => v)) continue;
-      made++;
-      const how = levelPoints(slots, got, teachers, inClass);
-      if (best && best.bad <= how.bad) continue;
-      const total = {};
-      teachers.forEach((t) => (total[t.id] = 0));
-      slots.forEach(
-        (s) =>
-          s.categoryId !== "arrival" &&
-          (got[s.id] || []).forEach((i) => total[i]++),
-      );
-      const v = Object.values(total);
-      best = {
-        ...how,
-        slots: slots.map((s) =>
-          yearly && s.categoryId === "arrival"
-            ? s
-            : { ...s, teacherIds: got[s.id] || [] },
-        ),
-        teachers: teachers.map((t) => ({
-          ...t,
-          dutyTotal: (t.dutyTotal || 0) + total[t.id],
-        })),
-        min: Math.min(...v),
-        max: Math.max(...v),
-      };
-      if (how.bad <= 1) break;
-    }
-    return best;
   };
   // Teachers left or joined: fill only the empty places, and give someone with fewer than three duties a fair share by
   // taking as few as possible from those who carry the most. All other duties stay where they are.
@@ -3924,7 +3694,7 @@
               .map((s) => HARI_BM[s.day]),
           ),
         line(
-          `Tiada duty pada hari lebih ${FULL} waktu mengajar, kecuali yang tetap`,
+          `Tiada duty pada hari lebih ${full()} waktu mengajar, kecuali yang tetap`,
           duty.flatMap((s) =>
             s.teacherIds
               .filter((i) => heavy(i, s.day) && !fixedIn(s).includes(i))
@@ -3991,6 +3761,11 @@
       "teachers",
       "Nama cikgu",
       "M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20M9 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M22 20v-1.5a4 4 0 0 0-3-3.87M16 3.63a3.5 3.5 0 0 1 0 6.75",
+    ],
+    [
+      "ubah",
+      "Ubah duty",
+      "M12 3v4M12 17v4M3 12h4M17 12h4M7.500 7.500l2 2M14.500 14.500l2 2M16.500 7.500l-2 2M9.500 14.500l-2 2",
     ],
     ["settings", "Tetapan", "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"],
   ];
@@ -5720,6 +5495,800 @@
 
   // ---- Admin: change the roster in three steps ----
   // ---- Jadual guru: upload the teachers' timetables, put the current duties in, hand them out ----
+  // ---- Reading a file of timetables, and making it ready for the Sheet ----
+  const readTable = async (file, teachers, rows) => {
+    const people = callNames(teachers);
+    let r;
+    try {
+      r = await J.read(file, (n) => whoIs(n, people).sure);
+    } catch (x) {
+      console.error(x);
+      throw new Error(
+        "Fail ini tidak dapat dibaca. Guna fail XML dari aSc, atau PDF jadual waktu guru.",
+      );
+    }
+    if (!r.rows.length)
+      throw new Error(
+        r.scan
+          ? "PDF ini ialah gambar atau hasil scan, jadi jadualnya tidak dapat dibaca. Guna fail XML atau PDF terus dari aSc."
+          : "Tiada jadual guru dijumpai dalam fail ini. Setiap muka PDF perlu ada seorang guru, dengan hari di tepi dan waktu di atas.",
+      );
+    const { map, guess } = window.Nama.matchAll(
+        [...new Set(r.names.concat(r.rows.map((q) => q.nama)))],
+        teachers,
+        Object.fromEntries(
+          rows.map((q) => [q.nama, q.id]),
+        ),
+      ),
+      check = Object.keys(map).filter((n) => !map[n] || guess.includes(n));
+    const bells = {};
+    r.rows.forEach((q) => {
+      if (q.mula === null || q.tamat === null || q.mula === undefined)
+        bells[q.waktu] = ["", ""];
+    });
+    return {
+      ...r,
+      map,
+      check,
+      guessed: guess,
+      bells,
+      file: file.name,
+      whole:
+        Object.keys(map).length * 2 >= new Set(rows.map((q) => q.nama)).size,
+    };
+  };
+  // `ids`: { name in the file: id }; `data`: what the Sheet has now
+  const packTable = async (draft, ids, data) => {
+    const rows = (data && data.rows) || [];
+    const send = draft.rows.map((q) => {
+      const b = draft.bells[q.waktu],
+        [a, z] = b ? b.map(J.mins) : [q.mula, q.tamat];
+      return {
+        ...q,
+        id: ids[q.nama],
+        mula: J.hhmm(a),
+        tamat: J.hhmm(z),
+      };
+    });
+    // the school's own pages are kept with it, to put the duties on
+    let pages = {},
+      bytes = draft.bytes;
+    Object.entries(draft.pageOf || {}).forEach(([n, at]) => {
+      if (ids[n]) pages[ids[n]] = at;
+    });
+    if (rows.length && !draft.whole) {
+      // everyone who is not in this file keeps the timetable they have
+      const fresh = new Set(send.map((q) => q.id || "n:" + q.nama));
+      send.unshift(
+        ...rows
+          .filter((q) => !fresh.has(q.id || "n:" + q.nama))
+          .map((q) => ({
+            ...q,
+            mula: J.hhmm(q.mula),
+            tamat: J.hhmm(q.tamat),
+          })),
+      );
+      if (data.file)
+        ({ bytes, pages } = await J.join(data.file, bytes, pages, fresh));
+    }
+    if (bytes) send.push(...(await J.pack(bytes, pages)));
+    send.push(...J.packNever((data && data.never) || []));
+    if (data && data.semua) send.push(...J.packEvery(data.semua));
+    return send;
+  };
+  // ---- Admin Master: change the duties after a new timetable, or by typing what should change ----
+  const weeklyDuty = (s) =>
+    !isSub(s) && s.categoryId !== "arrival" && !isExtra(s) && s.need !== 0;
+  const arrangeOptions = (slots, teachers, rows, list) => ({
+    slots: slots.filter(weeklyDuty),
+    teachers,
+    rows,
+    rules: list,
+    points,
+    fixedIn,
+    usual: { lelaki: rules.lelaki === "ya", campur: rules.campur === "ya" },
+  });
+  const putDuties = (slots, teachers, got) => {
+    const out = slots.map((s) =>
+        got[s.id] ? { ...s, teacherIds: got[s.id] } : s,
+      ),
+      n = (t) => out.filter((s) => counts(s) && s.teacherIds.includes(t.id));
+    return {
+      slots: out,
+      teachers: teachers.map((t) => ({ ...t, dutyTotal: n(t).length })),
+    };
+  };
+  // Typed things that are done once, in the order they were typed. Gives the slots and teachers to arrange from.
+  const carryOut = (slots, teachers, acts) => {
+    let l = slots,
+      people = teachers;
+    const force = [],
+      bad = [],
+      hit = (a) =>
+        l.filter(
+          (s) =>
+            weeklyDuty(s) &&
+            Susun.fits(a, s) &&
+            (!a.t || ((t) => t && t[0] < a.t[1] && a.t[0] < t[1])(Susun.mins(s.time))),
+        ),
+      change = (s, f) => (l = l.map((q) => (q.id === s.id ? f(q) : q)));
+    for (const a of acts) {
+      if (a.k === "out") {
+        people = people.filter((t) => t.id !== a.who);
+        continue;
+      }
+      if (a.k === "noarr") {
+        const no = exemptIn(l).filter((i) => i !== a.who);
+        l = setExempt(l, a.back ? no : [...no, a.who]);
+        continue;
+      }
+      const on = hit(a);
+      if (!on.length) {
+        bad.push([a, "tiada slot duty seperti ini"]);
+        continue;
+      }
+      if (a.k === "need") on.forEach((s) => change(s, (q) => ({ ...q, need: a.n })));
+      if (a.k === "unfix")
+        on.forEach((s) =>
+          change(s, (q) => setFixed(q, fixedIn(q).filter((i) => i !== a.who))),
+        );
+      if (a.k === "fix") {
+        const two = DAYS.find((d) => on.filter((s) => s.day === d).length > 1);
+        if (two) {
+          bad.push([a, `ada lebih satu duty seperti ini pada ${HARI_BM[two]}. Tulis duty, tempat atau masanya`]);
+          continue;
+        }
+        on.forEach((s) =>
+          change(s, (q) => {
+            const pin = fixedIn(q);
+            if (pin.includes(a.who)) return q;
+            const seats = q.need === undefined ? q.teacherIds.length : q.need;
+            if (pin.length >= seats) {
+              bad.push([a, `${HARI_BM[q.day]} sudah penuh dengan cikgu yang tetap di situ`]);
+              return q;
+            }
+            const rest = q.teacherIds.filter((i) => i !== a.who && !pin.includes(i));
+            return setFixed(
+              { ...q, teacherIds: [...pin, a.who, ...rest].slice(0, seats) },
+              [...pin, a.who],
+            );
+          }),
+        );
+      }
+      if (a.k === "put") {
+        const done = on.filter(
+          (s) => s.teacherIds.includes(a.who) !== s.teacherIds.includes(a.with),
+        );
+        if (!done.length) bad.push([a, "tiada seorang pun daripada mereka ada duty itu"]);
+        done.forEach((s) => {
+          const out = s.teacherIds.includes(a.who) ? a.who : a.with;
+          force.push({ id: s.id, out, into: out === a.who ? a.with : a.who });
+        });
+      }
+    }
+    return { slots: l, teachers: people, force, bad };
+  };
+  // Those who left are taken out everywhere; whoever is new joins the smallest Friday group of men or of women
+  const settleStaff = (slots, teachers) => {
+    const has = new Set(teachers.map((t) => t.id)),
+      l = slots.map((s) => {
+        const ids = s.teacherIds.filter((i) => has.has(i)),
+          q = setFixed(s, fixedIn(s).filter((i) => has.has(i)));
+        return {
+          ...(has.has(standbyIn(q)) || !standbyIn(q) ? q : setStandby(q, "")),
+          teacherIds: ids,
+        };
+      }),
+      out = setExempt(l, exemptIn(l).filter((i) => has.has(i))),
+      turns = out.filter(isTurn);
+    teachers.forEach((t) => {
+      const mine = turns.filter((s) => forMen(s) === isMan(t));
+      if (!mine.length || mine.some((s) => s.teacherIds.includes(t.id))) return;
+      const room = (s) => s.teacherIds.length - (s.need || 0),
+        s = [...mine].sort((a, b) => room(a) - room(b))[0];
+      s.teacherIds = [...s.teacherIds, t.id];
+      s.need = Math.max(s.need || 0, s.teacherIds.length);
+    });
+    return out;
+  };
+
+  const ChangePanel = ({ slots, teachers, settings, cats, waiting, onDone }) => {
+    const data = useGuru(),
+      [table, setTable] = D.useState(null), // an upload that is not published yet
+      [stay, setStay] = D.useState({}),
+      [list, setList] = D.useState(() => Susun.parse(settings)),
+      [acts, setActs] = D.useState([]),
+      [text, setText] = D.useState(""),
+      [asked, setAsked] = D.useState([]),
+      [keep, setKeep] = D.useState(true),
+      [busy, setBusy] = D.useState(""),
+      [part, setPart] = D.useState(0),
+      [note, setNote] = D.useState(null),
+      [made, setMade] = D.useState(null),
+      [late, setLate] = D.useState(null); // the timetable still to be saved after the duties went out
+    const ref = D.useRef(null),
+      off = !!busy,
+      old = (data && data.rows) || [];
+    const work = async (what, f) => {
+      setBusy(what);
+      setNote(null);
+      try {
+        await f();
+      } catch (e) {
+        console.error(e);
+        setNote({ bad: true, text: e.message });
+      } finally {
+        setBusy("");
+      }
+    };
+    D.useEffect(() => {
+      document.body.classList.add("dm-ubah-on");
+      if (!guru) work("load", guruLoad);
+      return () => document.body.classList.remove("dm-ubah-on");
+    }, []);
+    D.useEffect(() => {
+      if (made) ref.current.scrollIntoView({ block: "start", behavior: "smooth" });
+    }, [made]);
+    // anything that changes what is asked for makes the arrangement on screen out of date
+    const edit = (f) => (v) => {
+      setMade(null);
+      setNote(null);
+      f(v);
+    };
+
+    // ---- who is in the duty list once the new timetable counts ----
+    const whole = !!table && table.whole,
+      taken = new Set(table ? Object.values(table.map) : []),
+      had = new Set(old.map((q) => q.who)),
+      leaving = whole
+        ? teachers.filter((t) => had.has(t.id) && !taken.has(t.id))
+        : [],
+      fresh = table ? table.fresh.filter((q) => !table.map[q.nama]) : [],
+      joining = fresh.filter((q) => q.join),
+      staff = [
+        ...teachers.filter((t) => !leaving.includes(t) || stay[t.id]),
+        ...joining.map((q) => ({
+          id: q.id,
+          name: q.name.trim(),
+          role: isMan(q) ? "Sir" : "Teacher",
+          arrivalCount: 0,
+          arrivalCompleted: false,
+          dutyTotal: 0,
+        })),
+      ],
+      rows = !table
+        ? old
+        : (() => {
+            const now = table.rows.map((q) => {
+                const id =
+                  table.map[q.nama] ||
+                  (joining.find((p) => p.nama === q.nama) || {}).id ||
+                  "";
+                return { ...q, id, who: id || "n:" + q.nama };
+              }),
+              has = new Set(now.map((q) => q.who));
+            return whole ? now : [...old.filter((q) => !has.has(q.who)), ...now];
+          })(),
+      names = Object.fromEntries([...teachers, ...staff].map((t) => [t.id, t.name])),
+      doubled = staff
+        .map((t) => t.name.toUpperCase().replace(/\s+/g, " "))
+        .filter((n, i, a) => !n || /,/.test(n) || a.indexOf(n) !== i),
+      twice = table
+        ? Object.values(table.map).filter((v, i, a) => v && a.indexOf(v) !== i)
+        : [];
+    const pinned = {};
+    slots.filter(weeklyDuty).forEach((s) =>
+      fixedIn(s).forEach((i) => {
+        const k = [i, s.categoryId, s.location, s.level].join("|");
+        (pinned[k] = pinned[k] || { k: "fix", who: i, cat: s.categoryId, days: [], ...(s.categoryId === "dismissal" ? { place: s.location } : /upper/i.test(s.level) ? { level: "upper" } : /lower/i.test(s.level) ? { level: "lower" } : {}) }).days.push(s.day);
+      }),
+    );
+
+    const upload = (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      work("read", async () => {
+        if (!guru) await guruLoad();
+        const r = await readTable(file, teachers, old);
+        if (Object.keys(r.bells).length)
+          throw new Error(
+            "Fail ini tiada masa untuk setiap waktu. Muat naik dahulu di halaman Jadual guru dan isi masanya, kemudian buka semula halaman ini.",
+          );
+        // someone who was in the timetable before without duties stays that way, unless admin says so
+        const plain = (n) => n.toLowerCase().replace(/^(teacher|cikgu)\s+/, "").trim(),
+          known = new Set(old.filter((q) => !q.id).map((q) => plain(q.nama))),
+          used = new Set(teachers.map((t) => t.name.toUpperCase())),
+          stamp = Date.now();
+        edit(setTable)({
+          ...r,
+          fresh: Object.keys(r.map).map((nama, n) => {
+            const name = window.Nama.shortName(nama, used);
+            if (!r.map[nama]) used.add(name.toUpperCase());
+            return { nama, name, id: `g${stamp}-${n}`, join: !known.has(plain(nama)) && old.length > 0 };
+          }),
+        });
+        setStay({});
+      });
+    };
+
+    const put = () => {
+      const say = [],
+        add = [];
+      let next = list;
+      Susun.split(text).forEach((line) => {
+        const r = Susun.read(line, {
+          teachers: staff,
+          slots: slots.filter((s) => !isSub(s)),
+          load: (i) =>
+            slots
+              .filter((s) => counts(s) && s.teacherIds.includes(i))
+              .reduce((n, s) => n + points(s), 0),
+        });
+        if (r.ask) return say.push([line, r.ask]);
+        r.l.forEach((q) => {
+          if (Susun.LASTING.includes(q.k)) next = Susun.add(next, q);
+          else add.push(q);
+        });
+      });
+      edit(setList)(next);
+      if (add.length) setActs([...acts, ...add]);
+      setAsked(say);
+      setText(say.map(([l]) => l).join("\n"));
+    };
+
+    const wanted = () => {
+      const people = new Set(staff.map((t) => t.id));
+      return {
+        rules: list.filter((r) => !r.who || people.has(r.who)),
+        start: carryOut(settleStaff(slots, staff), staff, acts),
+      };
+    };
+    const arrange = () =>
+      work("susun", async () => {
+        setMade(null);
+        setPart(0);
+        if (!rows.length)
+          throw new Error("Jadual guru belum ada. Muat naik jadual dahulu.");
+        const { rules: says, start } = wanted();
+        if (start.bad.length)
+          throw new Error(
+            start.bad.map(([a, why]) => `${Susun.say(a, names)}: ${why}.`).join("\n"),
+          );
+        const left = says.filter((r) => !r.who || start.teachers.some((t) => t.id === r.who)),
+          base = settleStaff(start.slots, start.teachers),
+          r = await Susun.arrange({
+            ...arrangeOptions(base, start.teachers, rows, left),
+            keep,
+            force: start.force,
+            step: setPart,
+          }),
+          res = putDuties(base, start.teachers, r.got),
+          plan = putRightWith(rows, left, roster.plan, res.slots, res.teachers);
+        setMade({
+          ...res,
+          rules: left,
+          rows,
+          bad: r.bad,
+          from: canon([roster.slots, roster.teachers]),
+          diff: changesOf(
+            { slots, teachers, settings },
+            { ...res, settings, plan },
+            cats,
+          ),
+          turns: Object.keys(plan).filter((d) => canon(roster.plan[d]) !== canon(plan[d])).length,
+        });
+      });
+    const saveTable = async (t) => {
+      const send = await packTable(t.draft, t.ids, t.data);
+      guruSet(await call({ aksi: "simpanJadualGuru", token, rows: send }));
+      setLate(null);
+    };
+    const send = async () => {
+      if (
+        !(await uiConfirm(
+          `Terbitkan duty baru ini?\n\nSemua cikgu akan terus nampak.${table ? " Jadual guru yang baru disimpan sekali." : ""}${waiting ? "\n\nAda draf lain yang belum terbit dalam Susun duty. Draf itu akan diganti." : ""}${made.bad.length ? `\n\n${made.bad.length} perkara belum ikut peraturan.` : ""}`,
+          null,
+          "Terbitkan",
+        ))
+      )
+        return;
+      await work("terbit", async () => {
+        accept(await call(), true);
+        if (canon([roster.slots, roster.teachers]) !== made.from) {
+          setMade(null);
+          throw new Error(
+            "Jadual duty baru sahaja diubah di tempat lain. Tekan Susun duty sekali lagi.",
+          );
+        }
+        const at = new Date().toISOString(),
+          set = { ...settings, susun_arahan: JSON.stringify(made.rules) },
+          t = table && {
+            draft: table,
+            data,
+            ids: Object.fromEntries(
+              Object.keys(table.map).map((n) => [
+                n,
+                table.map[n] || (joining.find((q) => q.nama === n) || {}).id || "",
+              ]),
+            ),
+          };
+        await publish({
+          teachers: made.teachers,
+          slots: made.slots,
+          settings: set,
+          publishedAt: at,
+          rows: made.rows,
+          rules: made.rules,
+          friday: true,
+        });
+        onDone({ teachers: roster.teachers, slots: roster.slots, settings: set, at });
+        setList(made.rules);
+        setActs([]);
+        setMade(null);
+        setTable(null);
+        if (t) {
+          // the Sheet knows the new teachers only now, so the timetable goes second
+          setLate(t);
+          try {
+            await saveTable(t);
+          } catch (e) {
+            throw new Error(
+              `Duty sudah terbit, tetapi jadual guru yang baru belum disimpan: ${e.message} Tekan "Simpan jadual semula" di bawah.`,
+            );
+          }
+        }
+        setNote({
+          text: `Duty baru sudah terbit${t ? ", dan jadual guru yang baru sudah disimpan" : ""}.`,
+        });
+      });
+    };
+
+    const button = (label, fn, cls, dis) =>
+      h("button", { type: "button", className: cls, disabled: off || dis, onClick: fn }, label);
+    const said = (l, drop) =>
+      h(
+        "ul",
+        { className: "kata" },
+        l.map((r, n) =>
+          h(
+            "li",
+            { key: n },
+            h("span", null, Susun.say(r, names)),
+            h(
+              "button",
+              {
+                type: "button",
+                disabled: off,
+                "aria-label": `Buang: ${Susun.say(r, names)}`,
+                onClick: () => drop(r),
+              },
+              "Buang",
+            ),
+          ),
+        ),
+      );
+    const g = Susun.limits(list),
+      pins = Object.values(pinned),
+      people = made
+        ? made.teachers
+            .map((t) => {
+              const sum = (l) =>
+                l
+                  .filter((s) => counts(s) && s.teacherIds.includes(t.id))
+                  .reduce((n, s) => n + points(s), 0);
+              return {
+                t,
+                was: teachers.some((q) => q.id === t.id) ? sum(slots) : null,
+                now: sum(made.slots),
+                week: made.rows.filter((q) => q.who === t.id).length,
+              };
+            })
+            .sort((a, b) => b.now - a.now || a.t.name.localeCompare(b.t.name))
+        : [];
+    return h(
+      "section",
+      { className: "dm-ganti dm-jadual dm-ubah", "aria-labelledby": "dm-ubah-t" },
+      h("h3", { id: "dm-ubah-t" }, "Ubah duty"),
+      h(
+        "p",
+        { className: "lead" },
+        "Muat naik jadual baru, atau taip apa yang nak diubah. Sistem susun duty ikut semua peraturan di bawah. Cikgu tidak nampak apa-apa sehingga Terbitkan ditekan.",
+      ),
+      note &&
+        h("div", { className: "note " + (note.bad ? "warn" : "ok"), role: "status" },
+          note.text.split("\n").map((l, n) => h("p", { key: n }, l)),
+        ),
+      late && button("Simpan jadual semula", () => work("save", async () => {
+        await saveTable(late);
+        setNote({ text: "Jadual guru yang baru sudah disimpan." });
+      }), "go"),
+
+      h("h4", { className: "sub" }, "1. Jadual guru"),
+      h(
+        "p",
+        { className: "kecil" },
+        busy === "load"
+          ? "Memuatkan jadual..."
+          : table
+            ? `${table.file}: ${Object.keys(table.map).length} cikgu dibaca.`
+            : old.length
+              ? `Guna jadual yang ada sekarang (${had.size} cikgu). Muat naik hanya kalau jadual berubah.`
+              : "Jadual guru belum ada. Muat naik dahulu.",
+      ),
+      h(
+        "label",
+        { className: "pdf" + (off ? " on" : "") },
+        h("input", {
+          type: "file",
+          accept: ".xml,.pdf,text/xml,application/pdf",
+          disabled: off,
+          onChange: upload,
+        }),
+        busy === "read" ? "Membaca jadual..." : table ? "Tukar fail" : "Muat naik jadual baru (PDF atau XML)",
+      ),
+      table &&
+        h(
+          D.Fragment,
+          null,
+          table.missed && table.missed.length > 0 &&
+            h("p", { className: "note warn" }, `Muka ${table.missed.join(", ")} dalam PDF tidak dapat dibaca.`),
+          table.guess &&
+            h("p", { className: "note warn" }, "Garisan petak tidak jelas dalam PDF ini, jadi kelas dua waktu mungkin terbaca satu waktu."),
+          h(
+            "fieldset",
+            { className: "cara" },
+            h("legend", null, "Fail ini untuk"),
+            [
+              [true, "Semua cikgu. Yang tiada dalam fail ini dikira sudah tiada."],
+              [false, "Cikgu dalam fail ini sahaja. Jadual cikgu lain kekal."],
+            ].map(([v, t]) =>
+              h(
+                "label",
+                { key: String(v) },
+                h("input", {
+                  type: "radio",
+                  name: "dm-ubah-cara",
+                  checked: !!table.whole === v,
+                  disabled: off,
+                  onChange: () => edit(setTable)({ ...table, whole: v }),
+                }),
+                t,
+              ),
+            ),
+          ),
+          table.check.filter((n) => table.map[n] || table.guessed.includes(n)).length > 0 &&
+            h(
+              D.Fragment,
+              null,
+              h("h4", { className: "sub" }, "Pastikan nama ini"),
+              table.check
+                .filter((n) => table.map[n] || table.guessed.includes(n))
+                .map((n) =>
+                  h(
+                    "label",
+                    { key: n, className: "duty" },
+                    h("b", null, n),
+                    h(
+                      "select",
+                      {
+                        value: table.map[n],
+                        disabled: off,
+                        onChange: (e) =>
+                          edit(setTable)({ ...table, map: { ...table.map, [n]: e.target.value } }),
+                      },
+                      h("option", { value: "" }, "Bukan sesiapa dalam senarai duty"),
+                      teachers.map((t) => h("option", { key: t.id, value: t.id }, t.name)),
+                    ),
+                  ),
+                ),
+            ),
+          twice.length > 0 &&
+            h("p", { className: "note warn" }, `Dipilih dua kali: ${[...new Set(twice)].map((i) => names[i]).join(", ")}.`),
+          fresh.length > 0 &&
+            h(
+              "details",
+              { className: "baru", open: joining.length > 0 },
+              h("summary", null, `Tiada dalam senarai duty (${fresh.length}), ${joining.length} akan diberi duty`),
+              h("p", { className: "kecil" }, "Betulkan nama pendek kalau perlu. Lelaki mesti bermula dengan SIR atau Ust, sebab Name Taker lelaki sahaja."),
+              fresh.map((q) => {
+                const set = (v) =>
+                  edit(setTable)({
+                    ...table,
+                    fresh: table.fresh.map((p) => (p.nama === q.nama ? { ...p, ...v } : p)),
+                  });
+                return h(
+                  "div",
+                  { key: q.nama, className: "orang" },
+                  h(
+                    "label",
+                    null,
+                    q.nama,
+                    h(
+                      "select",
+                      {
+                        value: q.join ? "baru" : "",
+                        disabled: off,
+                        onChange: (e) => {
+                          const v = e.target.value;
+                          if (v === "" || v === "baru") set({ join: !!v });
+                          else
+                            edit(setTable)({
+                              ...table,
+                              map: { ...table.map, [q.nama]: v },
+                              guessed: [...table.guessed, q.nama],
+                              check: [...new Set([...table.check, q.nama])],
+                            });
+                        },
+                      },
+                      h("option", { value: "" }, "Tiada duty"),
+                      h("option", { value: "baru" }, "Cikgu baru, beri duty"),
+                      teachers
+                        .filter((t) => !taken.has(t.id))
+                        .map((t) => h("option", { key: t.id, value: t.id }, `Ini ${t.name}`)),
+                    ),
+                  ),
+                  q.join &&
+                    h("input", {
+                      type: "text",
+                      value: q.name,
+                      disabled: off,
+                      "aria-label": `Nama pendek untuk ${q.nama}`,
+                      onChange: (e) => set({ name: e.target.value }),
+                    }),
+                );
+              }),
+            ),
+          leaving.length > 0 &&
+            h(
+              D.Fragment,
+              null,
+              h("h4", { className: "sub" }, `Tiada dalam jadual baru (${leaving.length})`),
+              h("p", { className: "kecil" }, "Mereka dibuang daripada Duty Master. Tanda kalau masih ada."),
+              leaving.map((t) =>
+                h(
+                  "label",
+                  { key: t.id, className: "tik" },
+                  h("input", {
+                    type: "checkbox",
+                    checked: !!stay[t.id],
+                    disabled: off,
+                    onChange: (e) => edit(setStay)({ ...stay, [t.id]: e.target.checked }),
+                  }),
+                  h("span", null, t.name),
+                ),
+              ),
+            ),
+          doubled.length > 0 &&
+            h("p", { className: "note warn" }, `Nama kosong, ada koma atau sama: ${[...new Set(doubled)].join("; ") || "-"}.`),
+          button("Batal, guna jadual lama", () => edit(setTable)(null), "alt wide"),
+        ),
+
+      h("h4", { className: "sub" }, "2. Apa yang nak diubah"),
+      h(
+        "label",
+        null,
+        "Satu perkara setiap baris. Boleh dibiarkan kosong.",
+        h("textarea", {
+          rows: 4,
+          value: text,
+          disabled: off,
+          placeholder:
+            "TC ... jangan duty Rabu\nSIR ... paling banyak 3 duty\nTukar SIR ... dengan TC ... Isnin Lunch\nDismissal Year 1 dua orang",
+          onChange: (e) => setText(e.target.value),
+        }),
+      ),
+      asked.length > 0 &&
+        h(
+          "div",
+          { className: "note warn", role: "status" },
+          asked.map(([l, why], n) => h("p", { key: n }, `"${l}": ${why}`)),
+        ),
+      button("Tambah", put, "alt wide", !text.trim()),
+      acts.length > 0 &&
+        h(D.Fragment, null, h("h4", { className: "sub" }, "Akan dibuat kali ini"), said(acts, (r) => edit(setActs)(acts.filter((q) => q !== r)))),
+      h("h4", { className: "sub" }, "Peraturan yang sentiasa dipakai"),
+      h(
+        "p",
+        { className: "kecil" },
+        `Lebih ${g.full} waktu mengajar sehari, tiada duty. Beban ${g.loadMin} hingga ${g.loadMax} seorang, paling banyak ${g.duties} duty. ${g.week} waktu seminggu ke atas dapat kurang. Dismissal dikira ${rules.dismissal}, duty lain ${rules.lain}. Tidak bertembung dengan kelas.${rules.lelaki === "ya" ? " Name Taker lelaki sahaja, sekali seminggu." : ""}`,
+      ),
+      said(list, (r) => edit(setList)(list.filter((q) => q !== r))),
+      pins.length > 0 &&
+        said(
+          pins.filter((p) => !acts.some((a) => a.k === "unfix" && a.who === p.who && a.cat === p.cat)),
+          (p) => edit(setActs)([...acts, { ...p, k: "unfix" }]),
+        ),
+
+      h("h4", { className: "sub" }, "3. Susun"),
+      h(
+        "fieldset",
+        { className: "cara" },
+        h("legend", null, "Cara menyusun"),
+        [
+          [true, "Ubah yang perlu sahaja. Duty lain kekal."],
+          [false, "Susun semula semua dari awal."],
+        ].map(([v, t]) =>
+          h(
+            "label",
+            { key: String(v) },
+            h("input", {
+              type: "radio",
+              name: "dm-ubah-susun",
+              checked: keep === v,
+              disabled: off,
+              onChange: () => edit(setKeep)(v),
+            }),
+            t,
+          ),
+        ),
+      ),
+      button(
+        busy === "susun" ? `Menyusun... ${Math.round(part * 100)}%` : made ? "Susun sekali lagi" : "Susun duty",
+        arrange,
+        "go",
+        !data || !!text.trim() || doubled.length > 0 || twice.length > 0,
+      ),
+      text.trim() && h("p", { className: "kecil" }, "Tekan Tambah dahulu, atau kosongkan kotak di atas."),
+
+      h(
+        "div",
+        { ref, className: "hasil" },
+        made &&
+          h(
+            D.Fragment,
+            null,
+            h("h4", { className: "sub" }, "4. Semak dan terbitkan"),
+            made.bad.length
+              ? h(
+                  "div",
+                  { className: "note warn" },
+                  h("p", null, `${made.bad.length} perkara tidak dapat ikut peraturan:`),
+                  made.bad.slice(0, 20).map(([w, why], n) => h("p", { key: n }, `${w}: ${why}`)),
+                )
+              : h("p", { className: "note ok" }, "Semua peraturan dipatuhi. Tiada duty bertembung dengan kelas."),
+            made.diff.length === 0 && h("p", { className: "note" }, "Tiada perubahan pada duty."),
+            made.diff.map(([t, l]) =>
+              h(
+                "details",
+                { key: t, open: l.length < 25, className: "baru" },
+                h("summary", null, `${t} (${l.length})`),
+                l.map(([a, b], n) => h("p", { key: n }, h("b", null, a), " ", b)),
+              ),
+            ),
+            made.turns > 0 &&
+              h("p", { className: "kecil" }, `Giliran Arrival: ${made.turns} hari bertukar nama, ikut hari duty yang baru.`),
+            h(
+              "details",
+              { className: "baru" },
+              h("summary", null, "Beban setiap cikgu"),
+              h(
+                "table",
+                null,
+                h("thead", null, h("tr", null, ["Cikgu", "Credit hour", "Dahulu", "Baru"].map((x) => h("th", { key: x, scope: "col" }, x)))),
+                h(
+                  "tbody",
+                  null,
+                  people.map((q) =>
+                    h(
+                      "tr",
+                      { key: q.t.id, className: q.was !== q.now ? "beza" : "" },
+                      h("th", { scope: "row" }, q.t.name),
+                      h("td", null, q.week || "-"),
+                      h("td", null, q.was === null ? "baru" : q.was),
+                      h("td", null, q.now),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            button(busy === "terbit" ? "Menerbitkan..." : "Terbitkan", send, "go"),
+            button("Buang susunan ini", () => setMade(null), "alt wide"),
+          ),
+      ),
+    );
+  };
+
   const TimetablePanel = ({ slots, teachers, now, on: open }) => {
     const [draft, setDraft] = D.useState(null), // an upload that is not saved yet
       [busy, setBusy] = D.useState(""),
@@ -5772,45 +6341,7 @@
       e.target.value = "";
       if (!file) return;
       work("read", async () => {
-        const people = callNames(teachers);
-        let r;
-        try {
-          r = await J.read(file, (n) => whoIs(n, people).sure);
-        } catch (x) {
-          console.error(x);
-          throw new Error(
-            "Fail ini tidak dapat dibaca. Guna fail XML dari aSc, atau PDF jadual waktu guru.",
-          );
-        }
-        if (!r.rows.length)
-          throw new Error(
-            r.scan
-              ? "PDF ini ialah gambar atau hasil scan, jadi jadualnya tidak dapat dibaca. Guna fail XML atau PDF terus dari aSc."
-              : "Tiada jadual guru dijumpai dalam fail ini. Setiap muka PDF perlu ada seorang guru, dengan hari di tepi dan waktu di atas.",
-          );
-        const { map, guess } = window.Nama.matchAll(
-            [...new Set(r.names.concat(r.rows.map((q) => q.nama)))],
-            teachers,
-            Object.fromEntries(
-              ((guru && guru.rows) || []).map((q) => [q.nama, q.id]),
-            ),
-          ),
-          check = Object.keys(map).filter((n) => !map[n] || guess.includes(n));
-        const bells = {};
-        r.rows.forEach((q) => {
-          if (q.mula === null || q.tamat === null || q.mula === undefined)
-            bells[q.waktu] = ["", ""];
-        });
-        setDraft({
-          ...r,
-          map,
-          check,
-          bells,
-          file: file.name,
-          whole:
-            Object.keys(map).length * 2 >=
-            new Set(rows.map((q) => q.nama)).size,
-        });
+        setDraft(await readTable(file, teachers, rows));
       });
     };
     const noBell = draft ? Object.keys(draft.bells) : [];
@@ -5829,40 +6360,7 @@
       });
     const save = () =>
       work("save", async () => {
-        const send = draft.rows.map((q) => {
-          const b = draft.bells[q.waktu],
-            [a, z] = b ? b.map(J.mins) : [q.mula, q.tamat];
-          return {
-            ...q,
-            id: draft.map[q.nama],
-            mula: J.hhmm(a),
-            tamat: J.hhmm(z),
-          };
-        });
-        // the school's own pages are kept with it, to put the duties on
-        let pages = {},
-          bytes = draft.bytes;
-        Object.entries(draft.pageOf || {}).forEach(([n, at]) => {
-          if (draft.map[n]) pages[draft.map[n]] = at;
-        });
-        if (adding) {
-          // everyone who is not in this file keeps the timetable they have
-          const fresh = new Set(send.map((q) => q.id || "n:" + q.nama));
-          send.unshift(
-            ...rows
-              .filter((q) => !fresh.has(q.id || "n:" + q.nama))
-              .map((q) => ({
-                ...q,
-                mula: J.hhmm(q.mula),
-                tamat: J.hhmm(q.tamat),
-              })),
-          );
-          if (data.file)
-            ({ bytes, pages } = await J.join(data.file, bytes, pages, fresh));
-        }
-        if (bytes) send.push(...(await J.pack(bytes, pages)));
-        send.push(...J.packNever((data && data.never) || []));
-        if (data && data.semua) send.push(...J.packEvery(data.semua));
+        const send = await packTable(draft, draft.map, data);
         guruSet(await call({ aksi: "simpanJadualGuru", token, rows: send }));
         setDraft(null);
         setNote({
@@ -7604,18 +8102,18 @@ Lokasi: ${r}
         arrangeAll = async () => {
           if (
             !(await uiConfirm(
-              "Susun semula semua duty?\n\nSistem isi setiap slot ikut bilangan guru yang ditetapkan, dan paling banyak satu duty sehari untuk setiap guru. Arrival tidak berubah. Nama dalam draf akan diganti. Hari yang lebih 6 waktu mengajar dielakkan setakat yang boleh.\n\nCikgu lain belum nampak perubahan ini.",
+              "Susun semula semua duty?\n\nSistem isi setiap slot ikut bilangan guru yang ditetapkan, dan ikut semua peraturan dalam Ubah duty. Arrival tidak berubah. Nama dalam draf akan diganti.\n\nCikgu lain belum nampak perubahan ini.",
             ))
           )
             return;
           if (!guru) await guruLoad().catch(() => {});
+          p(!0);
           const table = (guru && guru.rows) || [],
-            j = besideFriday(Gt, (l) => susunDuty(l, Xt, table));
-          if (!j)
-            return void uiAlert(
-              "Guru tidak cukup untuk susunan ini. Tambah guru atau kurangkan slot.",
-            );
-          (yr(j.slots), yi(j.teachers), p(!0));
+            opt = arrangeOptions(Gt, Xt, table, typed),
+            r = await Susun.arrange({ ...opt, keep: false }),
+            j = putDuties(Gt, Xt, r.got),
+            bad = r.bad.slice(0, 12).map((q) => "\u2022 " + q.join(": "));
+          (yr(j.slots), yi(j.teachers));
           try {
             const Y = new Date().toISOString();
             (await saveDraft({
@@ -7630,12 +8128,14 @@ Lokasi: ${r}
               Ia(Y),
               E("synced"),
               uiAlert(
-                `Siap. Setiap guru dapat ${j.min} hingga ${j.max} duty seminggu, iaitu ${j.low} hingga ${j.high} mata. Giliran Jumaat tidak disentuh, dan tidak masuk kiraan ini.\n\n${
+                `Siap.\n\n${
                   !table.length
-                    ? "Jadual kelas belum dimuat naik, jadi pertembungan dengan kelas tidak disemak."
-                    : j.clashes
-                      ? `${j.clashes} duty masih bertembung dengan kelas atau jatuh pada hari yang lebih 6 waktu mengajar. Namanya ada dalam Semakan peraturan.`
-                      : "Tiada duty bertembung dengan kelas."
+                    ? "Jadual kelas belum dimuat naik, jadi pertembungan dengan kelas tidak disemak.\n\n"
+                    : ""
+                }${
+                  bad.length
+                    ? `${r.bad.length} perkara belum ikut peraturan:\n${bad.join("\n")}`
+                    : "Semua peraturan dipatuhi."
                 }\n\nSeterusnya, tekan Pratonton Draf untuk semak.`,
               ));
           } catch (ee) {
@@ -10065,14 +10565,14 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                       tab: M,
                       draft: hl,
                       onTab: async (to) => {
-                        if (to === "settings" && !T) {
+                        if (["settings", "ubah"].includes(to) && !T) {
                           const j = await askMaster(
-                            "Sila masukkan Kata Laluan Admin Master untuk membuka Tetapan:",
+                            `Sila masukkan Kata Laluan Admin Master untuk membuka ${to === "ubah" ? "Ubah duty" : "Tetapan"}:`,
                           );
                           if (j === null) return;
                           if (j !== Jl)
                             return void uiAlert(
-                              "Kata Laluan Salah! Hanya Admin Master sahaja yang dibenarkan membuka Tetapan.",
+                              "Kata Laluan Salah! Hanya Admin Master sahaja yang dibenarkan membuka halaman ini.",
                             );
                           S(!0);
                         }
@@ -10128,6 +10628,21 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         onSaved: (l) => {
                           yr(putFriday(Gt, l));
                           qr && Rr(putFriday(qr, l));
+                        },
+                      }),
+                    M === "ubah" &&
+                      T &&
+                      D.createElement(ChangePanel, {
+                        slots: s,
+                        teachers: i,
+                        settings: c,
+                        cats: Wf,
+                        waiting: hl || lf,
+                        onDone: (v) => {
+                          (yr(copy(v.slots)), yi(copy(v.teachers)));
+                          (Rr(copy(v.slots)), rr(copy(v.teachers)));
+                          (fn(copy(v.settings)), Ss(copy(v.settings)));
+                          (Ia(v.at), as(v.at), E("synced"));
                         },
                       }),
                     M === "slots" &&
