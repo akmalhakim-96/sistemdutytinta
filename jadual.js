@@ -290,6 +290,7 @@ window.JadualGuru = (() => {
           t.y < area[area.length - 1].lo + 2 && /generated|dijana/i.test(t.s),
       );
     return {
+      high,
       school: high.filter((t) => t.size < big * 0.6 && !/^\d{1,2}$/.test(t.s)),
       made: made ? T.filter((t) => Math.abs(t.y - made.y) < 1) : [],
       cells,
@@ -513,13 +514,18 @@ window.JadualGuru = (() => {
         )
         .map((l) => [d, l]),
     );
+  // Words for everybody, and those for this teacher only
+  const forWhom = (semua, id) =>
+    (semua || []).filter((e) => e.nama && (!e.who || e.who === id));
   // What a teacher was last given, in words that can be compared and shown
   const recordOf = (id, slots, rows, semua) => ({
     d: dutiesOf(id, slots).map(
       (d) =>
         `${HARI[DAYS.indexOf(d.hari)]}, ${d.jenis} ${d.tempat}${d.level ? " (" + d.level + ")" : ""}, ${d.masa}`,
     ),
-    j: hash(JSON.stringify(lessonsOf(id, rows)) + JSON.stringify(semua || [])),
+    j: hash(
+      JSON.stringify(lessonsOf(id, rows)) + JSON.stringify(forWhom(semua, id)),
+    ),
   });
   // Every download of the timetables has a number: V1, V1.1, V1.2; a new timetable starts V2.
   // It is kept with the "given" mark of each teacher in the Sheet, so every device counts on from the same one.
@@ -557,11 +563,21 @@ window.JadualGuru = (() => {
   const settle = (guru, teachers) => {
     if (!teachers.length) return guru;
     const on = new Set(teachers.map((t) => t.id)),
-      to = {};
+      to = {},
+      back = {}; // and the other way, for someone who has come onto the duty list
     guru.rows.forEach((q) => {
       if (q.id && !on.has(q.id)) to[q.id] = "n:" + q.nama;
+      else if (q.id) back["n:" + q.nama] = q.id;
     });
-    if (!Object.keys(to).length) return guru;
+    const now = (i) => to[i] || back[i] || i,
+      never = (guru.never || []).map((m) =>
+        typeof m === "object"
+          ? { ...m, who: now(m.who) }
+          : ONE.test(m)
+            ? m.slice(0, 2) + now(m.slice(2))
+            : now(m),
+      );
+    if (!Object.keys(to).length) return { ...guru, never };
     return {
       ...guru,
       rows: guru.rows.map((q) =>
@@ -573,7 +589,7 @@ window.JadualGuru = (() => {
           Object.entries(guru.file.pages).map(([i, n]) => [to[i] || i, n]),
         ),
       },
-      never: (guru.never || []).map((i) => to[i] || i),
+      never,
     };
   };
   // The names on the duty list who are not in the timetable of the whole school: they have left, or are not in it yet.
@@ -651,7 +667,7 @@ window.JadualGuru = (() => {
     const own = lessonsOf(id, rows),
       // for everybody, where this teacher has no class of their own
       lessons = own.concat(
-        (semua || []).flatMap((e) => {
+        forWhom(semua, id).flatMap((e) => {
           const p = periodsOf(rows).find((p) => p.n === e.waktu);
           return !p ||
             own.some(
@@ -884,7 +900,12 @@ window.JadualGuru = (() => {
 
   // ---- The school's own page, untouched, with the duties put in ----
   // The PDF is kept in the Sheet as text, in rows of the timetable tab, so that it can be used again whenever a duty changes
-  const SCHOOL = "Sekolah Tinta";
+  const SCHOOL = "Sekolah Tinta",
+    FOOT = "Sekolah Tinta BDAH003, BGAH009",
+    LOGO = new URL(
+      "logo-sekolah.png",
+      (document.currentScript || {}).src || location.href,
+    ).href;
   const PIECE = 45000,
     through = async (bytes, stream) =>
       new Uint8Array(
@@ -986,6 +1007,91 @@ window.JadualGuru = (() => {
             id: "",
           },
         ];
+  // A mark is an id (no class relief and no duty), "k!" + id (no class relief), "d!" + id (no duty),
+  // or { who, hari, waktu, nama }: a period kept free for a teacher who is not on the duty list
+  const ONE = /^[kd]!/;
+  const marksOf = (never) => {
+    const r = { k: new Set(), d: new Set() };
+    (never || []).forEach((m) => {
+      if (typeof m !== "string") return;
+      if (ONE.test(m)) r[m[0]].add(m.slice(2));
+      else {
+        r.k.add(m);
+        r.d.add(m);
+      }
+    });
+    return r;
+  };
+  const marksTo = ({ k, d }) => [
+    ...[...k].map((i) => (d.has(i) ? i : "k!" + i)),
+    ...[...d].filter((i) => !k.has(i)).map((i) => "d!" + i),
+  ];
+  // Periods kept free for one teacher: no class relief and no duty then. For those on the duty list they are the
+  // same rules as in the duty site's "Ubah duty" (off, with a period), so that there is one list only.
+  const rulesOf = (settings) => {
+    try {
+      const l = JSON.parse((settings || {}).susun_arahan || "[]");
+      return Array.isArray(l) ? l : [];
+    } catch {
+      return [];
+    }
+  };
+  const isBlock = (r) =>
+    !!r &&
+    r.k === "off" &&
+    !!r.who &&
+    !!r.p &&
+    !r.cat &&
+    !r.place &&
+    !r.level &&
+    !r.t;
+  const blocksOf = (settings, never) => [
+    ...rulesOf(settings)
+      .filter(isBlock)
+      .flatMap((r) =>
+        (r.days || DAYS).flatMap((hari) =>
+          Array.from({ length: r.p[1] - r.p[0] + 1 }, (_, n) => ({
+            who: r.who,
+            hari,
+            waktu: String(r.p[0] + n),
+            nama: r.nama || "",
+          })),
+        ),
+      ),
+    ...(never || []).filter((m) => m && typeof m === "object"),
+  ];
+  // The rules with these blocks in place of the ones they had
+  const withBlocks = (settings, blocks) => {
+    const by = new Map();
+    blocks.forEach((b) => {
+      const k = JSON.stringify([b.who, b.waktu, b.nama]),
+        r = by.get(k) || {
+          k: "off",
+          who: b.who,
+          p: [+b.waktu, +b.waktu],
+          days: [],
+          ...(b.nama && { nama: b.nama }),
+        };
+      if (!r.days.includes(b.hari)) r.days.push(b.hari);
+      by.set(k, r);
+    });
+    by.forEach((r) => r.days.sort((a, b) => DAYS.indexOf(a) - DAYS.indexOf(b)));
+    return JSON.stringify([
+      ...rulesOf(settings).filter((r) => !isBlock(r)),
+      ...by.values(),
+    ]);
+  };
+  // When those periods are on that day: [[from, to], ...]
+  const shut = (blocks, rows, who, hari) =>
+    blocks
+      .filter((b) => b.who === who && b.hari === hari)
+      .flatMap((b) => {
+        const same = rows.filter(
+            (q) => String(q.waktu) === b.waktu && q.mula !== null,
+          ),
+          q = same.find((q) => q.hari === hari) || same[0];
+        return q ? [[q.mula, q.tamat]] : [];
+      });
   const packNever = (ids) =>
     ids.length
       ? [
@@ -1103,6 +1209,10 @@ window.JadualGuru = (() => {
       out = await L.PDFDocument.create(),
       font = await out.embedFont(L.StandardFonts.Helvetica),
       bold = await out.embedFont(L.StandardFonts.HelveticaBold),
+      logo = await fetch(LOGO)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+        .then((b) => out.embedPng(b))
+        .catch((e) => console.error("logo", e)),
       black = L.rgb(0, 0, 0),
       ink = L.rgb(0.08, 0.2, 0.55),
       tint = L.rgb(0.86, 0.92, 1);
@@ -1136,13 +1246,65 @@ window.JadualGuru = (() => {
               font,
               color: black,
             }),
-          date = o.versi ? g.made.slice(0, 1) : [],
-          off = [...g.school, ...date];
+          date = o.versi
+            ? g.made.filter((w) => /generated|dijana/i.test(w.s)).slice(0, 1)
+            : [],
+          // the name of the timetable program gives way to the school's own
+          maker = g.made.filter(
+            (w) => !date.includes(w) && /asc timetables/i.test(w.s),
+          ),
+          big = Math.max(...g.high.map((w) => w.size)),
+          name = g.high
+            .filter((w) => w.size > big * 0.6 && !/^\d{1,2}$/.test(w.s))
+            .sort((a, b) => a.x - b.x);
+        // the logo goes in the corner above the table; a long name moves aside for it, and gets smaller where it has to
+        let spot = null,
+          moved = null;
+        // (a name too long for the page brings the page's own edges along as lines)
+        const table = lines.filter((l) => name[0] && l[2] < name[0].y);
+        if (logo && table.length) {
+          const left = Math.min(...table.map((l) => l[0])),
+            right = Math.max(...table.map((l) => l[0])),
+            top = Math.max(...table.map((l) => l[2])),
+            k = Math.min(
+              (pg.getHeight() - top - 12) / logo.height,
+              130 / logo.width,
+            ),
+            edge = right - logo.width * k - 16;
+          if (k > 0)
+            spot = {
+              x: right - logo.width * k,
+              y: top + 5,
+              width: logo.width * k,
+              height: logo.height * k,
+            };
+          if (spot && name.some((w) => w.x + w.w > edge)) {
+            const s = name.map((w) => w.s).join(" "),
+              size = Math.min(
+                big,
+                (edge - left) / font.widthOfTextAtSize(s, 1),
+              );
+            moved = {
+              s,
+              x: (left + edge - font.widthOfTextAtSize(s, size)) / 2,
+              y: name[0].y,
+              size,
+            };
+          }
+        }
+        const off = [...g.school, ...date, ...maker, ...(moved ? name : [])];
         if (off.length)
-          wipe(L, pg, off, [...g.school, ...g.made]).forEach((w) =>
+          wipe(L, pg, off, [...g.school, ...g.made, ...name]).forEach((w) =>
             write(w.s, w),
           );
         if (g.school[0]) write(SCHOOL, g.school[0]);
+        for (const w of maker)
+          write(FOOT, {
+            ...w,
+            x: w.x + w.w - font.widthOfTextAtSize(FOOT, w.size),
+          });
+        if (moved) write(moved.s, moved);
+        if (spot) pg.drawImage(logo, spot);
         if (date[0])
           write(`Timetable generated: ${o.date}   ${o.versi}`, date[0]);
         else if (o.versi)
@@ -1244,7 +1406,7 @@ window.JadualGuru = (() => {
           put([[`Duty: ${o.date}`, 8]], end, foot - 11, EXTRA, 10, black);
       }
       for (const a of g.area) {
-        for (const e of o.semua || []) {
+        for (const e of forWhom(o.semua, t.id)) {
           const i = g.heads.findIndex((k) => String(k.n) === e.waktu);
           if (i < 0 || e.hari !== a.hari) continue;
           // a class of their own stays as it is
@@ -1477,6 +1639,12 @@ window.JadualGuru = (() => {
     base64,
     pack,
     packNever,
+    marksOf,
+    marksTo,
+    blocksOf,
+    withBlocks,
+    shut,
+    periodsOf,
     packEvery,
     join,
     unpack,

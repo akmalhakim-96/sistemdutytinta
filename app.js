@@ -2058,7 +2058,7 @@
     return { found, unsure, unknown, date, dated };
   };
 
-  const SubPanel = ({ slots: roll, subs, teachers, now }) => {
+  const SubPanel = ({ slots: roll, subs, teachers, settings, now }) => {
     const all = useGuru(),
       G = D.useMemo(
         () => (all && all.rows ? J.settle(all, teachers) : all),
@@ -2272,15 +2272,19 @@
       (owes(i) > 0 ? `baki ${owes(i)}, ` : "") +
       (o[0] ? `sudah ganti ${o[0]} kali minggu itu` : "belum ganti minggu itu");
     // also those who are not in the new timetable
-    const never = new Set([
-      ...((G && G.never) || []),
-      ...J.notInTable(teachers, table, G && G.file),
-    ]);
+    const gone0 = J.notInTable(teachers, table, G && G.file),
+      marks = J.marksOf(G && G.never),
+      noClass = new Set([...marks.k, ...gone0]),
+      noDuty = new Set([...marks.d, ...gone0]),
+      blocks = J.blocksOf(settings, G && G.never),
+      // a period kept free for this teacher
+      isShut = (i, d, t) =>
+        !!t && J.shut(blocks, table, i, dayOf(d)).some((b) => overlap(b, t));
     const rota = teachers
       .filter((t) => !/\(/.test(t.name))
       .map((t) => t.id)
       .concat(Object.keys(tally).filter((i) => i.startsWith("n:")))
-      .filter((i) => !never.has(i))
+      .filter((i) => !noDuty.has(i) || !noClass.has(i))
       .map((i) => ({ i, ...count(i), o: order(i, on) }))
       .sort((a, b) => byOrder(a.o, b.o) || name(a.i).localeCompare(name(b.i)));
     const people = standIns(
@@ -2307,7 +2311,8 @@
     const canDo = (s) =>
       people.filter(
         (f) =>
-          !never.has(f.t.id) &&
+          !noDuty.has(f.t.id) &&
+          !isShut(f.t.id, on, slotMins(s.time)) &&
           !outThen(f.t.id, on, slotMins(s.time)) &&
           mayDo(s, f.t) &&
           !clash(s.time, f.at) &&
@@ -2375,7 +2380,8 @@
         .filter(
           (i) =>
             i !== out &&
-            !never.has(i) &&
+            !noClass.has(i) &&
+            !isShut(i, d, t) &&
             !skip.has(i) &&
             !outThen(i, d, t) &&
             name(i) &&
@@ -5583,7 +5589,16 @@
     slots: slots.filter(weeklyDuty),
     teachers,
     rows,
-    rules: list,
+    // with the periods kept free for one teacher in Relief Class
+    rules: [
+      ...(list || []),
+      ...J.blocksOf({}, guru && guru.never).map((b) => ({
+        k: "off",
+        who: b.who,
+        p: [+b.waktu, +b.waktu],
+        days: [b.hari],
+      })),
+    ],
     points,
     fixedIn,
     usual: { lelaki: rules.lelaki === "ya", campur: rules.campur === "ya" },
@@ -10597,6 +10612,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         slots: s,
                         subs,
                         teachers: i,
+                        settings: c,
                         now,
                       }),
                     ),

@@ -70,6 +70,8 @@
     isExtra = (s) => String(s.id).startsWith("ganti|");
   let people = [], // { id, name, full, man, out }: `out` for someone who is only in the timetable
     byId = {},
+    marked = { k: new Set(), d: new Set() }, // never given class relief (k), or duty (d)
+    blocks = [], // periods kept free: { who, hari, waktu, nama }
     lama = new Set(), // on the duty list, but not in the timetable of the whole school
     weekly = [],
     plan = {},
@@ -144,6 +146,8 @@
     ].sort((a, b) => bare(a.name).localeCompare(bare(b.name)));
     byId = Object.fromEntries(people.map((p) => [p.id, p]));
     lama = J.notInTable(site.teachers, guru.rows, guru.file);
+    marked = J.marksOf(guru.never);
+    blocks = J.blocksOf(site.settings, guru.never);
     const seen = {};
     guru.rows.forEach((q) => {
       const c = (seen[q.mula] = seen[q.mula] || {});
@@ -448,7 +452,7 @@
             else {
               mark(r);
               if (here.length)
-                why = `${byId[here[0]].name} ${guru.never.includes(here[0]) ? "ditanda jangan bagi relief" : "ada kelas atau duty lain waktu itu"}`;
+                why = `${byId[here[0]].name} ${marked.k.has(here[0]) ? "ditanda jangan bagi relief" : "ada kelas, duty lain atau waktu yang diblok"}`;
             }
           }
         }
@@ -472,7 +476,7 @@
           const i = here.find((x) => free(r).includes(x));
           if (i) give(r, i);
           else
-            why = `${byId[here[0]].name} ${guru.never.includes(here[0]) ? "ditanda jangan bagi relief" : "ada kelas atau duty lain waktu itu"}`;
+            why = `${byId[here[0]].name} ${marked[duty ? "d" : "k"].has(here[0]) ? `ditanda jangan bagi ${duty ? "duty" : "relief"}` : "ada kelas, duty lain atau waktu yang diblok"}`;
         }
       }
       return { n, why };
@@ -659,6 +663,9 @@
       busy[id] = [
         ...mine.map((q) => [q.mula, q.tamat]),
         ...duties.filter((s) => s.teacherIds.includes(id)).map((s) => s.t),
+        ...(date < today()
+          ? []
+          : J.shut(blocks, guru.rows, id, J.DAYS[weekday(date)])),
       ];
     });
     // among equals, whoever stood in least over the last 60 days
@@ -728,12 +735,16 @@
       )
       .sort((a, b) => byName(a, b) || a.t[0] - b.t[0]);
     // Marked for good as never given relief. A day that is over keeps what was done.
-    const never = new Set(date < today() ? [] : [...guru.never, ...lama]);
+    const past_ = date < today(),
+      never = {
+        k: new Set(past_ ? [] : [...marked.k, ...lama]),
+        d: new Set(past_ ? [] : [...marked.d, ...lama]),
+      };
     const free = (r) =>
       people
         .filter(
           (p) =>
-            !never.has(p.id) &&
+            !never[r.duty ? "d" : "k"].has(p.id) &&
             !gone(p.id, r.t) &&
             !p.post &&
             !(r.duty && p.out) &&
@@ -980,16 +991,17 @@
           : `<h3>Substitution</h3><p class="d">${title()}</p><p class="a">Unfortunately, following teachers will not teach today:<br><b>${esc(awayNames())}</b></p>${out.cls.length ? sheet(out.cls) : ""}${out.dut.length ? "<h4>Duty</h4>" + sheet(out.dut, true) : ""}`);
     const has = new Set(guru.rows.map((q) => q.who)),
       noTable = (i) => has.size > 0 && !has.has(i);
-    const no = (i) =>
-        guru.never.includes(i)
+    const no = (i) => {
+        const k = st.noK.includes(i) || marked.k.has(i),
+          d = st.noD.includes(i) || marked.d.has(i);
+        return k && (d || byId[i].out)
           ? "tidak diberi"
-          : st.noK.includes(i) && st.noD.includes(i)
-            ? "tidak diberi"
-            : st.noK.includes(i)
-              ? "duty sahaja"
-              : st.noD.includes(i)
-                ? "kelas sahaja"
-                : "",
+          : k
+            ? "duty sahaja"
+            : d
+              ? "kelas sahaja"
+              : "";
+      },
       nx = new Set([...st.noK, ...st.noD]).size;
     $("cnt").textContent = nx ? nx + " cikgu" : "";
     $("after").hidden = !all.length;
@@ -1053,12 +1065,10 @@
             ["noD", "duty"],
           ]
             .map(([k, w]) =>
-              guru.never.includes(p.id)
-                ? k === "noK"
-                  ? '<small class="kekal">Tak pernah diberi</small>'
-                  : ""
-                : k === "noD" && p.out
-                  ? "<label></label>"
+              k === "noD" && p.out
+                ? "<label></label>"
+                : marked[k === "noK" ? "k" : "d"].has(p.id)
+                  ? '<small class="kekal">Setiap hari</small>'
                   : `<label><input type="checkbox" data-w="${k}" data-i="${esc(p.id)}" aria-label="Jangan bagi ${w} kepada ${esc(p.name)}"${st[k].includes(p.id) ? " checked" : ""}></label>`,
             )
             .join("")}</div>`,
@@ -1270,41 +1280,74 @@
     ).href;
     return lib;
   };
+  let after = "pdf", // the button that saves what is being looked at
+    stopPeek = () => {};
   let peek = 0; // a page still being drawn when the preview was closed or opened again is dropped
-  $("lihatpdf").onclick = async () => {
+  const preview = async (make, { note = "", jadual } = {}) => {
     const me = ++peek,
-      box = $("praM"),
-      note = guru.rows.length
-        ? ""
-        : "Kelas TIADA di sini, hanya duty, sebab jadual cikgu belum disimpan.";
+      box = $("praM");
+    $("praWa").hidden = !!jadual;
+    $("praPdf").textContent = jadual ? "Muat turun PDF" : "Simpan PDF";
+    after = jadual ? "turunB" : "pdf";
     box.replaceChildren();
     box.classList.remove("besar");
     $("praS").textContent = "Sedang buka…";
     $("pra").showModal();
     $("praIsi").scrollTo(0, 0);
     try {
-      const data = makePdf().output("arraybuffer"),
+      const data = await make(),
         lib = await pdfLib(),
         task = lib.getDocument({ data }),
         doc = await task.promise;
-      for (let n = 1; n <= doc.numPages && me === peek; n++) {
-        const page = await doc.getPage(n),
-          c = document.createElement("canvas"),
+      if (me !== peek) return void task.destroy();
+      const draw1 = async (c) => {
+        const page = await doc.getPage(+c.dataset.n),
           v = page.getViewport({
             // sharp also when enlarged
             scale: 1700 / page.getViewport({ scale: 1 }).width,
           });
+        if (me !== peek || !c.near) return;
         c.width = v.width;
         c.height = v.height;
-        c.setAttribute("role", "img");
-        c.setAttribute("aria-label", `Muka ${n} daripada ${doc.numPages}`);
         await page.render({ canvasContext: c.getContext("2d"), viewport: v })
           .promise;
-        if (me !== peek) break;
+      };
+      // Only the pages near the screen are drawn: a whole school's timetables would fill a phone's memory
+      const look = new IntersectionObserver(
+        (l) =>
+          l.forEach(({ target: c, isIntersecting: near }) => {
+            if (near === !!c.near) return;
+            c.near = near;
+            if (!near) c.width = c.height = 1;
+            else
+              c.busy = (c.busy || Promise.resolve())
+                .then(() => draw1(c))
+                .catch((e) => me === peek && console.error(e));
+          }),
+        { root: $("praIsi"), rootMargin: "120% 0px" },
+      );
+      stopPeek = () => {
+        look.disconnect();
+        task.destroy();
+      };
+      const { width, height } = (await doc.getPage(1)).getViewport({
+        scale: 1,
+      });
+      if (me !== peek) return;
+      for (let n = 1; n <= doc.numPages; n++) {
+        const c = document.createElement("canvas");
+        c.dataset.n = n;
+        c.style.aspectRatio = width + "/" + height;
+        c.width = c.height = 1;
+        c.setAttribute("role", "img");
+        c.setAttribute("aria-label", `Muka ${n} daripada ${doc.numPages}`);
         box.append(c);
-        $("praS").textContent = note || "Tekan pada kertas untuk besarkan.";
+        look.observe(c);
       }
-      task.destroy();
+      $("praS").textContent =
+        note ||
+        (doc.numPages > 1 ? doc.numPages + " muka. " : "") +
+          "Tekan pada kertas untuk besarkan.";
     } catch (e) {
       console.error(e);
       if (me === peek)
@@ -1312,9 +1355,17 @@
           "Preview tak dapat dibuka. Semak internet, kemudian cuba lagi.";
     }
   };
+  $("lihatpdf").onclick = () =>
+    preview(() => makePdf().output("arraybuffer"), {
+      note: guru.rows.length
+        ? ""
+        : "Kelas TIADA di sini, hanya duty, sebab jadual cikgu belum disimpan.",
+    });
   $("praX").onclick = () => $("pra").close();
   $("pra").onclose = () => {
     peek++;
+    stopPeek();
+    stopPeek = () => {};
     $("praM").replaceChildren();
   };
   // Tap the paper: larger, keeping the tapped spot under the finger; tap again: whole page
@@ -1333,12 +1384,12 @@
     );
   };
   for (const [from, to] of [
-    ["praPdf", "pdf"],
-    ["praWa", "wa"],
+    ["praPdf", () => after],
+    ["praWa", () => "wa"],
   ])
     $(from).onclick = () => {
       $("pra").close();
-      $(to).click();
+      $(to()).click();
     };
   // A web page cannot put a file into WhatsApp by itself: the phone's share sheet does it, and WhatsApp is picked there.
   // Where files cannot be shared, the PDF is downloaded and WhatsApp opens with the text.
@@ -1378,15 +1429,23 @@
           : o,
     );
   // Publish the roster with other extra rows; `change` takes the live roster and gives all its rows
-  const publish = async (change) => {
+  const publish = async (change, set = (s) => s) => {
     const [live, { draf }] = await Promise.all([call(), post("draf")]);
     const { teachers, settings, masa } = live.state;
+    const same = draf && canon(draf) === canon(live.state);
     const next = await post("terbit", {
-      data: { teachers, slots: change(live.state), settings, masa },
+      data: {
+        teachers,
+        slots: change(live.state),
+        settings: set(settings),
+        masa,
+      },
     });
     // work on the roster that is not published yet is put back
-    if (draf && canon(draf) !== canon(live.state))
-      await post("simpanDraf", { data: draf });
+    if (draf && !same)
+      await post("simpanDraf", {
+        data: { ...draf, settings: set(draf.settings) },
+      });
     takeSite(next);
   };
   // The TV board of one day: a board to show, null to take it away. Past days go, so that the roster stays small.
@@ -1728,6 +1787,8 @@
     $("siapa").value = names.has(was) ? was : "";
     $("turun").hidden = $("semuaK").hidden = !names.size;
     if (!$("semuaK").contains(document.activeElement)) everyList();
+    $("blokK").hidden = !names.size;
+    if (!$("blokK").contains(document.activeElement)) blockList();
     const had = $("turunS").value,
       all = inTable();
     $("turunS").innerHTML =
@@ -1767,6 +1828,39 @@
         .map((id) => ({ id, name: plain(id.slice(2)), out: true })),
     ];
   };
+  // Words in the timetables: for everybody, then for one teacher
+  const lines_ = () => [...guru.semua, ...blocks.filter((b) => b.nama)];
+  const dutyPdf = async () => {
+    takeSite(await call());
+    known();
+    const one = $("turunS").value,
+      pages = (guru.file && guru.file.pages) || {},
+      list = inTable()
+        .filter((p) => !one || p.id === one)
+        // in the order of the school's own file
+        .sort((a, b) => (pages[a.id] || 999) - (pages[b.id] || 999)),
+      { email } = await post("tandaDiberi", { rekod: {} }),
+      ver = J.nextVersion(email, guru.rows),
+      [y, m, d] = today().split("-").map(Number);
+    return {
+      one,
+      list,
+      ver,
+      bytes: await J.makePdf(list, {
+        slots: weekly,
+        rows: guru.rows,
+        file: guru.file,
+        semua: lines_(),
+        date: `${d}/${m}/${y}`,
+        versi: ver.name,
+      }),
+    };
+  };
+  // To look at only: the number goes up with a download, not with this
+  $("turunP").onclick = (e) =>
+    work(e.target, () =>
+      preview(async () => (await dutyPdf()).bytes, { jadual: true }),
+    );
   // The school's own timetable with the published duties in it
   $("turunB").onclick = (e) =>
     work(e.target, async () => {
@@ -1776,31 +1870,14 @@
       };
       tell("Sedang masukkan duty ke dalam jadual…");
       try {
-        takeSite(await call());
-        const one = $("turunS").value,
-          pages = (guru.file && guru.file.pages) || {},
-          list = inTable()
-            .filter((p) => !one || p.id === one)
-            // in the order of the school's own file
-            .sort((a, b) => (pages[a.id] || 999) - (pages[b.id] || 999)),
-          { email } = await post("tandaDiberi", { rekod: {} }),
-          ver = J.nextVersion(email, guru.rows),
-          [y, m, d] = today().split("-").map(Number),
-          bytes = await J.makePdf(list, {
-            slots: weekly,
-            rows: guru.rows,
-            file: guru.file,
-            semua: guru.semua,
-            date: `${d}/${m}/${y}`,
-            versi: ver.name,
-          }),
+        const { one, list, ver, bytes } = await dutyPdf(),
           rekod = {};
         // kept with the teachers' "given" marks, which the duty site shows too
         for (const p of list)
           if (!p.out)
             rekod[p.id] = {
               rekod: JSON.stringify({
-                ...J.recordOf(p.id, weekly, guru.rows, guru.semua),
+                ...J.recordOf(p.id, weekly, guru.rows, lines_()),
                 v: ver.v,
                 f: ver.f,
               }),
@@ -1908,13 +1985,13 @@
       }
     });
   const review = () => {
-    up.never = new Set(
-      Object.keys(up.map).filter(
-        (n) =>
-          guru.never.includes("n:" + n) ||
-          guru.never.includes((up.was && up.was[n]) || up.map[n]),
-      ),
-    );
+    const had = (s) =>
+      new Set(
+        Object.keys(up.map).filter(
+          (n) => s.has("n:" + n) || s.has((up.was && up.was[n]) || up.map[n]),
+        ),
+      );
+    up.never = { k: had(marked.k), d: had(marked.d) };
     const all = Object.keys(up.map),
       none = all.filter((n) => !up.map[n]),
       sure = all.filter((n) => up.map[n] && !up.guess.includes(n)),
@@ -1928,9 +2005,15 @@
           (p) =>
             `<option value="${esc(p.id)}"${up.map[a] === p.id ? " selected" : ""}>${esc(p.name)}</option>`,
         )
-        .join(
-          "",
-        )}</select><label class="tik"><input type="checkbox" data-v="${esc(a)}"${up.never.has(a) ? " checked" : ""}>Jangan bagi relief dan duty ganti</label></div>`;
+        .join("")}</select>${[
+        ["k", "Jangan bagi relief kelas"],
+        ["d", "Jangan bagi duty ganti"],
+      ]
+        .map(
+          ([w, t]) =>
+            `<label class="tik"><input type="checkbox" data-w="${w}" data-v="${esc(a)}"${up.never[w].has(a) ? " checked" : ""}>${t}</label>`,
+        )
+        .join("")}</div>`;
     };
     $("baru").innerHTML = `<div>${
       up.saved
@@ -1984,7 +2067,7 @@
   };
   $("baru").onchange = (e) => {
     const v = e.target.dataset.v;
-    if (v) up.never[e.target.checked ? "add" : "delete"](v);
+    if (v) up.never[e.target.dataset.w][e.target.checked ? "add" : "delete"](v);
     if (e.target.dataset.a) up.map[e.target.dataset.a] = e.target.value;
     if (e.target.name === "cara") up.whole = $("c1").checked;
     const twice = Object.values(up.map).filter(
@@ -2043,10 +2126,15 @@
         up.was && up.was[n],
       ]),
     );
+    const keepOf = (w) =>
+      new Set([
+        ...[...marked[w]].filter((i) => !here.has(i)),
+        ...[...up.never[w]].map((n) => key(n, up.map[n])),
+      ]);
     send.push(
       ...J.packNever([
-        ...guru.never.filter((i) => !here.has(i)),
-        ...[...up.never].map((n) => key(n, up.map[n])),
+        ...J.marksTo({ k: keepOf("k"), d: keepOf("d") }),
+        ...guru.never.filter((m) => typeof m === "object"),
       ]),
     );
     send.push(...J.packEvery(guru.semua));
@@ -2098,8 +2186,8 @@
     takeGuru(await post("simpanJadualGuru", { rows: send }));
   };
   // What is in everybody's timetable, such as Assembly
-  const everyRow = (e) =>
-    `<div class="satu"><select aria-label="Hari">${J.DAYS.map((d, i) => `<option value="${d}"${d === e.hari ? " selected" : ""}>${HARI[i]}</option>`).join("")}</select><input inputmode="numeric" maxlength="2" aria-label="Waktu (nombor)" placeholder="Waktu" value="${esc(e.waktu)}"><input aria-label="Nama" placeholder="Nama, contoh Assembly" maxlength="40" value="${esc(e.nama)}"><button type="button" aria-label="Buang ${esc(e.nama)}">Buang</button></div>`;
+  const everyRow = (e, hint = "Nama, contoh Assembly") =>
+    `<div class="satu"><select aria-label="Hari">${J.DAYS.map((d, i) => `<option value="${d}"${d === e.hari ? " selected" : ""}>${HARI[i]}</option>`).join("")}</select><input inputmode="numeric" maxlength="2" aria-label="Waktu (nombor)" placeholder="Waktu" value="${esc(e.waktu)}"><input aria-label="Nama" placeholder="${hint}" maxlength="40" value="${esc(e.nama)}"><button type="button" aria-label="Buang ${esc(e.nama)}">Buang</button></div>`;
   const everyList = () => {
     $("semuaL").innerHTML = guru.semua.map(everyRow).join("");
     $("semuaT").textContent = "";
@@ -2140,16 +2228,150 @@
         say(x.message, true);
       }
     });
+  // ---- Periods kept free for one teacher: no class relief and no duty then ----
+  const blockKey = (b) => [b.who, b.hari, b.waktu, b.nama || ""].join("|");
+  const blockRow = (b) =>
+    `<div class="satu"><select class="nama" aria-label="Cikgu"><option value="">Pilih nama cikgu</option>${people
+      .filter((p) => !p.post && !lama.has(p.id))
+      .map(
+        (p) =>
+          `<option value="${esc(p.id)}"${p.id === b.who ? " selected" : ""}>${esc(p.name)}</option>`,
+      )
+      .join("")}</select>${everyRow(
+      { ...b, nama: b.nama || "" },
+      "Tulisan (tak wajib)",
+    ).replace('<div class="satu">', "")}`;
+  let shown0 = []; // the blocks as they were put on screen
+  const blockList = () => {
+    shown0 = blocks.filter((b) => byId[b.who] && !lama.has(b.who));
+    $("blokL").innerHTML = shown0.map(blockRow).join("");
+    $("blokT").textContent = "";
+  };
+  $("blokL").onclick = (e) => {
+    if (e.target.closest("button")) e.target.closest(".satu").remove();
+  };
+  $("blokA").onclick = () => {
+    $("blokL").insertAdjacentHTML(
+      "beforeend",
+      blockRow({ who: "", hari: "Monday", waktu: "" }),
+    );
+    $("blokL").lastElementChild.querySelector("select").focus();
+  };
+  $("blokB").onclick = (e) =>
+    work(e.target, async () => {
+      const say = (t, bad) => {
+        $("blokT").textContent = t;
+        $("blokT").className = bad ? "warn" : "ok";
+      };
+      const list = [...$("blokL").children]
+        .map((r) => {
+          const [who, hari] = [...r.querySelectorAll("select")].map(
+              (s) => s.value,
+            ),
+            [waktu, nama] = [...r.querySelectorAll("input")].map((i) =>
+              i.value.trim(),
+            );
+          return { who, hari, waktu, nama };
+        })
+        .filter((b) => b.who || b.waktu || b.nama);
+      if (list.some((b) => !b.who || !/^\d{1,2}$/.test(b.waktu)))
+        return say(
+          "Pilih nama cikgu dan isi nombor waktu pada setiap baris.",
+          true,
+        );
+      list.forEach((b) => (b.waktu = String(+b.waktu)));
+      const known_ = new Set(guru.rows.map((q) => String(q.waktu))),
+        odd = list.find((b) => !known_.has(b.waktu));
+      if (odd) return say(`Waktu ${odd.waktu} tiada dalam jadual.`, true);
+      say("Sedang simpan…");
+      try {
+        // New ones are kept beside the timetable. One typed in the duty site's "Ubah duty" stays there, and only
+        // Admin Master can take it away.
+        const want = new Set(list.map(blockKey)),
+          drop = new Set(shown0.map(blockKey).filter((k) => !want.has(k))),
+          stays = (l) => l.filter((b) => !drop.has(blockKey(b))),
+          keys = (l) => l.map(blockKey).sort().join("\n");
+        takeSite(await call());
+        const typed = J.blocksOf(site.settings),
+          there = new Set(typed.map(blockKey)),
+          own = guru.never.filter((m) => typeof m === "object"),
+          next = stays(own);
+        next.forEach((b) => there.add(blockKey(b)));
+        list.forEach((b) => {
+          if (there.has(blockKey(b))) return;
+          there.add(blockKey(b));
+          next.push(b);
+        });
+        if (keys(next) !== keys(own))
+          await resend({
+            never: [
+              ...guru.never.filter((m) => typeof m === "string"),
+              ...next,
+            ],
+          });
+        let master = false;
+        if (stays(typed).length !== typed.length) {
+          await publish(
+            (l) => l.slots,
+            (s) => ({
+              ...s,
+              susun_arahan: J.withBlocks(s, stays(J.blocksOf(s))),
+            }),
+          );
+          // without the Admin Master password the Sheet keeps the old one
+          master = J.blocksOf(site.settings).some((b) => drop.has(blockKey(b)));
+        }
+        ready();
+        blockList();
+        const clash = list.flatMap((b) =>
+          J.shut([b], guru.rows, b.who, b.hari).flatMap((t) =>
+            weekly
+              .filter(
+                (s) =>
+                  s.day === b.hari &&
+                  s.categoryId !== "arrival" &&
+                  s.teacherIds.includes(b.who) &&
+                  span(s.time).length > 1 &&
+                  cross(span(s.time), t),
+              )
+              .map(
+                (s) =>
+                  `${byId[b.who].name} masih ada ${DUTY[s.categoryId] || "duty"} ${HARI[J.DAYS.indexOf(b.hari)]} ${s.time}`,
+              ),
+          ),
+        );
+        if (master)
+          return say(
+            "Waktu yang dibuang itu ditetapkan dalam Ubah duty. Keluar, masuk dengan password Admin Master, kemudian buang semula.",
+            true,
+          );
+        say(
+          "Sudah disimpan. Tiada relief atau duty ganti pada waktu itu." +
+            (clash.length
+              ? ` ${clash.join(". ")}. Tukar dalam Ubah duty di website duty.`
+              : ""),
+          clash.length > 0,
+        );
+      } catch (x) {
+        say(x.message, true);
+      }
+    });
   let mark = null; // the ticks on screen, until they are saved
   const nevers = () => {
-    mark = new Set(guru.never);
+    mark = { k: new Set(marked.k), d: new Set(marked.d) };
     neverList();
   };
   const neverList = () => {
     const q = $("cariT").value.toLowerCase(),
-      now = [...mark].filter((i) => byId[i] && !lama.has(i));
+      now = people.filter(
+        (p) => !lama.has(p.id) && (mark.k.has(p.id) || mark.d.has(p.id)),
+      ),
+      word = (p) =>
+        p.out || (mark.k.has(p.id) && mark.d.has(p.id))
+          ? p.name
+          : `${p.name} (${mark.k.has(p.id) ? "relief" : "duty"} sahaja)`;
     $("tetapN").textContent = now.length
-      ? now.map((i) => byId[i].name).join(", ")
+      ? "Jangan bagi: " + now.map(word).join(", ")
       : "Belum ada nama ditanda.";
     $("tetapL").innerHTML = people
       .filter(
@@ -2160,30 +2382,45 @@
       )
       .map(
         (p) =>
-          `<label class="tik"><input type="checkbox" data-i="${esc(p.id)}"${mark.has(p.id) ? " checked" : ""}><span>${esc(p.name)}${p.full === p.name ? "" : `<small>${esc(p.full)}</small>`}</span></label>`,
+          `<div><span>${esc(p.name)}${p.full === p.name ? "" : `<small>${esc(p.full)}</small>`}</span>${[
+            ["k", "relief kelas"],
+            ["d", "duty ganti"],
+          ]
+            .map(([w, t]) =>
+              w === "d" && p.out
+                ? '<small class="kekal">Tiada duty</small>'
+                : `<label><input type="checkbox" data-w="${w}" data-i="${esc(p.id)}" aria-label="Jangan bagi ${t} kepada ${esc(p.name)}"${mark[w].has(p.id) ? " checked" : ""}></label>`,
+            )
+            .join("")}</div>`,
       )
       .join("");
-    $("simpanT").disabled =
-      [...mark].sort().join() === [...guru.never].sort().join();
+    const flat = (m) => J.marksTo(m).sort().join();
+    $("simpanT").disabled = flat(mark) === flat(marked);
   };
   $("cariT").oninput = neverList;
   $("tetapL").onchange = (e) => {
-    const i = e.target.dataset.i;
-    mark[e.target.checked ? "add" : "delete"](i);
+    const { i, w } = e.target.dataset;
+    mark[w][e.target.checked ? "add" : "delete"](i);
+    // someone without duties has one tick only; the other goes with it
+    if (byId[i].out) mark.d[e.target.checked ? "add" : "delete"](i);
     $("sayT").textContent = "";
     neverList();
     const b = [...$("tetapL").querySelectorAll("input")].find(
-      (x) => x.dataset.i === i,
+      (x) => x.dataset.i === i && x.dataset.w === w,
     );
     if (b) b.focus({ preventScroll: true });
   };
   $("simpanT").onclick = (e) =>
     work(e.currentTarget, async () => {
       try {
-        await resend({ never: [...mark] });
+        await resend({
+          never: [
+            ...J.marksTo(mark),
+            ...guru.never.filter((m) => typeof m === "object"),
+          ],
+        });
         ready();
-        $("sayT").textContent =
-          "Sudah disimpan. Nama ini tidak akan dipilih lagi.";
+        $("sayT").textContent = "Sudah disimpan. Kekal setiap hari.";
       } catch (x) {
         $("sayT").textContent = x.message;
       }
