@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="preload" href="bricolage.woff2" as="font" type="font/woff2" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=V45">
+<link rel="stylesheet" href="style.css?v=V46">
 <style>
         body { -webkit-font-smoothing: antialiased; }
         .custom-scrollbar::-webkit-scrollbar { width: 6px; }
@@ -79,27 +79,27 @@ const p=el.querySelector('p');p.innerHTML=[...p.textContent].map((c,i)=>`<span s
 el.querySelector('.percik').innerHTML=Array.from({length:11},(_,i)=>{const a=i/11*6.28+.3,d=70+(i*47%90);return`<i style="--s:${8+i*5%15}px;--x:${Math.cos(a)*d|0}px;--y:${Math.sin(a)*d*.8|0}px"></i>`}).join('');
 const t0=performance.now();let gone=0;
 const leave=()=>{if(gone)return;gone=1;
-const l=document.querySelector('header img'),b=l&&l.getBoundingClientRect(),x=b?b.left+b.width/2:innerWidth/2,y=b?b.top+b.height/2:0;
+const l=document.querySelector('header img,.dm-selenggara .logo'),b=l&&l.getBoundingClientRect(),x=b?b.left+b.width/2:innerWidth/2,y=b?b.top+b.height/2:0;
 window.Gerak&&Gerak.mula();
 const a=el.animate([{clipPath:`circle(150vmax at ${x}px ${y}px)`},{clipPath:`circle(0px at ${x}px ${y}px)`}],{duration:850,easing:'cubic-bezier(.65,0,.2,1)',fill:'forwards'});
 el.querySelector('.isi').animate([{opacity:1},{opacity:0,transform:'scale(.86)'}],{duration:320,easing:'ease-in',fill:'forwards'});
 a.finished.then(end,end)};
-const look=()=>{const t=performance.now()-t0;if(t>4500||(t>1750&&document.querySelector('.dm-tbl,.dm-cuti')))leave();else setTimeout(look,60)};look();
+const look=()=>{const t=performance.now()-t0;if(t>4500||(t>1750&&document.querySelector('.dm-tbl,.dm-cuti,.dm-selenggara')))leave();else setTimeout(look,60)};look();
 })()
 </script>
 <div id="root"></div>
-<script src="config.js?v=V45"></script>
+<script src="config.js?v=V46"></script>
 <script src="react.production.min.js"></script>
 <script src="react-dom.production.min.js"></script>
 <script src="html2canvas.min.js"></script>
 <script src="jspdf.umd.min.js"></script>
-<script src="nama.js?v=V45"></script>
-<script src="masa.js?v=V45"></script>
-<script src="jadual.js?v=V45"></script>
-<script src="giliran.js?v=V45"></script>
-<script src="susun.js?v=V45"></script>
-<script src="gerak.js?v=V45"></script>
-<script src="agih.js?v=V45"></script>
-<script src="app.js?v=V45"></script>
+<script src="nama.js?v=V46"></script>
+<script src="masa.js?v=V46"></script>
+<script src="jadual.js?v=V46"></script>
+<script src="giliran.js?v=V46"></script>
+<script src="susun.js?v=V46"></script>
+<script src="gerak.js?v=V46"></script>
+<script src="agih.js?v=V46"></script>
+<script src="app.js?v=V46"></script>
 </body>
 </html>

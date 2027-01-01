@@ -4620,3 +4620,43 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 .dm-ubah details.baru{margin-top:14px;padding:4px 16px;border:1px solid #e4e4e7;border-radius:14px}.dm-ubah details.baru[open]{padding-bottom:12px}.dm-ubah summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font:700 14px/1.3 Figtree,sans-serif}.dm-ubah details p{font-size:14px;line-height:1.5;padding:6px 0;border-top:1px solid #f4f4f5}
 .dm-ubah table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}.dm-ubah th,.dm-ubah td{padding:8px 6px;border-top:1px solid #f4f4f5;text-align:right}.dm-ubah th:first-child{text-align:left}.dm-ubah thead th{font-size:12.5px;color:#52525b;border:0}.dm-ubah .beza{background:#eff6ff}.dm-ubah .hasil{scroll-margin-top:90px}
 @media(max-width:719px){.dm-ubah .orang{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== Maintenance page: a drop of ink lands on the logo every few seconds, the ring of words keeps turning ===== */
+.dm-selenggara{position:relative;isolation:isolate;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--ink);color:#fff;text-align:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom))}
+.dm-selenggara>canvas{z-index:-1}
+.dm-selenggara .tengah{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.dm-selenggara .pentas{--d:clamp(190px,min(56vw,38vh),320px);position:relative;width:var(--d);height:var(--d);margin:24px 0 clamp(36px,7vh,64px)}
+.dm-selenggara .logo{position:absolute;inset:0;border-radius:50%;background:#fff;box-shadow:0 24px 60px #020a1880;animation:sl-masuk 1s var(--spring) backwards,sl-tekan 5s 1.4s infinite}
+.dm-selenggara .logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.dm-selenggara .gelang{transform:scale(1.07);animation:sl-pusing 36s linear infinite}
+.dm-selenggara .pusat{clip-path:circle(32.2%);transform:scale(1.07)}
+.dm-selenggara .logo:not(.utuh) .gelang{-webkit-mask:radial-gradient(closest-side,#0000 64%,#000 64.6%);mask:radial-gradient(closest-side,#0000 64%,#000 64.6%)}
+.dm-selenggara .utuh{border-radius:24%;background:none;box-shadow:none}.dm-selenggara .utuh .gelang{transform:none;animation:none}
+.dm-selenggara .riak{position:absolute;inset:0;border-radius:50%;border:2px solid #f9cd23;opacity:0;animation:sl-riak 5s calc(1.4s + var(--i)*.22s) infinite}
+.dm-selenggara .riak:nth-child(2){border-color:#5aa9f5}
+.dm-selenggara .titis{position:absolute;left:50%;top:0;width:26px;height:26px;margin:-13px;border-radius:3px 50% 50% 50%;background:var(--sun);opacity:0;animation:sl-titis 5s 1.4s infinite}
+.dm-selenggara h1,.dm-selenggara p,.dm-selenggara .bawah{position:relative}
+.dm-selenggara h1{max-width:14ch;font:800 clamp(32px,7.5vw,56px)/1.05 Bricolage,Figtree,sans-serif;letter-spacing:-.035em;text-wrap:balance}
+.dm-selenggara p{max-width:38ch;margin-top:16px;font:500 16px/1.55 Figtree,sans-serif;color:#d3e2f4;text-wrap:pretty}
+.dm-selenggara .bawah{display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:28px}
+.dm-selenggara .bawah button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 24px;border-radius:14px;font:700 16px/1 Figtree,sans-serif;background:var(--sun);color:var(--ink)}
+.dm-selenggara .bawah button.admin{background:#ffffff1f;color:#fff}.dm-selenggara .bawah button.admin:hover{background:#ffffff33}
+.dm-selenggara .bawah button:disabled{opacity:.6}
+.dm-selenggara .bawah button:focus-visible,.dm-selenggara input:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.dm-selenggara form{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;width:min(380px,100%);animation:naik .5s var(--out)}
+.dm-selenggara input{flex:1 1 180px;min-width:0;min-height:48px;padding:0 16px;border:0;border-radius:14px;background:#fff;color:var(--ink);font:600 16px/1 Figtree,sans-serif}.dm-selenggara input::placeholder{color:#5b6b80}
+.dm-selenggara em{flex-basis:100%;font:600 15px/1.4 Figtree,sans-serif;color:#ffd9d4}
+.dm-selenggara small{font:500 13px/1.4 Figtree,sans-serif;color:#b6cae2}
+@keyframes sl-masuk{from{opacity:0;transform:scale(.3)}}
+@keyframes sl-pusing{from{transform:scale(1.07) rotate(0)}to{transform:scale(1.07) rotate(360deg)}}
+@keyframes sl-titis{0%{opacity:0;transform:translateY(-34vh) rotate(45deg);animation-timing-function:cubic-bezier(.5,0,.9,.5)}3%{opacity:1}11%{opacity:1;transform:translateY(0) rotate(45deg)}13%,100%{opacity:0;transform:translateY(6px) rotate(45deg) scale(1.8,.4)}}
+@keyframes sl-tekan{0%,10.5%{transform:none;animation-timing-function:ease-out}14%{transform:translateY(9px) scale(1.035,.95);animation-timing-function:ease-in-out}20%{transform:translateY(-7px) scale(.985,1.02);animation-timing-function:ease-in-out}27%{transform:translateY(2px) scale(1.006,.996);animation-timing-function:ease-in-out}34%,100%{transform:none}}
+@keyframes sl-riak{0%,11%{opacity:0;transform:none;animation-timing-function:cubic-bezier(.16,.8,.3,1)}12%{opacity:.9}52%,100%{opacity:0;transform:scale(2.1)}}
+@media(prefers-reduced-motion:reduce){.dm-selenggara *{animation:none!important}}
+/* its switch in Tetapan, and the reminder on every admin page */
+.dm-tutup{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center}.dm-tutup div{display:contents}.dm-tutup h3{margin:0}.dm-tutup p{grid-area:2/1/3/-1}.dm-tutup button{grid-area:1/2}.dm-tutup small{grid-column:1/-1;font-size:14px;line-height:1.5;color:#52525b}
+.dm-tutup.hidup{background:#fff6d1;border-color:#e7bf2a}
+.dm-tutup button{width:72px;height:44px;padding:5px;border-radius:22px;background:#8794a6}.dm-tutup button i{display:block;width:34px;height:34px;border-radius:50%;background:#fff;transition:transform .5s var(--spring)}
+.dm-tutup button[aria-checked=true]{background:var(--blue)}.dm-tutup button[aria-checked=true] i{transform:translateX(28px)}.dm-tutup button:disabled{opacity:.55}
+.dm-tutup-nota{padding:14px 18px;border-radius:16px;background:var(--sun);color:var(--ink);font:600 15px/1.45 Figtree,sans-serif}
+@media(max-width:719px){.dm-tutup{padding:18px;column-gap:10px}.dm-tutup h3{font-size:19px}.dm-tutup button{width:60px;padding:5px}.dm-tutup button[aria-checked=true] i{transform:translateX(16px)}}
