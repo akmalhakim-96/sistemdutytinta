@@ -281,7 +281,16 @@ window.JadualGuru = (() => {
     )
       .sort((a, b) => b.size - a.size)
       .map((t) => t.s.replace(/^(teacher|guru|cikgu)\s*:\s*/i, ""));
+    // the school's name under the teacher's, and the line at the foot with the date
+    const high = T.filter((t) => t.y > heads[0].y + 6),
+      big = Math.max(...high.map((t) => t.size)),
+      made = T.find(
+        (t) =>
+          t.y < area[area.length - 1].lo + 2 && /generated|dijana/i.test(t.s),
+      );
     return {
+      school: high.filter((t) => t.size < big * 0.6 && !/^\d{1,2}$/.test(t.s)),
+      made: made ? T.filter((t) => Math.abs(t.y - made.y) < 1) : [],
       cells,
       heads,
       area,
@@ -511,6 +520,32 @@ window.JadualGuru = (() => {
     ),
     j: hash(JSON.stringify(lessonsOf(id, rows))),
   });
+  // Every download of the timetables has a number: V1, V1.1, V1.2; a new timetable starts V2.
+  // It is kept with the "given" mark of each teacher in the Sheet, so every device counts on from the same one.
+  const nextVersion = (email, rows) => {
+    const f = hash(
+        rows
+          .map((r) => [r.nama, r.hari, r.mula, r.subjek, r.kelas, r.bilik])
+          .sort()
+          .join("|"),
+      ),
+      last = email
+        .flatMap((e) => {
+          try {
+            const q = JSON.parse(e.rekod);
+            return Array.isArray(q.v) ? [q] : [];
+          } catch {
+            return [];
+          }
+        })
+        .sort((a, b) => b.v[0] - a.v[0] || b.v[1] - a.v[1])[0],
+      v = !last
+        ? [1, 0]
+        : last.f === f
+          ? [last.v[0], last.v[1] + 1]
+          : [last.v[0] + 1, 0];
+    return { v, f, name: "V" + v[0] + (v[1] ? "." + v[1] : "") };
+  };
   const hash = (s) => {
     let n = 5381;
     for (let i = 0; i < s.length; i++) n = ((n * 33) ^ s.charCodeAt(i)) >>> 0;
@@ -526,7 +561,7 @@ window.JadualGuru = (() => {
   };
 
   // ---- Drawing. A page is a list of shapes in mm on A4 landscape, used for both the PDF and the preview ----
-  const page = (doc, { name, id, slots, rows, date }) => {
+  const page = (doc, { name, id, slots, rows, date, versi }) => {
     const ops = [],
       rect = (x, y, w, ht, fill, line) =>
         ops.push({ x, y, w, h: ht, fill, line }),
@@ -601,7 +636,7 @@ window.JadualGuru = (() => {
     text(name, 10, 19, 22, { bold: true });
     text("Jadual waktu dan duty", 10, 26, 11, { color: "#52525b" });
     text("Sekolah Tinta", 287, 19, 12, { bold: true, align: "right" });
-    text("Dikemas kini " + date, 287, 26, 10, {
+    text("Dikemas kini " + date + (versi ? " " + versi : ""), 287, 26, 10, {
       color: "#52525b",
       align: "right",
     });
@@ -796,6 +831,7 @@ window.JadualGuru = (() => {
 
   // ---- The school's own page, untouched, with the duties put in ----
   // The PDF is kept in the Sheet as text, in rows of the timetable tab, so that it can be used again whenever a duty changes
+  const SCHOOL = "Sekolah Tinta";
   const PIECE = 45000,
     through = async (bytes, stream) =>
       new Uint8Array(
@@ -910,6 +946,69 @@ window.JadualGuru = (() => {
     }
     return { bytes: await out.save(), pages: all };
   };
+  // Take words off a page: out of the page's own drawing where they can be told apart, and under white where not.
+  // -> the words that went with them, to be written again
+  const wipe = (L, pg, words, all) => {
+    const ctx = pg.doc.context,
+      c = pg.node.Contents(),
+      list = !c
+        ? []
+        : c instanceof L.PDFArray
+          ? c.asArray().map((r) => ctx.lookup(r))
+          : [c],
+      near = (a, b) => Math.abs(a - b) < 1,
+      gone = new Set();
+    try {
+      let m = null;
+      const made = list.map((s) => {
+        const raw = L.decodePDFRawStream(s).decode();
+        let t = "";
+        for (let i = 0; i < raw.length; i += 32768)
+          t += String.fromCharCode(...raw.subarray(i, i + 32768));
+        const n = "(-?[\\d.]+)\\s+";
+        m ||= (
+          new RegExp(`^[\\sq]*${n.repeat(6)}cm`).exec(t) || [
+            0, 1, 0, 0, 1, 0, 0,
+          ]
+        )
+          .slice(1, 7)
+          .map(Number);
+        t = t.replace(/\bBT\b[\s\S]*?\bET\b/g, (b) => {
+          const at = [...b.matchAll(new RegExp(n.repeat(6) + "Tm", "g"))];
+          if (at.length !== 1) return b;
+          const e = +at[0][5],
+            f = +at[0][6],
+            x = m[0] * e + m[2] * f + m[4],
+            y = m[1] * e + m[3] * f + m[5];
+          if (!words.some((w) => near(w.x, x) && near(w.y, y))) return b;
+          // one piece of text may hold everything on that line
+          all
+            .filter((w) => near(w.y, y) && w.x > x - 1)
+            .forEach((w) => gone.add(w));
+          return "";
+        });
+        return Uint8Array.from(t, (q) => q.charCodeAt(0));
+      });
+      if (gone.size)
+        pg.node.set(
+          L.PDFName.of("Contents"),
+          ctx.obj(made.map((b) => ctx.register(ctx.flateStream(b)))),
+        );
+    } catch (e) {
+      console.error(e);
+      gone.clear();
+    }
+    for (const w of words)
+      if (!gone.has(w))
+        pg.drawRectangle({
+          x: w.x - 1,
+          y: w.y - w.size * 0.24,
+          width: w.w + 2,
+          height: w.size * 1.1,
+          color: L.rgb(1, 1, 1),
+        });
+    return [...gone].filter((w) => !words.includes(w));
+  };
   const EXTRA = 64; // width of the column for duties after the last period
   const stamp = async (people, o) => {
     const [bytes, lib, L] = await Promise.all([
@@ -928,9 +1027,6 @@ window.JadualGuru = (() => {
     out.setTitle(
       people.length === 1 ? `Jadual ${people[0].name}` : "Jadual guru",
     );
-    const every = o.slots
-      .filter((s) => DUTY[s.categoryId])
-      .map((s) => ({ jenis: DUTY[s.categoryId], t: span(s.time) }));
     // the teachers' own pages are copied in one go, so that what they share is kept once
     const mine = people.filter((t) => o.file.pages[t.id]),
       copies = await out.copyPages(
@@ -948,6 +1044,34 @@ window.JadualGuru = (() => {
       const pg = out.addPage(copies[mine.indexOf(t)]),
         g = await readPage(lib, await seen.getPage(o.file.pages[t.id]));
       const lines = await uprights(lib, await seen.getPage(o.file.pages[t.id]));
+      // the file says another school's name: this is Sekolah Tinta. The date at the foot becomes that of this download.
+      {
+        const write = (s, w) =>
+            pg.drawText(s, {
+              x: w.x,
+              y: w.y,
+              size: w.size,
+              font,
+              color: black,
+            }),
+          date = o.versi ? g.made.slice(0, 1) : [],
+          off = [...g.school, ...date];
+        if (off.length)
+          wipe(L, pg, off, [...g.school, ...g.made]).forEach((w) =>
+            write(w.s, w),
+          );
+        if (g.school[0]) write(SCHOOL, g.school[0]);
+        if (date[0])
+          write(`Timetable generated: ${o.date}   ${o.versi}`, date[0]);
+        else if (o.versi)
+          pg.drawText(`Timetable generated: ${o.date}   ${o.versi}`, {
+            x: 12,
+            y: 8,
+            size: 9,
+            font,
+            color: black,
+          });
+      }
       const put = (parts, x, y, w, ht, color) => {
         // parts: [text, size, bold], shrunk together until they fit
         let L2;
@@ -985,7 +1109,8 @@ window.JadualGuru = (() => {
         last = g.heads[g.heads.length - 1],
         until = last.t && last.t[1],
         out_ = (q) => from === null || !q || q[0] >= until || q[1] <= from,
-        far = every.filter((q) => out_(q.t));
+        // only on the page of a teacher who has such a duty
+        far = dutiesOf(t.id, o.slots).filter((q) => out_(q.t));
       // sides of the period columns
       const mid = g.heads.slice(1).map((k, i) => (k.cx + g.heads[i].cx) / 2),
         half = (mid[0] - g.heads[0].cx) | 0,
@@ -1033,7 +1158,8 @@ window.JadualGuru = (() => {
         );
         if (when)
           put([[when, 6.5]], end + 2, g.heads[0].y - 2.5, EXTRA - 4, 9, black);
-        put([[`Duty: ${o.date}`, 8]], end, foot - 11, EXTRA, 10, black);
+        if (!o.versi)
+          put([[`Duty: ${o.date}`, 8]], end, foot - 11, EXTRA, 10, black);
       }
       for (const a of g.area) {
         const list = dutiesOf(t.id, o.slots).filter((q) => q.hari === a.hari),
@@ -1237,6 +1363,7 @@ window.JadualGuru = (() => {
     lessonsOf,
     clashes,
     recordOf,
+    nextVersion,
     makePdf,
     base64,
     pack,

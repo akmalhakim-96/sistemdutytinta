@@ -1716,6 +1716,15 @@
         .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
         .join("");
     $("siapa").value = names.has(was) ? was : "";
+    $("turun").hidden = !names.size;
+    const had = $("turunS").value,
+      all = inTable();
+    $("turunS").innerHTML =
+      `<option value="">Semua cikgu (${all.length})</option>` +
+      all
+        .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+        .join("");
+    $("turunS").value = all.some((p) => p.id === had) ? had : "";
     week();
   };
   const week = () => {
@@ -1736,6 +1745,69 @@
           .join("")}</tbody></table>`;
   };
   $("siapa").onchange = week;
+  // Everyone with a timetable, also one whose page in the file has no lessons
+  const inTable = () => {
+    const names = new Set(guru.rows.map((q) => q.who)),
+      pages = (guru.file && guru.file.pages) || {};
+    return [
+      ...people.filter((p) => names.has(p.id) || pages[p.id]),
+      ...Object.keys(pages)
+        .filter((i) => i.startsWith("n:") && !byId[i])
+        .map((id) => ({ id, name: plain(id.slice(2)), out: true })),
+    ];
+  };
+  // The school's own timetable with the published duties in it
+  $("turunB").onclick = (e) =>
+    work(e.target, async () => {
+      const tell = (t, bad) => {
+        $("turunT").textContent = t;
+        $("turunT").className = bad ? "warn" : "ok";
+      };
+      tell("Sedang masukkan duty ke dalam jadual…");
+      try {
+        takeSite(await call());
+        const one = $("turunS").value,
+          pages = (guru.file && guru.file.pages) || {},
+          list = inTable()
+            .filter((p) => !one || p.id === one)
+            // in the order of the school's own file
+            .sort((a, b) => (pages[a.id] || 999) - (pages[b.id] || 999)),
+          { email } = await post("tandaDiberi", { rekod: {} }),
+          ver = J.nextVersion(email, guru.rows),
+          [y, m, d] = today().split("-").map(Number),
+          bytes = await J.makePdf(list, {
+            slots: weekly,
+            rows: guru.rows,
+            file: guru.file,
+            date: `${d}/${m}/${y}`,
+            versi: ver.name,
+          }),
+          rekod = {};
+        // kept with the teachers' "given" marks, which the duty site shows too
+        for (const p of list)
+          if (!p.out)
+            rekod[p.id] = {
+              rekod: JSON.stringify({
+                ...J.recordOf(p.id, weekly, guru.rows),
+                v: ver.v,
+                f: ver.f,
+              }),
+            };
+        await post("tandaDiberi", { cara: "Muat turun", rekod });
+        download(
+          new File(
+            [bytes],
+            `Jadual dan duty ${one ? list[0].name : "semua cikgu"} ${ver.name}.pdf`,
+            { type: "application/pdf" },
+          ),
+        );
+        tell(
+          `${ver.name} sudah dimuat turun: ${one ? list[0].name : list.length + " cikgu"}. Cari dalam Downloads.`,
+        );
+      } catch (x) {
+        tell(x.message, true);
+      }
+    });
   const tell = (t, bad) =>
     ($("baru").innerHTML =
       `<div class="${bad ? "warn" : "ok"}" role="status">${esc(t)}</div>`);

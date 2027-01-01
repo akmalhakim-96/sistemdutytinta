@@ -1641,6 +1641,9 @@ td small {
   text-align: center;
   font-weight: 600;
 }
+#turunB {
+  margin-top: 12px;
+}
 #lihat table {
   margin-top: 16px;
   border-collapse: separate;

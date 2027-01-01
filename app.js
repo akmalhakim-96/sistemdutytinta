@@ -5772,7 +5772,13 @@
         .sort((a, b) => rank[a.state] - rank[b.state]);
     const opt = { slots, rows, date: today, file: data && data.file };
     const fileOf = (t) => `Jadual ${t.name.replace(/[^\w ()-]/g, "")}.pdf`;
-    const mark = async (people, how) => {
+    // the number of this copy, asked from the Sheet so that two devices do not give the same one
+    const version = async () =>
+      J.nextVersion(
+        (await call({ aksi: "tandaDiberi", token, rekod: {} })).email,
+        rows,
+      );
+    const mark = async (people, how, ver) => {
       const before = Object.fromEntries(
         people.map((q) => [
           q.t.id,
@@ -5786,7 +5792,10 @@
         token,
         cara: how,
         rekod: Object.fromEntries(
-          people.map((q) => [q.t.id, { rekod: JSON.stringify(q.rec) }]),
+          people.map((q) => [
+            q.t.id,
+            { rekod: JSON.stringify({ ...q.rec, v: ver.v, f: ver.f }) },
+          ]),
         ),
       });
       guruSet(r);
@@ -5794,20 +5803,22 @@
     };
     const download = (people, file) =>
       work("pdf", async () => {
-        const bytes = await J.makePdf(
+        const ver = await version(),
+          bytes = await J.makePdf(
             people.map((q) => q.t),
-            opt,
+            { ...opt, versi: ver.name },
           ),
           a = document.createElement("a");
         a.href = URL.createObjectURL(
           new Blob([bytes], { type: "application/pdf" }),
         );
-        a.download = file;
+        a.download = file.replace(/\.pdf$/, ` ${ver.name}.pdf`);
+        // numbered first: a file without its number in the Sheet would have a twin
+        const before = await mark(people, "Muat turun", ver);
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-        const before = await mark(people, "Muat turun");
         setNote({
-          text: `${people.length === 1 ? people[0].t.name : people.length + " jadual"} sudah dimuat turun dan ditanda sudah diberi.`,
+          text: `${people.length === 1 ? people[0].t.name : people.length + " jadual"} sudah dimuat turun (${ver.name}) dan ditanda sudah diberi.`,
           undo: before,
         });
       });
@@ -5835,7 +5846,8 @@
       )
         return;
       await work("mail", async () => {
-        const bad = [];
+        const bad = [],
+          ver = await version();
         let sent = 0;
         for (const q of to) {
           setBusy(
@@ -5847,8 +5859,10 @@
               token,
               id: q.t.id,
               fail: fileOf(q.t),
-              rekod: JSON.stringify(q.rec),
-              pdf: J.base64(await J.makePdf([q.t], opt)),
+              rekod: JSON.stringify({ ...q.rec, v: ver.v, f: ver.f }),
+              pdf: J.base64(
+                await J.makePdf([q.t], { ...opt, versi: ver.name }),
+              ),
               teks: [
                 `Salam ${q.t.name},`,
                 "",
