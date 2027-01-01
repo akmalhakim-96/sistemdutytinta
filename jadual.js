@@ -552,6 +552,14 @@ window.JadualGuru = (() => {
     for (let i = 0; i < s.length; i++) n = ((n * 33) ^ s.charCodeAt(i)) >>> 0;
     return n.toString(36);
   };
+  // The names on the duty list who are not in the timetable of the whole school: they have left, or are not in it yet.
+  // Nobody is, while the timetable holds only some of the teachers.
+  const notInTable = (teachers, rows, file) => {
+    const has = new Set(rows.map((q) => q.id));
+    Object.keys((file && file.pages) || {}).forEach((i) => has.add(i));
+    const off = teachers.filter((t) => !has.has(t.id)).map((t) => t.id);
+    return new Set(off.length * 2 < teachers.length ? off : []);
+  };
   const periodsOf = (rows) => {
     const m = new Map();
     rows.forEach((r) => {
@@ -1439,6 +1447,7 @@ window.JadualGuru = (() => {
     clashes,
     recordOf,
     nextVersion,
+    notInTable,
     makePdf,
     base64,
     pack,

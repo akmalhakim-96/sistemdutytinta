@@ -70,6 +70,7 @@
     isExtra = (s) => String(s.id).startsWith("ganti|");
   let people = [], // { id, name, full, man, out }: `out` for someone who is only in the timetable
     byId = {},
+    lama = new Set(), // on the duty list, but not in the timetable of the whole school
     weekly = [],
     plan = {},
     cuti = {},
@@ -141,6 +142,7 @@
         .map((id) => ({ id, name: short[id], full: full[id], out: true })),
     ].sort((a, b) => bare(a.name).localeCompare(bare(b.name)));
     byId = Object.fromEntries(people.map((p) => [p.id, p]));
+    lama = J.notInTable(site.teachers, guru.rows, guru.file);
     const seen = {};
     guru.rows.forEach((q) => {
       const c = (seen[q.mula] = seen[q.mula] || {});
@@ -725,7 +727,7 @@
       )
       .sort((a, b) => byName(a, b) || a.t[0] - b.t[0]);
     // Marked for good as never given relief. A day that is over keeps what was done.
-    const never = new Set(date < today() ? [] : guru.never);
+    const never = new Set(date < today() ? [] : [...guru.never, ...lama]);
     const free = (r) =>
       people
         .filter(
@@ -1022,6 +1024,7 @@
         (p) =>
           (!out.away.has(p.id) ||
             out.got.some((g) => g.i === p.id && g.part)) &&
+          !lama.has(p.id) &&
           !p.post,
       )
       .sort((a, b) => out.nk[a.id] - out.nk[b.id])
@@ -1037,7 +1040,10 @@
     const q = $("find").value.toLowerCase();
     $("list").innerHTML = people
       .filter(
-        (p) => !p.post && (p.name + " " + p.full).toLowerCase().includes(q),
+        (p) =>
+          !p.post &&
+          !lama.has(p.id) &&
+          (p.name + " " + p.full).toLowerCase().includes(q),
       )
       .map(
         (p) =>
@@ -1704,11 +1710,13 @@
     $("ada").textContent = names.size
       ? `Sekarang ada jadual ${names.size} cikgu, ${guru.rows.length} waktu kelas seminggu.`
       : "Belum ada jadual cikgu dalam Google Sheet.";
-    const none = people.filter((p) => !p.post && !names.has(p.id));
+    const pages = (guru.file && guru.file.pages) || {},
+      none = people.filter((p) => !p.post && !names.has(p.id) && !pages[p.id]);
     $("semak").hidden = !names.size;
     $("tiada").hidden = !names.size || !none.length;
-    $("tiada").textContent =
-      `Belum ada jadual: ${none.map((p) => p.name).join(", ")}. Sistem anggap mereka tiada kelas, jadi mereka didahulukan untuk relief.`;
+    $("tiada").textContent = lama.size
+      ? `Tiada dalam jadual ini: ${none.map((p) => p.name).join(", ")}. Mereka tidak akan diberi relief. Nama mereka masih ada dalam senarai Duty Master.`
+      : `Belum ada jadual: ${none.map((p) => p.name).join(", ")}. Sistem anggap mereka tiada kelas, jadi mereka didahulukan untuk relief.`;
     const was = $("siapa").value;
     $("siapa").innerHTML =
       '<option value="">Pilih nama cikgu</option>' +
@@ -2137,13 +2145,16 @@
   };
   const neverList = () => {
     const q = $("cariT").value.toLowerCase(),
-      now = [...mark].filter((i) => byId[i]);
+      now = [...mark].filter((i) => byId[i] && !lama.has(i));
     $("tetapN").textContent = now.length
       ? now.map((i) => byId[i].name).join(", ")
       : "Belum ada nama ditanda.";
     $("tetapL").innerHTML = people
       .filter(
-        (p) => !p.post && (p.name + " " + p.full).toLowerCase().includes(q),
+        (p) =>
+          !p.post &&
+          !lama.has(p.id) &&
+          (p.name + " " + p.full).toLowerCase().includes(q),
       )
       .map(
         (p) =>
@@ -2441,7 +2452,7 @@
     $("add").innerHTML =
       '<option value="">Pilih nama cikgu</option>' +
       people
-        .filter((p) => !p.post)
+        .filter((p) => !p.post && !lama.has(p.id))
         .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
         .join("");
     jadual();

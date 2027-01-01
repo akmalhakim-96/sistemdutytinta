@@ -2454,7 +2454,11 @@
     const turnText = (i, o) =>
       (owes(i) > 0 ? `baki ${owes(i)}, ` : "") +
       (o[0] ? `sudah ganti ${o[0]} kali minggu itu` : "belum ganti minggu itu");
-    const never = new Set((G && G.never) || []);
+    // also those who are not in the new timetable
+    const never = new Set([
+      ...((G && G.never) || []),
+      ...J.notInTable(teachers, table, G && G.file),
+    ]);
     const rota = teachers
       .filter((t) => !/\(/.test(t.name))
       .map((t) => t.id)
