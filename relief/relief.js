@@ -292,7 +292,15 @@
       (k) => w.join() === k.s.join() || w.join() === k.f.join(),
       (k) => w.every((x) => k.s.includes(x) || k.f.includes(x)),
       (k) => w[0].length > 2 && k.s[0] === w[0],
-      (k) => w.every((x) => x.length > 2 && k.f.some((y) => y.startsWith(x))),
+      // the start of a name, or what follows Nur or Nor written as one word with it
+      (k) =>
+        w.every(
+          (x) =>
+            x.length > 2 &&
+            k.f.some(
+              (y) => y.startsWith(x) || y.replace(/^(nur|nor)/, "") === x,
+            ),
+        ),
     ]) {
       const l = by(f);
       if (l.length) return { l, sure: l.length === 1 };

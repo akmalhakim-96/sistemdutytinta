@@ -1955,6 +1955,7 @@
           words: (n.match(/[A-Za-z']+/g) || []).map((w) =>
             sound(w).replace(/^(nur|nor)(?=.{3})/, ""),
           ),
+          said: (n.match(/[A-Za-z']+/g) || []).map(sound),
         }),
       );
     const found = [],
@@ -2010,7 +2011,10 @@
         const inTable = extra.filter((q) =>
           q.words.includes(w[0].replace(/^(nur|nor)(?=.{3})/, "")),
         );
-        if (inTable.length === 1) who = inTable[0].id;
+        if (inTable.length === 1) {
+          who = inTable[0].id;
+          sure = inTable[0].said.includes(w[0]); // "Xxxx" for "Norxxxx" is to be checked
+        }
         else {
           const near = people
             .filter((q) => w[0].length > 2 && q.key.startsWith(w[0]))

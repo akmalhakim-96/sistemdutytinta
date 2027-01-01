@@ -38,9 +38,10 @@ window.Nama = (() => {
     if (!w.length || w[0].length < 3) return [];
     const fit = (k) => {
       const one = (x, extra) => {
-        // the end of a longer form of the same name: "xxxabcd" for "Abcd"
-        if (x.length > 3 && w[0].length > x.length && w[0].endsWith(x))
-          return 0.05 + extra;
+        // the same end, "xxxabcd" for "Abcd" or "Norabcd": as near as one letter wrong, so that two are asked about
+        const end = x.replace(/^(nur|nor)/, "");
+        if (end.length > 3 && w[0].length > end.length && w[0].endsWith(end))
+          return 0.1 + extra;
         const d = dist(w[0], x),
           r = d / Math.max(w[0].length, x.length);
         return x.length > 2 && r <= 0.34 && (d <= 1 || x[0] === w[0][0])
@@ -194,10 +195,7 @@ window.Nama = (() => {
           : /^(ustazah|ustzh)/i.test(said[0])
             ? "Ustzh"
             : "Ust",
-      // "Norxxxx" and "Nurxxxx" with four letters after it: known by those four
-      up = l.map((x) =>
-        x.replace(/^(nur|nor)(?=[a-z]{4}$)/i, "").toUpperCase(),
-      );
+      up = l.map((x) => x.toUpperCase());
     let name = `${t} ${up[0]}`;
     for (let i = 1; taken.has(name) && i < up.length; i++) name += " " + up[i];
     return name;
