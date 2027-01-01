@@ -32,7 +32,8 @@
       return { ...s, date, teacherIds: id ? [id] : [], off: cuti[date] };
     });
   };
-  const hasDuty = (slots) => {
+  // 0 when the day is free, 1 with another duty, 3 when `heavy` says there are too many lessons
+  const hasDuty = (slots, heavy) => {
     const on = new Set(
       slots
         // the Friday turns are done by everyone, so they do not keep anyone from Arrival
@@ -42,7 +43,8 @@
         )
         .flatMap((s) => s.teacherIds.map((i) => i + s.day)),
     );
-    return (id, date) => on.has(id + dayName(date));
+    return (id, date) =>
+      heavy && heavy(id, dayName(date)) ? 3 : +on.has(id + dayName(date));
   };
 
   // Cheapest way to give each row its own column (Hungarian method); there are at least as many columns as rows
@@ -94,9 +96,9 @@
 
   // Give out the turns from `from` to `to`. Everyone has one turn before anyone has the next, as far as possible on a
   // day without another duty and well after their last turn. Days before `from` stay as they are and are counted.
-  const make = ({ plan, cuti, from, to, slots, teachers }) => {
+  const make = ({ plan, cuti, from, to, slots, teachers, heavy }) => {
     const out = {},
-      busy = hasDuty(slots),
+      busy = hasDuty(slots, heavy),
       count = {},
       last = {},
       days = {},
@@ -129,7 +131,7 @@
           pool.map((t) => {
             const gap = last[t.id] ? apart(d, last[t.id]) : 99;
             return (
-              (busy(t.id, d) ? 1000 : 0) +
+              busy(t.id, d) * 1000 +
               (gap ? Math.max(0, 14 - gap) * 40 : 1e6) +
               // a post that has no name yet comes late in the round
               (/\(/.test(t.name) ? (now.length - n) * 3 : 0) +
@@ -188,7 +190,7 @@
           who.map((i, c) => {
             const gap = Math.min(99, ...others[c].map((e) => apart(d, e)));
             return (
-              (busy(i, d) ? 1000 : 0) +
+              busy(i, d) * 1000 +
               (gap ? Math.max(0, 10 - gap) * 60 : 1e6) +
               Math.abs(n - c) * 2
             );
@@ -254,9 +256,9 @@
 
   // Keep the turns right after teachers or duties change: empty places from today on are filled, someone new gets a fair
   // share, and after `after` nobody has Arrival on a day with another duty. Everything else stays as it is.
-  const tidy = (plan, { slots, teachers, today, after }) => {
+  const tidy = (plan, { slots, teachers, today, after, heavy }) => {
     if (!daysOf(plan).length || !teachers.length) return plan;
-    const busy = hasDuty(slots),
+    const busy = hasDuty(slots, heavy),
       known = new Set(teachers.map((t) => t.id)),
       out = {},
       days = daysOf(plan),
@@ -291,7 +293,7 @@
         if (i) return;
         const cost = (t) =>
             total[t.id] * 100 +
-            (busy(t.id, d) ? 1000 : 0) +
+            busy(t.id, d) * 1000 +
             Math.max(0, 7 - gap(t.id, d)) * 200,
           t = teachers
             .filter((q) => !out[d].includes(q.id))
