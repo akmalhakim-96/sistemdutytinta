@@ -136,7 +136,7 @@
         name: t.name,
         full: full[t.id] || t.name,
         man: /^(sir|ust|ustaz)\b/i.test(t.name.trim()),
-        post: /\(/.test(t.name), // a post without a person yet
+        post: /\(/.test(t.name) && !full[t.id], // a post without a person yet
       })),
       ...Object.keys(full)
         .filter((i) => i.startsWith("n:"))
@@ -1852,6 +1852,7 @@
       const { map, guess } = matchAll(
         [...new Set(r.names.concat(r.rows.map((q) => q.nama)))],
         site.teachers,
+        Object.fromEntries(guru.rows.map((q) => [q.nama, q.id])),
       );
       up = {
         ...r,

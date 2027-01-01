@@ -2608,7 +2608,9 @@
             !never.has(i) &&
             !skip.has(i) &&
             !outThen(i, d, t) &&
-            !/\(/.test(name(i) || "(") &&
+            name(i) &&
+            // a post without a person yet
+            (!/\(/.test(name(i)) || inTable[i]) &&
             !inClass(i, d, t) &&
             !inRelief(i, d, t) &&
             !taken.some((q) => q.in === i && overlap(q.t, t)) &&
@@ -3830,15 +3832,14 @@
         (s) => s.need !== undefined && s.teacherIds.length !== s.need,
       ),
       days = teachers.flatMap((t) =>
-        DAYS.filter(
-          (d) =>
-            ((l) =>
-              l.length > 2 ||
-              (l.length > 1 && l.some((s) => s.categoryId === "dismissal")))(
-              (yearly ? duty : slots.filter((s) => !isFriday(s))).filter(
-                (s) => s.day === d && s.teacherIds.includes(t.id),
-              ),
+        DAYS.filter((d) =>
+          ((l) =>
+            l.length > 2 ||
+            (l.length > 1 && l.some((s) => s.categoryId === "dismissal")))(
+            (yearly ? duty : slots.filter((s) => !isFriday(s))).filter(
+              (s) => s.day === d && s.teacherIds.includes(t.id),
             ),
+          ),
         ).map((d) => `${t.name} (${HARI_BM[d]})`),
       ),
       women = nt.flatMap((s) =>
@@ -5790,6 +5791,9 @@
         const { map, guess } = window.Nama.matchAll(
             [...new Set(r.names.concat(r.rows.map((q) => q.nama)))],
             teachers,
+            Object.fromEntries(
+              ((guru && guru.rows) || []).map((q) => [q.nama, q.id]),
+            ),
           ),
           check = Object.keys(map).filter((n) => !map[n] || guess.includes(n));
         const bells = {};
