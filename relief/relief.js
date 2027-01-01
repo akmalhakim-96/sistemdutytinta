@@ -1784,11 +1784,65 @@
 
   // ---- The newest timetable ----
   let up = null;
+  // Which file these timetables came from, to be looked at just as it was uploaded
+  const fileNow = (any) => {
+    const f = (guru.file && guru.file.fail) || [],
+      at = (t) => {
+        const d = new Date(t),
+          o = { timeZone: "Asia/Kuala_Lumpur" };
+        return isNaN(d)
+          ? ""
+          : d.toLocaleDateString("en-GB", {
+              ...o,
+              day: "numeric",
+              month: "numeric",
+              year: "numeric",
+            }) +
+              // a day without a time
+              (t.length > 10
+                ? ", " +
+                  d.toLocaleTimeString("ms-MY", {
+                    ...o,
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })
+                : "");
+      },
+      line = (q) =>
+        [
+          q.masa && "Dimuat naik " + at(q.masa),
+          q.muka && q.muka + " cikgu",
+          q.sebahagian && "ditambah kepada fail sebelumnya",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+    $("failK").hidden = !any;
+    $("failN").textContent = f.length
+      ? f[0].nama
+      : guru.file
+        ? "Nama fail tidak direkod"
+        : "Fail XML, tiada muka untuk dilihat";
+    $("failT").textContent = f.length ? line(f[0]) : "";
+    $("failP").hidden = !guru.file;
+    $("failL").hidden = f.length < 2;
+    $("failL").querySelector("ul").innerHTML = f
+      .slice(1)
+      .map(
+        (q) => `<li><b>${esc(q.nama)}</b><small>${esc(line(q))}</small></li>`,
+      )
+      .join("");
+  };
+  $("failP").onclick = () =>
+    preview(async () => (await guru.file.bytes()).slice(), {
+      jadual: true,
+      save: ((guru.file.fail || [])[0] || { nama: "Jadual cikgu.pdf" }).nama,
+    });
   const jadual = () => {
     const names = new Set(guru.rows.map((q) => q.who));
     $("ada").textContent = names.size
       ? `Sekarang ada jadual ${names.size} cikgu, ${guru.rows.length} waktu kelas seminggu.`
       : "Belum ada jadual cikgu dalam Google Sheet.";
+    fileNow(names.size);
     const pages = (guru.file && guru.file.pages) || {},
       none = people.filter((p) => !p.post && !names.has(p.id) && !pages[p.id]);
     $("semak").hidden = !names.size;
@@ -1952,6 +2006,7 @@
       );
       up = {
         ...r,
+        nama: file.name,
         map,
         guess,
         whole:
@@ -2136,7 +2191,23 @@
       if (guru.file)
         ({ bytes, pages } = await J.join(guru.file, bytes, pages, fresh));
     }
-    if (bytes) send.push(...(await J.pack(bytes, pages)));
+    if (bytes) {
+      const had = guru.file && guru.file.fail;
+      send.push(
+        ...(await J.pack(
+          bytes,
+          pages,
+          up.again
+            ? had
+            : J.addFail(
+                had,
+                up.nama,
+                Object.keys(up.pageOf || {}).length,
+                !up.whole && guru.rows.length > 0,
+              ),
+        )),
+      );
+    }
     // the marks of those who are not in this file stay
     const here = new Set(
       Object.keys(up.map).flatMap((n) => [
@@ -2200,7 +2271,13 @@
       tamat: J.hhmm(q.tamat),
     }));
     if (guru.file)
-      send.push(...(await J.pack(await guru.file.bytes(), guru.file.pages)));
+      send.push(
+        ...(await J.pack(
+          await guru.file.bytes(),
+          guru.file.pages,
+          guru.file.fail,
+        )),
+      );
     send.push(...J.packNever(never), ...J.packEvery(semua));
     takeGuru(await post("simpanJadualGuru", { rows: send }));
   };

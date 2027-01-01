@@ -2302,3 +2302,34 @@ td small {
 #em-lamaKod li button {
   margin: 8px 0;
 }
+
+/* ---- The file the timetables came from ---- */
+#failK:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--tint);
+}
+#failK div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+#failK b,
+#failK small,
+#failL small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+#failK small,
+#failL small {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+#failL {
+  margin: 0 0 14px;
+}

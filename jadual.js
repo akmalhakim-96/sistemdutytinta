@@ -920,7 +920,8 @@ window.JadualGuru = (() => {
         s += String.fromCharCode(...bytes.subarray(i, i + 32768));
       return btoa(s);
     };
-  const pack = async (bytes, pages) => {
+  // `fail`: what was uploaded, newest first: [{ nama, masa, muka, sebahagian }]
+  const pack = async (bytes, pages, fail) => {
     const gz = typeof CompressionStream === "function",
       s = base64(
         gz
@@ -930,7 +931,7 @@ window.JadualGuru = (() => {
       n = Math.ceil(s.length / PIECE);
     return Array.from({ length: n }, (_, i) => ({
       nama: ORIGINAL,
-      hari: "",
+      hari: i || !fail || !fail.length ? "" : JSON.stringify(fail),
       waktu: String(i + 1),
       mula: "",
       tamat: "",
@@ -940,7 +941,26 @@ window.JadualGuru = (() => {
       id: "",
     }));
   };
+  // The list with one more file. `part`: only some of the teachers, put beside the file before it
+  const addFail = (old, nama, muka, part) =>
+    [
+      {
+        nama,
+        masa: new Date().toISOString(),
+        muka,
+        ...(part && { sebahagian: true }),
+      },
+      ...(old || []),
+    ].slice(0, 8);
   const ORIGINAL = "FAIL ASAL (jangan padam)";
+  const failOf = (t) => {
+    try {
+      const l = JSON.parse(t || "[]");
+      return Array.isArray(l) ? l.filter((f) => f && f.nama) : [];
+    } catch {
+      return [];
+    }
+  };
   // rows of the tab -> { rows: the lessons, file: { pages: { id: page }, bytes() } or null }
   const unpack = (all) => {
     const parts = all
@@ -953,6 +973,7 @@ window.JadualGuru = (() => {
       try {
         file = {
           pages: JSON.parse(parts[0].kelas),
+          fail: failOf(parts[0].hari),
           bytes: () =>
             (got ||= (async () => {
               const raw = Uint8Array.from(
@@ -1639,6 +1660,7 @@ window.JadualGuru = (() => {
     makePdf,
     base64,
     hash,
+    addFail,
     versionName,
     pack,
     packNever,

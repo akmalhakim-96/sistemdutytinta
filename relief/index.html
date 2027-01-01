@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=V11">
+<link rel="stylesheet" href="relief.css?v=V12">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
@@ -47,7 +47,8 @@
 <div class="card" id="after"><h2>Siapa dapat berapa</h2><p class="hint">Yang paling kurang kelas hari itu didahulukan. Semua yang lapang dapat 1 dahulu, tak kira berapa kelas mereka. Bila semua sudah dapat, baru ada yang dapat kali kedua. Yang dapat 0 ada kelas pada waktu itu, atau relief sudah cukup.</p><table><thead><tr><th>Cikgu</th><th>Kelas sendiri</th><th>Relief</th></tr></thead><tbody id="fair"></tbody></table></div>
 </section></main>
 
-<main id="jadual" hidden><section class="card"><h2>Jadual cikgu terkini</h2><p id="ada" class="hint"></p><p id="tiada" class="warn" hidden></p>
+<main id="jadual" hidden><section class="card"><h2>Jadual cikgu terkini</h2><p id="ada" class="hint"></p><div id="failK" hidden><div><small>Fail yang sedang diguna</small><b id="failN"></b><small id="failT"></small></div><button id="failP">Preview fail</button></div>
+<details id="failL" hidden><summary>Fail sebelum ini</summary><p class="hint">Hanya nama yang disimpan. Fail lama diganti bila fail baru dimuat naik.</p><ul></ul></details><p id="tiada" class="warn" hidden></p>
 <p>Muat naik PDF atau XML dari aSc Timetables. Satu muka PDF untuk seorang cikgu, macam yang selalu dicetak. Jadual terus disimpan selepas dibaca.</p>
 <label class="up" for="file">Pilih fail jadual</label><input id="file" type="file" accept=".pdf,.xml,application/pdf,text/xml">
 <button id="semak" hidden>Semak padanan nama</button>
@@ -103,19 +104,19 @@
 <div class="kepalaPad"><b>Tandatangan</b><button id="em-padam">Padam</button></div><div id="em-kotak"><canvas id="em-pad" width="840" height="300" aria-label="Kotak tandatangan"></canvas><span id="em-petua">Tandatangan di sini</span></div>
 <label for="em-sNama">Nama</label><input id="em-sNama" value="SIR AKMAL" autocomplete="off"><p class="hint" id="em-jawatan">Duty Sistem</p><div class="row"><button class="go" id="em-ya">Hantar</button><button id="em-tak">Batal</button></div></dialog>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
-<script src="../config.js?v=V11"></script>
-<script src="../nama.js?v=V11"></script>
-<script src="../masa.js?v=V11"></script>
+<script src="../config.js?v=V12"></script>
+<script src="../nama.js?v=V12"></script>
+<script src="../masa.js?v=V12"></script>
 <script src="../jspdf.umd.min.js"></script>
-<script src="../jadual.js?v=V11"></script>
-<script src="../giliran.js?v=V11"></script>
-<script src="../agih.js?v=V11"></script>
-<script src="tv/data.js?v=V11"></script>
-<script src="pdf.js?v=V11"></script>
-<script src="arahan.js?v=V11"></script>
-<script src="gerak.js?v=V11"></script>
-<script src="emel.js?v=V11"></script>
-<script src="relief.js?v=V11"></script>
+<script src="../jadual.js?v=V12"></script>
+<script src="../giliran.js?v=V12"></script>
+<script src="../agih.js?v=V12"></script>
+<script src="tv/data.js?v=V12"></script>
+<script src="pdf.js?v=V12"></script>
+<script src="arahan.js?v=V12"></script>
+<script src="gerak.js?v=V12"></script>
+<script src="emel.js?v=V12"></script>
+<script src="relief.js?v=V12"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

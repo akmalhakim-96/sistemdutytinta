@@ -5729,7 +5729,19 @@
       if (data.file)
         ({ bytes, pages } = await J.join(data.file, bytes, pages, fresh));
     }
-    if (bytes) send.push(...(await J.pack(bytes, pages)));
+    if (bytes)
+      send.push(
+        ...(await J.pack(
+          bytes,
+          pages,
+          J.addFail(
+            data && data.file && data.file.fail,
+            draft.file,
+            Object.keys(draft.pageOf || {}).length,
+            rows.length > 0 && !draft.whole,
+          ),
+        )),
+      );
     send.push(...J.packNever((data && data.never) || []));
     if (data && data.semua) send.push(...J.packEvery(data.semua));
     return send;
