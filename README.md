@@ -10,6 +10,7 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | `relief/tv/` | Papan relief untuk TV sekolah di `/relief/tv/`. Kemas kini sendiri setiap minit; diisi oleh Simpan relief atau PDF di Relief Class > Papan TV. `data.js` ialah format simpanannya, dan `relief/pdf.js` membaca PDF relief |
 | `masa.js` | Baca half day, time slip dan waktu tidak hadir, termasuk typo |
 | `agih.js` | Agih relief ikut pusingan: semua yang lapang dapat 1 dahulu, baru ada yang dapat 2 |
+| `susun.js` | Susun duty mingguan ikut semua peraturan, dan baca arahan yang ditaip dalam admin > Ubah duty. Ikut peraturan tetap dalam browser, bukan AI |
 | `jadual.js` | Baca jadual waktu guru (aSc XML atau PDF), masukkan duty, dan lukis PDF |
 | `config.js` | URL sambungan ke Google Sheet |
 | `apps-script/Kod.gs` | Kod yang ditampal dalam Google Sheet (Extensions > Apps Script) |
@@ -34,6 +35,7 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 - Giliran ganti: semua orang sekali seminggu dahulu, kemudian baki paling banyak. Baki = kali dibantu (duty dan kelas) tolak kali ganti, 60 hari terakhir. Cuti bertanda "Tidak dikira" tidak masuk kiraan.
 - Duty Jumaat ialah tambahan: dipaparkan, tetapi tidak dikira dalam jumlah duty atau mata. `pusing:1..3` (perempuan) dan `pusing:L1..L5` (lelaki) dalam lajur Kumpulan menandakan slot yang dipusing, dan `kira:ID*n` bilangan kali setiap cikgu sudah buat slot itu. Diurus di admin > Duty Jumaat. Program (HRT, Students Affairs) ditulis sebagai Breakfast dengan `jenis:program` dan `pic:`.
 - `kecuali:ID,ID` dalam lajur Kumpulan slot Arrival ialah cikgu yang tiada giliran Arrival. Diurus di admin > Arrival. Hari yang lebih 6 waktu mengajar (ikut `Jadual Waktu`) dielakkan untuk duty dan Arrival, kecuali duty `tetap:ID`.
+- Admin > **Ubah duty** (password Admin Master): muat naik jadual baru atau taip perubahan, sistem susun, semak, terbitkan. Peraturan yang ditaip disimpan dalam tab `Tetapan` sebagai `susun_arahan` (ID cikgu sahaja, tanpa sebab). "Susun Semua Duty" ikut peraturan yang sama.
 - `ganti|papan|tarikh` dalam tab Jadual ialah papan relief TV hari itu (nama, kelas, waktu; tanpa sebab cuti). Ia awam seperti jadual duty, dan yang lepas dibuang sendiri.
 - Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
 - Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.
