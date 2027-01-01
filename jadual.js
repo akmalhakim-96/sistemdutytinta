@@ -1,5 +1,6 @@
 /* Jadual guru: baca jadual waktu (aSc XML atau PDF) dan gabungkan duty semasa.
-   Dari PDF: muka asal kekal, duty ditambah di atasnya. Dari XML: jadual dilukis di sini. */
+   Dari PDF: muka asal kekal, duty ditambah di atasnya. Dari XML: jadual dilukis di sini.
+   Setiap salinan bertarikh dan bernombor (nextVersion). */
 "use strict";
 window.JadualGuru = (() => {
   // this folder, also when a page in another folder uses this file

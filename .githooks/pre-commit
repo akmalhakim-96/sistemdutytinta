@@ -4,11 +4,15 @@
 # dan page memaparkan nombor daripada ?v= failnya sendiri, jadi itulah versi yang sebenarnya berjalan.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 files=$(git diff --cached --name-only)
+# versi yang terbit sekarang; clone yang tiada origin/main atau tiada internet guna commit sebelum ini
+git fetch -q origin +main:refs/remotes/origin/main 2>/dev/null
+asal=origin/main
+git rev-parse -q --verify "$asal" >/dev/null || asal=HEAD
 naik() { # asas, corak fail, page...
   asas=$1 corak=$2
   shift 2
   echo "$files" | grep -Eq "$corak" || return 0
-  lama=$(git show "origin/main:$1" 2>/dev/null | sed -n 's/.*?v=V\([0-9][0-9]*\)".*/\1/p' | sort -n | tail -1)
+  lama=$(git show "$asal:$1" 2>/dev/null | sed -n 's/.*?v=V\([0-9][0-9]*\)".*/\1/p' | sort -n | tail -1)
   baru=$((${lama:-$asas} + 1))
   for f in "$@"; do
     sed "s/?v=[^\"]*\"/?v=V$baru\"/" "$f" >"$f.tmp" && cat "$f.tmp" >"$f" && rm "$f.tmp"
