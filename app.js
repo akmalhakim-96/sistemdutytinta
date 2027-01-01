@@ -2246,7 +2246,11 @@
   };
 
   const SubPanel = ({ slots: roll, subs, teachers, now }) => {
-    const G = useGuru(),
+    const all = useGuru(),
+      G = D.useMemo(
+        () => (all && all.rows ? J.settle(all, teachers) : all),
+        [all, teachers],
+      ),
       table = (G && G.rows) || [];
     D.useEffect(() => {
       guruLoad().catch(() => {});

@@ -552,6 +552,30 @@ window.JadualGuru = (() => {
     for (let i = 0; i < s.length; i++) n = ((n * 33) ^ s.charCodeAt(i)) >>> 0;
     return n.toString(36);
   };
+  // Someone taken off the duty list still teaches: from then on they are known by their name in the timetable,
+  // so that their lessons, page and "never" mark go on
+  const settle = (guru, teachers) => {
+    if (!teachers.length) return guru;
+    const on = new Set(teachers.map((t) => t.id)),
+      to = {};
+    guru.rows.forEach((q) => {
+      if (q.id && !on.has(q.id)) to[q.id] = "n:" + q.nama;
+    });
+    if (!Object.keys(to).length) return guru;
+    return {
+      ...guru,
+      rows: guru.rows.map((q) =>
+        to[q.id] ? { ...q, id: "", who: to[q.id] } : q,
+      ),
+      file: guru.file && {
+        ...guru.file,
+        pages: Object.fromEntries(
+          Object.entries(guru.file.pages).map(([i, n]) => [to[i] || i, n]),
+        ),
+      },
+      never: (guru.never || []).map((i) => to[i] || i),
+    };
+  };
   // The names on the duty list who are not in the timetable of the whole school: they have left, or are not in it yet.
   // Nobody is, while the timetable holds only some of the teachers.
   const notInTable = (teachers, rows, file) => {
@@ -1448,6 +1472,7 @@ window.JadualGuru = (() => {
     recordOf,
     nextVersion,
     notInTable,
+    settle,
     makePdf,
     base64,
     pack,

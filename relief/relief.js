@@ -121,6 +121,7 @@
   };
   const plain = (n) => n.replace(/^(teacher|cikgu)\s+/i, "");
   const known = () => {
+    guru = J.settle(guru, site.teachers);
     const full = {};
     guru.rows.forEach((q) => (full[q.who] = plain(q.nama)));
     // someone who is only in the timetable goes by a short name too, like the others
