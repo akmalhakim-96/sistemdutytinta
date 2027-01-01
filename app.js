@@ -317,13 +317,15 @@
     const today = klNow().date;
     return Turns.tidy(plan, {
       slots,
-      teachers,
+      teachers: arrivalStaff(slots, teachers),
+      heavy: heavyDay(guru && guru.rows),
       today,
       after: seenUntil(plan, today, ...more),
     });
   };
   const publish = async (v) => {
     accept(await call(), true); // first take in replacements another admin has just made
+    if (!guru) await guruLoad().catch(() => {});
     const slots = putFriday(v.slots, roster.slots),
       plan = putRight(roster.plan, slots, v.teachers);
     accept(
@@ -697,7 +699,7 @@
   // Rules that admin can change, kept with the other settings as "peraturan_..."
   const RULES = {
     dismissal: "2",
-    khamis: "1.5",
+    khamis: "2",
     lain: "1",
     lelaki: "ya",
     campur: "ya",
@@ -905,8 +907,49 @@
       return !!t && l.some((q) => q.mula < t[1] && t[0] < q.tamat);
     };
   };
-  // Dismissal takes an hour and counts as two. On Thursday teachers come to it late, after the meeting, so it
-  // counts as one and a half. Every other duty counts as one. Admin can change these in Tetapan.
+  // Dismissal takes an hour and counts as two; every other duty counts as one. Admin can change these in Tetapan.
+  // More lessons than this on a day: no duty and no Arrival that day, except a duty that is "tetap"
+  const FULL = 6;
+  const heavyDay = (rows) => {
+    const n = {};
+    (rows || []).forEach(
+      (q) => (n[q.who + q.hari] = (n[q.who + q.hari] || 0) + 1),
+    );
+    return (id, day) => n[id + day] > FULL;
+  };
+  const noRoom = (rows) => {
+    const clash = classClash(rows),
+      heavy = heavyDay(rows);
+    return (s, id) =>
+      clash(s, id) ||
+      (s.categoryId !== "arrival" &&
+        !isFriday(s) &&
+        !fixedIn(s).includes(id) &&
+        heavy(id, s.day));
+  };
+  // Who never has Arrival is written in the group of the Arrival slots, as "... kecuali:ID,ID"
+  const EXEMPT = /\s*kecuali:(\S+)/;
+  const exemptIn = (slots) => {
+    const s = slots.find(
+      (q) => q.categoryId === "arrival" && EXEMPT.test(q.group || ""),
+    );
+    return s ? EXEMPT.exec(s.group)[1].split(",") : [];
+  };
+  const setExempt = (slots, ids) =>
+    slots.map((s) =>
+      s.categoryId === "arrival"
+        ? {
+            ...s,
+            group:
+              String(s.group || "").replace(EXEMPT, "") +
+              (ids.length ? " kecuali:" + ids.join(",") : ""),
+          }
+        : s,
+    );
+  const arrivalStaff = (slots, teachers) => {
+    const no = exemptIn(slots);
+    return teachers.filter((t) => !no.includes(t.id));
+  };
   const points = (s) => {
     const k =
       s.categoryId !== "dismissal"
@@ -998,7 +1041,7 @@
   // Arrival has its own turns, so whoever has it stays, and is given nothing else on that day.
   const susunDuty = (slots, teachers, rows) => {
     if (!teachers.length) return null;
-    const clash = classClash(rows),
+    const clash = noRoom(rows),
       seen = {},
       inClass = (s, i) => {
         const k = s.id + "|" + i;
@@ -1162,7 +1205,7 @@
   // Teachers left or joined: fill only the empty places, and give someone with fewer than three duties a fair share by
   // taking as few as possible from those who carry the most. All other duties stay where they are.
   const fillGaps = (slots, teachers, rows) => {
-    const inClass = classClash(rows),
+    const inClass = noRoom(rows),
       who = Object.fromEntries(teachers.map((t) => [t.id, t])),
       out = slots.map((s) =>
         s.categoryId === "arrival"
@@ -3769,6 +3812,7 @@
     }, []);
     const rows = (G && G.rows) || [],
       clash = classClash(rows),
+      heavy = heavyDay(rows),
       name = (i) => (teachers.find((t) => t.id === i) || {}).name || "?",
       yearly = Turns.daysOf(roster.plan).length > 0,
       duty = slots.filter((s) => s.categoryId !== "arrival" && !isFriday(s)),
@@ -3788,9 +3832,13 @@
       days = teachers.flatMap((t) =>
         DAYS.filter(
           (d) =>
-            (yearly ? duty : slots.filter((s) => !isFriday(s))).filter(
-              (s) => s.day === d && s.teacherIds.includes(t.id),
-            ).length > 1,
+            ((l) =>
+              l.length > 2 ||
+              (l.length > 1 && l.some((s) => s.categoryId === "dismissal")))(
+              (yearly ? duty : slots.filter((s) => !isFriday(s))).filter(
+                (s) => s.day === d && s.teacherIds.includes(t.id),
+              ),
+            ),
         ).map((d) => `${t.name} (${HARI_BM[d]})`),
       ),
       women = nt.flatMap((s) =>
@@ -3833,17 +3881,17 @@
         ),
         line(
           one
-            ? "3 atau 4 duty seminggu, tidak termasuk Arrival dan duty tambahan Jumaat"
-            : "3 atau 4 duty seminggu, Arrival tidak dikira",
+            ? "2 hingga 4 duty seminggu, tidak termasuk Arrival dan duty tambahan Jumaat"
+            : "2 hingga 4 duty seminggu, Arrival tidak dikira",
           [
             ...mine
-              .filter((q) => q.n < 3 || q.n > 4)
+              .filter((q) => q.n < 2 || q.n > 4)
               .map((q) => `${q.t.name} (${q.n})`),
           ],
         ),
         line(
           `Mata hampir sama: sekarang ${low} hingga ${high}`,
-          high - low > 1.5
+          high - low > 2
             ? mine
                 .filter((q) => q.p === low || q.p === high)
                 .map((q) => `${q.t.name} (${q.p})`)
@@ -3857,7 +3905,7 @@
               .map((t) => t.name),
           ),
         line(
-          `Paling banyak satu duty sehari${one ? ", selain giliran Jumaat" : ""}`,
+          `Dua duty sehari hanya duty pendek, bukan dengan Dismissal${one ? " (selain giliran Jumaat)" : ""}`,
           days,
         ),
         rules.lelaki === "ya" && line("Name Taker cikgu lelaki sahaja", women),
@@ -3874,6 +3922,15 @@
               )
               .map((s) => HARI_BM[s.day]),
           ),
+        line(
+          `Tiada duty pada hari lebih ${FULL} waktu mengajar, kecuali yang tetap`,
+          duty.flatMap((s) =>
+            s.teacherIds
+              .filter((i) => heavy(i, s.day) && !fixedIn(s).includes(i))
+              .map((i) => `${name(i)} (${HARI_BM[s.day]})`),
+          ),
+          rows.length ? "" : "Belum disemak. Muat naik jadual guru dahulu.",
+        ),
         line(
           "Tidak bertembung dengan kelas",
           busy,
@@ -4374,6 +4431,37 @@
       [edit, setEdit] = D.useState(""),
       [gen, setGen] = D.useState({ from: "", to: "" }),
       [spots, setSpots] = D.useState(null);
+    useGuru(); // the days with too many lessons
+    D.useEffect(() => {
+      if (!guru) guruLoad().catch(() => {});
+    }, []);
+    const none = exemptIn(slots);
+    const exempt = async (t) => {
+      const ids = none.includes(t.id)
+        ? none.filter((i) => i !== t.id)
+        : [...none, t.id];
+      if (ids.length >= teachers.length - where.length) return;
+      if (
+        !(await uiConfirm(
+          none.includes(t.id)
+            ? `Masukkan ${t.name} semula dalam giliran Arrival?`
+            : `Keluarkan ${t.name} dari giliran Arrival?\n\nGiliran dia selepas ini diberi kepada cikgu lain.`,
+        ))
+      )
+        return;
+      if (
+        await save(
+          (r) => {
+            const next = setExempt(r.slots, ids);
+            return { slots: next, plan: putRight(r.plan, next, r.teachers) };
+          },
+          none.includes(t.id)
+            ? `${t.name} sudah masuk giliran Arrival.`
+            : `${t.name} tiada lagi dalam giliran Arrival.`,
+        )
+      )
+        onPlaces(roster.slots);
+    };
     // everything here is saved at once, so the floating draft buttons have no use on this page
     D.useEffect(() => {
       document.body.classList.add("dm-ganti-on");
@@ -4562,7 +4650,8 @@
                 from,
                 to,
                 slots: r.slots,
-                teachers: r.teachers,
+                teachers: arrivalStaff(r.slots, r.teachers),
+                heavy: heavyDay(guru && guru.rows),
               }),
             }),
             `Siap. Giliran Arrival sudah disusun hingga ${dmy(to)}.`,
@@ -4625,7 +4714,8 @@
                     from: Turns.plus(keep, 1),
                     to: last,
                     slots: next,
-                    teachers: r.teachers,
+                    teachers: arrivalStaff(next, r.teachers),
+                    heavy: heavyDay(guru && guru.rows),
                   })
                 : now,
           };
@@ -4954,6 +5044,35 @@
               ),
             ),
           ),
+        h(
+          "details",
+          { className: "rota" },
+          h("summary", null, `Tiada Arrival (${none.length} cikgu)`),
+          h(
+            "p",
+            null,
+            "Tanda cikgu yang dikecualikan dari giliran Arrival. Duty lain dia tidak berubah.",
+          ),
+          h(
+            "div",
+            { className: "dm-tetap" },
+            [...teachers]
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((t) =>
+                h(
+                  "label",
+                  { key: t.id },
+                  h("input", {
+                    type: "checkbox",
+                    checked: none.includes(t.id),
+                    disabled: busy,
+                    onChange: () => exempt(t),
+                  }),
+                  t.name,
+                ),
+              ),
+          ),
+        ),
         h(
           "details",
           { className: "rota", open: !all.length || undefined },
@@ -7481,7 +7600,7 @@ Lokasi: ${r}
         arrangeAll = async () => {
           if (
             !(await uiConfirm(
-              "Susun semula semua duty?\n\nSistem isi setiap slot ikut bilangan guru yang ditetapkan, dan paling banyak satu duty sehari untuk setiap guru. Arrival tidak berubah. Nama dalam draf akan diganti.\n\nCikgu lain belum nampak perubahan ini.",
+              "Susun semula semua duty?\n\nSistem isi setiap slot ikut bilangan guru yang ditetapkan, dan paling banyak satu duty sehari untuk setiap guru. Arrival tidak berubah. Nama dalam draf akan diganti. Hari yang lebih 6 waktu mengajar dielakkan setakat yang boleh.\n\nCikgu lain belum nampak perubahan ini.",
             ))
           )
             return;
@@ -7511,7 +7630,7 @@ Lokasi: ${r}
                   !table.length
                     ? "Jadual kelas belum dimuat naik, jadi pertembungan dengan kelas tidak disemak."
                     : j.clashes
-                      ? `${j.clashes} duty masih bertembung dengan kelas. Namanya ada dalam Semakan peraturan.`
+                      ? `${j.clashes} duty masih bertembung dengan kelas atau jatuh pada hari yang lebih 6 waktu mengajar. Namanya ada dalam Semakan peraturan.`
                       : "Tiada duty bertembung dengan kelas."
                 }\n\nSeterusnya, tekan Pratonton Draf untuk semak.`,
               ));
@@ -8166,9 +8285,9 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
             jn
               .map((j) => ({
                 name: j.name,
-                duties: _n.filter(
-                  (Y) => Y.teacherIds.includes(j.id) && counts(Y),
-                ).length,
+                duties: _n
+                  .filter((Y) => Y.teacherIds.includes(j.id) && counts(Y))
+                  .reduce((n, Y) => n + points(Y), 0),
               }))
               .sort((j, Y) => Y.duties - j.duties),
           [jn, _n],
@@ -9928,8 +10047,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     D.createElement(Gerak.Tally, {
                       key: "beban",
                       list: Bl,
-                      limit: 5,
-                      note: "Merah bermaksud 5 duty atau lebih. Arrival dan duty tambahan Jumaat tidak dikira.",
+                      limit: 7,
+                      note: `Dismissal dikira ${rules.dismissal}, duty lain ${rules.lain}. Merah bermaksud 7 atau lebih. Arrival dan duty tambahan Jumaat tidak dikira.`,
                     }),
                   ],
                 }),
@@ -11420,7 +11539,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                     x.jsx("br", {}),
                     x.jsx("span", {
                       className: "opacity-50",
-                      children: "HAK MILIK TERPELIHARA SIR AKMAL",
+                      children: "DIJANA OLEH SIR AKMAL",
                     }),
                     x.jsx("a", {
                       className: "g-sumber",
