@@ -342,7 +342,8 @@
         data: {
           teachers: v.teachers,
           slots: withSubs(slots, v.teachers, { ...roster, plan }),
-          settings: v.settings,
+          // only its own switch opens or closes the website, never an older draft
+          settings: { ...v.settings, selenggara: roster.settings.selenggara },
           masa: v.publishedAt,
         },
       }),
@@ -419,7 +420,7 @@
       (who.trim() ? " pic:" + who.trim().replace(/\s+/g, "_") : "")
     ).trim(),
   });
-  // Change the replacements, Arrival turns or holidays at once: `change` takes the roster and gives the parts that are new.
+  // Change the replacements, Arrival turns, holidays or the maintenance switch at once: `change` takes the roster and gives the parts that are new.
   // The weekly roster stays as published, and an unpublished draft is put back.
   const saveLive = async (change) => {
     const [live, d] = await Promise.all([
@@ -436,7 +437,7 @@
         data: {
           teachers,
           slots: withSubs(next.slots, teachers, next),
-          settings,
+          settings: next.settings,
           masa,
         },
       }),
@@ -450,10 +451,16 @@
       await call({
         aksi: "simpanDraf",
         token,
-        data:
-          next.slots === slots
-            ? d.draf
-            : { ...d.draf, slots: putArrival(d.draf.slots, next.slots) },
+        data: {
+          ...d.draf,
+          ...(next.slots !== slots && {
+            slots: putArrival(d.draf.slots, next.slots),
+          }),
+          settings: {
+            ...d.draf.settings,
+            selenggara: next.settings.selenggara,
+          },
+        },
       });
   };
   const saveSubs = (change) => saveLive((r) => ({ subs: change(r.subs) }));
@@ -5382,6 +5389,147 @@
       ),
     );
   };
+  // ---- Maintenance: everyone sees one page with the logo; admin signs in at the bottom of it ----
+  const Maintenance = ({ logo, password, wrong, onPassword, onSubmit }) => {
+    const [open, setOpen] = D.useState(false),
+      [busy, setBusy] = D.useState(false),
+      // the school logo is a ring of words round a picture, so the two can move apart; another logo moves whole
+      whole = !!logo && logo !== DEFAULTS.logoUrl,
+      src = logo || DEFAULTS.logoUrl;
+    return h(
+      "div",
+      { className: "dm-selenggara", role: "main" },
+      h(Gerak.Ink, { tone: "dakwat" }),
+      h(
+        "div",
+        { className: "tengah" },
+        h(
+          "div",
+          { className: "pentas" },
+          [0, 1, 2].map((i) =>
+            h("i", { key: i, className: "riak", style: { "--i": i } }),
+          ),
+          h(
+            "div",
+            { className: "logo" + (whole ? " utuh" : "") },
+            h("img", { src, alt: "Logo sekolah", className: "gelang" }),
+            !whole && h("img", { src, alt: "", className: "pusat" }),
+          ),
+          h("b", { className: "titis" }),
+        ),
+        h("h1", null, h(Gerak.Title, { text: "Website sedang dikemas kini" })),
+        h(
+          "p",
+          null,
+          "Jadual duty akan kembali sebentar lagi. Biarkan halaman ini terbuka, ia akan bertukar sendiri bila siap.",
+        ),
+      ),
+      h(
+        "div",
+        { className: "bawah" },
+        open
+          ? h(
+              "form",
+              {
+                onSubmit: async (e) => {
+                  setBusy(true);
+                  await onSubmit(e);
+                  setBusy(false);
+                },
+              },
+              h("input", {
+                type: "password",
+                autoFocus: true,
+                autoComplete: "current-password",
+                "aria-label": "Password admin",
+                "aria-invalid": wrong,
+                placeholder: "Password admin",
+                value: password,
+                onChange: (e) => onPassword(e.target.value),
+              }),
+              h(
+                "button",
+                { type: "submit", disabled: busy || !password },
+                busy ? "Menyemak..." : "Masuk",
+              ),
+              wrong &&
+                h("em", { role: "alert" }, "Password salah. Cuba sekali lagi."),
+            )
+          : h(
+              "button",
+              {
+                type: "button",
+                className: "admin",
+                onClick: () => setOpen(true),
+              },
+              h(LM, { size: 18 }),
+              "Admin",
+            ),
+        h("small", null, `Hak terpelihara SIR AKMAL \u00b7 ${VERSION}`),
+      ),
+    );
+  };
+  // The switch works at once, without publishing the draft. `onSaved` keeps the open draft in step.
+  const MaintenanceCard = ({ on, onSaved }) => {
+    const [busy, setBusy] = D.useState(false);
+    const flip = async () => {
+      if (
+        !(await uiConfirm(
+          on
+            ? "Buka semula website?\n\nSemua cikgu akan nampak jadual duty seperti biasa."
+            : "Hidupkan mod penyelenggaraan?\n\nCikgu hanya akan nampak halaman penyelenggaraan, bukan jadual duty. Admin masih boleh masuk dengan butang Admin di bawah halaman itu.",
+          null,
+          on ? "Buka semula" : "Hidupkan",
+        ))
+      )
+        return;
+      setBusy(true);
+      const selenggara = on ? "" : true;
+      try {
+        await saveLive((r) => ({ settings: { ...r.settings, selenggara } }));
+      } catch (e) {
+        uiAlert(e.message);
+      }
+      // what the Sheet holds now, also when only the last step failed
+      onSaved(roster.settings.selenggara || "");
+      setBusy(false);
+    };
+    return h(
+      "section",
+      { className: "dm-rule dm-tutup md:col-span-2" + (on ? " hidup" : "") },
+      h(
+        "div",
+        null,
+        h("h3", null, "Mod penyelenggaraan"),
+        h(
+          "p",
+          { role: "status" },
+          busy
+            ? "Menyimpan..."
+            : on
+              ? "Sedang hidup. Cikgu hanya nampak halaman penyelenggaraan."
+              : "Sedang mati. Cikgu nampak website seperti biasa.",
+        ),
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          role: "switch",
+          "aria-checked": on,
+          "aria-label": "Mod penyelenggaraan",
+          disabled: busy,
+          onClick: flip,
+        },
+        h("i"),
+      ),
+      h(
+        "small",
+        null,
+        "Berkuat kuasa terus, tak perlu Terbitkan. Telefon cikgu yang sedang terbuka bertukar dalam kira-kira satu minit. Relief Class dan papan TV tidak terjejas.",
+      ),
+    );
+  };
   // ---- Admin: when Zuhur is, and how early the countdown starts ----
   const ZuhurCard = ({ settings, onChange }) => {
     const { date } = klNow(),
@@ -8123,6 +8271,7 @@ Lokasi: ${r}
               q(!1),
               L(""),
               S(Y.peranan === "master"),
+              setPage("admin"),
               w(!0));
           } catch (Y) {
             uiAlert(Y.message);
@@ -8949,6 +9098,14 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
             }
           }
         };
+      if (c.selenggara && !b)
+        return D.createElement(Maintenance, {
+          logo: c.logoUrl,
+          password: k,
+          wrong: V,
+          onPassword: (v) => (L(v), q(!1)),
+          onSubmit: Na,
+        });
       return x.jsxs("div", {
         className: "min-h-screen flex flex-col relative overflow-x-hidden",
         children: [
@@ -10622,6 +10779,12 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         (ki(!1), signOut(), w(!1), S(!1), P("ganti"));
                       },
                     }),
+                    c.selenggara &&
+                      D.createElement(
+                        "p",
+                        { className: "dm-tutup-nota", role: "status" },
+                        "Mod penyelenggaraan sedang hidup. Cikgu belum boleh melihat jadual. Matikan di Tetapan bila siap.",
+                      ),
                     // these two stay in place when hidden, so that a half-done list is still there on the way back
                     D.createElement(
                       "div",
@@ -11288,6 +11451,14 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         children: x.jsxs("div", {
                           className: "grid grid-cols-1 md:grid-cols-2 gap-10",
                           children: [
+                            D.createElement(MaintenanceCard, {
+                              key: "selenggara",
+                              on: !!c.selenggara,
+                              onSaved: (selenggara) => {
+                                const put = (v) => v && { ...v, selenggara };
+                                (fn(put), Ss(put));
+                              },
+                            }),
                             D.createElement(WeatherCard, {
                               key: "cuaca",
                               settings: rt,
