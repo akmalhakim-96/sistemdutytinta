@@ -124,7 +124,7 @@
   new ResizeObserver(place).observe(nav);
 
   // ---- Changing view ----
-  const VIEWS = ["masuk", "hari", "jadual", "papan"];
+  const VIEWS = ["masuk", "hari", "jadual", "email", "papan"];
   let view = "";
   const cards = (v) => $(v).querySelectorAll(".card,.tools,#paper,.salam>*");
   const enter = () => {

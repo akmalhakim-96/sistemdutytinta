@@ -25,6 +25,8 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 3. Salin URL yang berakhir dengan `/exec` ke dalam `config.js`.
 4. Buka semula Google Sheet. Menu **Duty Master** digunakan untuk menetapkan password Admin dan Admin Master.
 
+Email jadual (Relief Class > Email cikgu) mengambil alamat daripada sheet data rasmi cikgu: isi pautan sheet itu dalam tab **Sumber Email**, sel A2.
+
 Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments > Edit > New version**. URL kekal sama. Untuk email, buka semula Google Sheet dan tekan menu **Duty Master > Benarkan hantar email** sekali.
 
 ## Data

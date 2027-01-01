@@ -13,7 +13,7 @@ var KATEGORI = { arrival: 'Arrival', breakfast: 'Breakfast', playtime: 'Play Tim
 var HARI = { Monday: 'Isnin', Tuesday: 'Selasa', Wednesday: 'Rabu', Thursday: 'Khamis', Friday: 'Jumaat' };
 var KEPALA = {
   guru: ['ID', 'Nama', 'Gelaran', 'Kali Arrival', 'Sudah Arrival', 'Duty Terkumpul', 'Utamakan 3 Duty'],
-  email: ['Nama', 'Email', 'Jadual Diberi', 'Cara', 'ID', 'Rekod'],
+  email: ['Nama', 'Email', 'Jadual Diberi', 'Cara', 'ID', 'Rekod', 'Dihantar'],
   relief: ['Tarikh', 'Waktu', 'Mula', 'Tamat', 'Tidak Hadir', 'Subjek', 'Kelas', 'Pengganti', 'Nota', 'ID Tidak Hadir', 'ID Pengganti'],
   cuti: ['Tarikh', 'Nama', 'Sebab', 'Waktu', 'ID', 'Dikira'],
   waktu: ['Guru', 'Nama Dalam Jadual', 'Hari', 'Waktu', 'Mula', 'Tamat', 'Subjek', 'Kelas', 'Bilik', 'ID'],
@@ -21,7 +21,7 @@ var KEPALA = {
   tetapan: ['Perkara', 'Nilai']
 };
 var TAB = { awam: { guru: 'Guru', jadual: 'Jadual', tetapan: 'Tetapan' }, draf: { guru: 'Draf Guru', jadual: 'Draf Jadual', tetapan: 'Draf Tetapan' } };
-var TAB_EMAIL = 'Email Guru', TAB_WAKTU = 'Jadual Waktu', TAB_RELIEF = 'Relief Kelas', TAB_CUTI = 'Rekod Cuti';
+var TAB_EMAIL = 'Email Guru', TAB_RASMI = 'Sumber Email', TAB_WAKTU = 'Jadual Waktu', TAB_RELIEF = 'Relief Kelas', TAB_CUTI = 'Rekod Cuti';
 var SEL_MAKS = 45000; // satu sel Google Sheet memuatkan 50,000 aksara; gambar dipecahkan ke beberapa sel
 var SESI_SAAT = 21600;
 
@@ -70,6 +70,7 @@ function doPost(e) {
     if (q.aksi === 'masuk') return masuk_(q.password);
     var peranan = sesi_(q.token);
     if (q.aksi === 'draf') return { ok: true, draf: baca_('draf') || baca_('awam') };
+    if (q.aksi === 'dataRasmi') return { ok: true, rasmi: dataRasmi_() };
     var kunci = LockService.getScriptLock();
     kunci.waitLock(20000);
     try {
@@ -86,6 +87,8 @@ function doPost(e) {
       if (q.aksi === 'simpanCuti') { simpanCuti_(q.tambah || [], q.buang || []); return { ok: true, cuti: cuti_() }; }
       if (q.aksi === 'tandaDiberi') { tandaDiberi_(q.rekod, q.cara); return { ok: true, email: senaraiEmail_() }; }
       if (q.aksi === 'hantarJadual') return hantarJadual_(q);
+      if (q.aksi === 'simpanEmail') { simpanEmail_(q.senarai); return { ok: true, email: senaraiEmail_() }; }
+      if (q.aksi === 'hantarEmail') return hantarEmail_(q);
       if (q.aksi === 'statusArrival') {
         if (peranan !== 'master') throw new Error('Hanya Admin Master boleh menukar status giliran.');
         var tanda = {};
@@ -239,7 +242,7 @@ function tulis_(nama, kepala, baris) {
 }
 
 // ---------- Jadual waktu guru dan email ----------
-// Hanya admin yang sudah masuk boleh membaca bahagian ini. Alamat email tidak dihantar ke website.
+// Hanya admin yang sudah masuk boleh membaca bahagian ini, termasuk alamat email. Orang awam tidak.
 function jadualGuru_() {
   var rows = baris_(TAB_WAKTU).map(function (r) {
     return { id: r[9], nama: r[1], hari: r[2], waktu: r[3], mula: r[4], tamat: r[5], subjek: r[6], kelas: r[7], bilik: r[8] };
@@ -284,17 +287,19 @@ function tabEmail_() {
   var ada = {};
   baris_(TAB_EMAIL).forEach(function (r) { ada[r[4]] = true; });
   var baru = (baca_('awam') || { teachers: [] }).teachers.filter(function (t) { return !ada[t.id]; }).map(function (t) { return [t.name, '', '', '', t.id, '']; });
-  if (baru.length) {
-    var mula = s.getLastRow() + 1, kurang = mula + baru.length - 1 - s.getMaxRows();
-    if (kurang > 0) s.insertRowsAfter(s.getMaxRows(), kurang);
-    s.getRange(mula, 1, baru.length, 6).setNumberFormat('@').setValues(baru);
-  }
+  tambahEmail_(s, baru);
   return s;
+}
+function tambahEmail_(s, baru) {
+  if (!baru.length) return;
+  var mula = s.getLastRow() + 1, kurang = mula + baru.length - 1 - s.getMaxRows();
+  if (kurang > 0) s.insertRowsAfter(s.getMaxRows(), kurang);
+  s.getRange(mula, 1, baru.length, 6).setNumberFormat('@').setValues(baru);
 }
 function emailSah_(e) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e); }
 function senaraiEmail_() {
   tabEmail_();
-  return baris_(TAB_EMAIL).map(function (r) { return { id: r[4], ada: emailSah_(r[1].trim()), diberi: r[2], cara: r[3], rekod: r[5] }; });
+  return baris_(TAB_EMAIL).map(function (r) { return { id: r[4], nama: r[0], alamat: r[1].trim(), hantar: r[6] || '', ada: emailSah_(r[1].trim()), diberi: r[2], cara: r[3], rekod: r[5] }; });
 }
 function tandaDiberi_(rekod, cara) {
   var s = tabEmail_(), masa = Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'd/M/yyyy h:mm a');
@@ -314,6 +319,68 @@ function hantarJadual_(q) {
     to: ke, subject: 'Jadual waktu dan duty: ' + r[0], body: String(q.teks || ''), name: 'Duty Sekolah Tinta',
     attachments: [Utilities.newBlob(Utilities.base64Decode(q.pdf), 'application/pdf', q.fail)]
   });
+  var rekod = {}; rekod[q.id] = { rekod: q.rekod };
+  tandaDiberi_(rekod, 'Email');
+  return { ok: true, email: senaraiEmail_() };
+}
+
+// ---------- Email jadual daripada app Relief Class ----------
+// Alamat yang ditaip dalam app, atau diambil daripada data rasmi. Cikgu di luar Duty Master dapat baris baru.
+function simpanEmail_(senarai) {
+  if (!Array.isArray(senarai) || !senarai.length) throw new Error('Tiada email untuk disimpan.');
+  var bersih = senarai.map(function (x) {
+    var e = String(x.email || '').trim(), id = String(x.id || '').trim(), n = String(x.nama || '').trim();
+    if (!id || !n) throw new Error('Nama cikgu tidak lengkap. Tiada apa yang disimpan.');
+    if (e && (!emailSah_(e) || /^[=+\-']/.test(e))) throw new Error('Alamat email ' + n + ' tidak betul. Tiada apa yang disimpan.');
+    return { id: id, nama: n.replace(/^[=+\-']+/, ''), email: e };
+  });
+  var s = tabEmail_(), baris = {}, baru = [];
+  baris_(TAB_EMAIL).forEach(function (r, i) { if (r[4] && !baris[r[4]]) baris[r[4]] = i + 2; });
+  bersih.forEach(function (x) {
+    if (baris[x.id]) s.getRange(baris[x.id], 2, 1, 1).setNumberFormat('@').setValues([[x.email]]);
+    else baru.push([x.nama, x.email, '', '', x.id, '']);
+  });
+  tambahEmail_(s, baru);
+}
+// Data rasmi cikgu: pautan sheet itu diisi dalam tab "Sumber Email", sel A2. Hanya lajur nama dan email dibaca.
+function dataRasmi_() {
+  var r = baris_(TAB_RASMI)[0], pautan = r ? r[0].trim() : '', fail;
+  if (!pautan) throw new Error('Pautan data rasmi belum diisi dalam tab "' + TAB_RASMI + '".');
+  try { fail = SpreadsheetApp.openByUrl(pautan); } catch (x) { throw new Error('Sheet data rasmi cikgu tidak dapat dibuka.'); }
+  var tab = fail.getSheets();
+  for (var i = 0; i < tab.length; i++) {
+    var s = tab[i], n = s.getLastRow();
+    if (n < 2) continue;
+    var kepala = s.getRange(1, 1, 1, s.getLastColumn()).getDisplayValues()[0].map(function (k) { return k.trim().toLowerCase(); });
+    var nama = kepala.indexOf('nama penuh'), email = kepala.indexOf('email sekolah'), tc = kepala.indexOf('nama tc');
+    if (nama < 0 || email < 0) continue;
+    var lajur = function (k) { return k < 0 ? [] : s.getRange(2, k + 1, n - 1, 1).getDisplayValues(); };
+    var a = lajur(nama), b = lajur(email), c = lajur(tc);
+    return a.map(function (x, j) { return { nama: x[0].trim(), email: b[j][0].trim(), tc: c[j] ? c[j][0].trim() : '' }; }).filter(function (x) { return x.nama; });
+  }
+  throw new Error('Lajur "Nama penuh" dan "Email sekolah" tidak dijumpai dalam data rasmi cikgu.');
+}
+function html_(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\r?\n/g, '<br>'); }
+// Satu email untuk seorang cikgu. Alamat diambil daripada tab Email Guru, bukan daripada website.
+function hantarEmail_(q) {
+  var s = tabEmail_(), no = -1, r = null;
+  baris_(TAB_EMAIL).forEach(function (x, i) { if (no < 0 && x[4] === q.id) { no = i + 2; r = x; } });
+  var ke = r ? r[1].trim() : '';
+  if (!emailSah_(ke)) throw new Error('Tiada alamat email yang betul.');
+  if (!q.pdf || !q.sain || !q.penanda) throw new Error('Email tidak lengkap. Tiada apa yang dihantar.');
+  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Had email Google untuk hari ini sudah habis. Cuba lagi esok.');
+  var nama = String(q.penanda).trim(), teks = String(q.teks || ''), T = '{tandatangan}';
+  var blok = '<img src="cid:sain" alt="Tandatangan" width="180" style="display:block;margin:6px 0"><b>' + html_(nama) + '</b><br>Duty Sistem';
+  MailApp.sendEmail({
+    to: ke, subject: String(q.tajuk || 'Jadual waktu dan duty'), name: 'Duty Sekolah Tinta',
+    body: teks.split(T).join(nama + '\nDuty Sistem'),
+    htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#0a1f3d">' + teks.split(T).map(html_).join(blok) + '</div>',
+    inlineImages: { sain: Utilities.newBlob(Utilities.base64Decode(q.sain), 'image/png', 'tandatangan.png') },
+    attachments: [Utilities.newBlob(Utilities.base64Decode(q.pdf), 'application/pdf', q.fail)]
+  });
+  var masa = Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'd/M/yyyy h:mm a');
+  s.getRange(1, 7, 1, 1).setNumberFormat('@').setValues([['Dihantar']]);
+  s.getRange(no, 7, 1, 1).setNumberFormat('@').setValues([[JSON.stringify({ masa: masa, tanda: q.tanda || '', isi: q.isi || '', v: q.versi || [] })]]);
   var rekod = {}; rekod[q.id] = { rekod: q.rekod };
   tandaDiberi_(rekod, 'Email');
   return { ok: true, email: senaraiEmail_() };

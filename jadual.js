@@ -529,6 +529,7 @@ window.JadualGuru = (() => {
   });
   // Every download of the timetables has a number: V1, V1.1, V1.2; a new timetable starts V2.
   // It is kept with the "given" mark of each teacher in the Sheet, so every device counts on from the same one.
+  const versionName = (v) => "V" + v[0] + (v[1] ? "." + v[1] : "");
   const nextVersion = (email, rows) => {
     const f = hash(
         rows
@@ -551,7 +552,7 @@ window.JadualGuru = (() => {
         : last.f === f
           ? [last.v[0], last.v[1] + 1]
           : [last.v[0] + 1, 0];
-    return { v, f, name: "V" + v[0] + (v[1] ? "." + v[1] : "") };
+    return { v, f, name: versionName(v) };
   };
   const hash = (s) => {
     let n = 5381;
@@ -1637,6 +1638,8 @@ window.JadualGuru = (() => {
     settle,
     makePdf,
     base64,
+    hash,
+    versionName,
     pack,
     packNever,
     marksOf,

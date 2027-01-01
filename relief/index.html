@@ -12,12 +12,12 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=V10">
+<link rel="stylesheet" href="relief.css?v=V11">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
 <header><span class="logo"><img class="cincin" src="logo.png" alt="" width="48" height="48"><img src="logo.png" alt="" width="48" height="48"></span><h1>Relief Class</h1>
-<nav id="nav" hidden><button data-v="hari" aria-current="page">Relief</button><button data-v="jadual">Jadual cikgu</button><button data-v="papan">Papan TV</button></nav>
+<nav id="nav" hidden><button data-v="hari" aria-current="page">Relief</button><button data-v="jadual">Jadual cikgu</button><button data-v="email">Email cikgu</button><button data-v="papan">Papan TV</button></nav>
 <button id="keluar" hidden>Keluar</button></header>
 
 <main id="masuk"><div class="salam"><span class="logo"><img class="cincin" src="logo.png" alt="" width="170" height="170"><img src="logo.png" alt="" width="170" height="170"></span><p class="besar">Relief Class</p><p>Cikgu ganti untuk kelas dan duty, terus tersusun.</p></div>
@@ -61,6 +61,29 @@
 <section class="card"><h2>Jangan bagi relief atau duty</h2><p class="hint">Tick relief kelas, duty ganti, atau dua-dua. Tanda ini kekal setiap hari. Kelas dan duty mereka sendiri tetap dicari pengganti bila mereka tidak hadir.</p>
 <p id="tetapN" class="ok"></p><input id="cariT" type="search" placeholder="Cari nama" aria-label="Cari nama"><div class="lh"><b>Cikgu</b><span>Relief</span><span>Duty</span></div><div id="tetapL"></div><button id="simpanT" class="go" disabled>Simpan tanda</button><p id="sayT" role="status"></p></section>
 <section class="card"><h2>Semak jadual seorang cikgu</h2><label for="siapa">Cikgu</label><select id="siapa"></select><div id="lihat"></div></section></main>
+<main id="email" hidden>
+<section class="card" id="em-kosong" hidden><h2>Email jadual kepada cikgu</h2><p>Muat naik jadual cikgu dahulu dalam Jadual cikgu.</p></section>
+<section class="card" id="em-lamaKod" hidden><h2>Satu langkah lagi dalam Google Sheet</h2><p class="warn">Bahagian email belum boleh diguna sebab kod dalam Google Sheet masih yang lama.</p>
+<ol><li>Tekan butang ini.<br><button class="go" id="em-salin">Salin kod baru</button> <span id="em-salinT" role="status"></span></li><li>Buka Google Sheet duty. Tekan <b>Extensions</b>, kemudian <b>Apps Script</b>.</li><li>Padam semua kod lama, tampal kod baru, kemudian tekan ikon simpan.</li><li>Tekan <b>Deploy</b>, <b>Manage deployments</b>, ikon pensel, pilih <b>New version</b>, kemudian <b>Deploy</b>. Jangan pilih New deployment.</li><li>Kalau Google minta kebenaran, tekan <b>Allow</b>. Kemudian buka semula halaman ini.</li></ol></section>
+<section class="card" id="em-kerja"><h2>Nama dan email cikgu</h2>
+<p class="hint">Nama ikut jadual terkini. Cikgu baru masuk sendiri bila jadual dimuat naik. Email disemak dengan data rasmi cikgu setiap kali halaman ini dibuka.</p>
+<button id="em-semak">Semak data rasmi sekarang</button>
+<p id="em-baru" role="status"></p>
+<div class="row" id="em-tapis" role="group" aria-label="Tapis senarai"></div>
+<input id="em-cari" type="search" placeholder="Cari nama atau email" aria-label="Cari nama atau email">
+<label class="semua"><input type="checkbox" id="em-pilih"><span>Pilih semua dalam senarai ini</span></label>
+<ul id="em-senarai"></ul>
+<div id="em-bar"><p id="em-kira" role="status"></p><div class="row"><button class="go" id="em-hantar"></button></div><div id="em-maju" hidden><i></i></div><button id="em-henti" hidden>Berhenti</button><p id="em-hasil" role="status"></p></div>
+</section>
+<section class="card" id="em-ayat"><h2>Email yang cikgu terima</h2>
+<label for="em-siapa">Tunjuk email untuk</label><select id="em-siapa"></select>
+<article id="em-surat"><dl><dt>Daripada</dt><dd>Duty Sekolah Tinta</dd><dt>Kepada</dt><dd id="em-ke"></dd><dt>Tajuk</dt><dd id="em-tajuk"></dd></dl><div id="em-isi"></div>
+<button id="em-lampiran"><canvas id="em-gambar" role="img" width="1100" height="778"></canvas><span id="em-fail"></span></button></article>
+<div class="row"><button class="go" id="em-satu"></button><button id="em-ubah" aria-expanded="false">Ubah ayat</button></div>
+<div id="em-tulis" hidden><label for="em-tTajuk">Tajuk</label><input id="em-tTajuk"><label for="em-tIsi">Ayat</label><textarea id="em-tIsi" rows="14"></textarea>
+<p class="hint"><b>{nama}</b> jadi nama cikgu dan <b>{duty}</b> jadi senarai duty cikgu itu sahaja. <b>{versi}</b> jadi versi jadual, dan <b>{tandatangan}</b> jadi tandatangan, nama dan "Duty Sistem".</p><button id="em-asal">Guna ayat asal</button></div>
+</section>
+</main>
 <main id="papan" hidden><section class="card"><h2>Papan relief di TV</h2><p>Setiap kali <b>Simpan relief</b> ditekan, papan di TV kemas kini sendiri. Murid nampak kelas, subjek dan cikgu ganti sahaja; nama cikgu yang tidak hadir dan duty tidak dipaparkan.</p>
 <div id="skrin"><iframe id="tv" title="Pratonton papan TV" tabindex="-1"></iframe></div>
 <ul id="ditv" aria-label="Relief yang ada di TV"></ul>
@@ -76,19 +99,23 @@
 <dialog id="pra" aria-labelledby="praT"><div class="kepala"><h2 id="praT">Preview</h2><button id="praX" autofocus>Tutup</button></div>
 <div id="praIsi" tabindex="0"><p id="praS" role="status"></p><div id="praM"></div></div>
 <div class="kaki"><button id="praPdf">Simpan PDF</button><button id="praWa">WhatsApp</button></div></dialog>
+<dialog id="em-tanya" aria-labelledby="em-tanyaT"><h2 id="em-tanyaT" tabindex="-1" autofocus></h2><p id="em-tanyaI"></p>
+<div class="kepalaPad"><b>Tandatangan</b><button id="em-padam">Padam</button></div><div id="em-kotak"><canvas id="em-pad" width="840" height="300" aria-label="Kotak tandatangan"></canvas><span id="em-petua">Tandatangan di sini</span></div>
+<label for="em-sNama">Nama</label><input id="em-sNama" value="SIR AKMAL" autocomplete="off"><p class="hint" id="em-jawatan">Duty Sistem</p><div class="row"><button class="go" id="em-ya">Hantar</button><button id="em-tak">Batal</button></div></dialog>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
-<script src="../config.js?v=V10"></script>
-<script src="../nama.js?v=V10"></script>
-<script src="../masa.js?v=V10"></script>
+<script src="../config.js?v=V11"></script>
+<script src="../nama.js?v=V11"></script>
+<script src="../masa.js?v=V11"></script>
 <script src="../jspdf.umd.min.js"></script>
-<script src="../jadual.js?v=V10"></script>
-<script src="../giliran.js?v=V10"></script>
-<script src="../agih.js?v=V10"></script>
-<script src="tv/data.js?v=V10"></script>
-<script src="pdf.js?v=V10"></script>
-<script src="arahan.js?v=V10"></script>
-<script src="gerak.js?v=V10"></script>
-<script src="relief.js?v=V10"></script>
+<script src="../jadual.js?v=V11"></script>
+<script src="../giliran.js?v=V11"></script>
+<script src="../agih.js?v=V11"></script>
+<script src="tv/data.js?v=V11"></script>
+<script src="pdf.js?v=V11"></script>
+<script src="arahan.js?v=V11"></script>
+<script src="gerak.js?v=V11"></script>
+<script src="emel.js?v=V11"></script>
+<script src="relief.js?v=V11"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

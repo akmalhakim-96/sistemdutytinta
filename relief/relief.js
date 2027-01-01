@@ -119,6 +119,7 @@
       }),
       ...(r.relief && { relief: r.relief.map(time) }),
       ...(r.cuti && { cuti: r.cuti }),
+      ...(r.email && { email: r.email.filter((e) => e.id) }),
     };
   };
   const plain = (n) => n.replace(/^(teacher|cikgu)\s+/i, "");
@@ -1289,22 +1290,27 @@
     return lib;
   };
   let after = "pdf", // the button that saves what is being looked at
+    saveAs = "", // the name of a file that is saved just as it is shown
+    bytesNow = null,
     stopPeek = () => {};
   let peek = 0; // a page still being drawn when the preview was closed or opened again is dropped
-  const preview = async (make, { note = "", jadual } = {}) => {
+  const preview = async (make, { note = "", jadual, save } = {}) => {
     const me = ++peek,
       box = $("praM");
     $("praWa").hidden = !!jadual;
     $("praPdf").textContent = jadual ? "Muat turun PDF" : "Simpan PDF";
     after = jadual ? "turunB" : "pdf";
+    saveAs = save || "";
+    bytesNow = null;
     box.replaceChildren();
     box.classList.remove("besar");
     $("praS").textContent = "Sedang buka…";
     $("pra").showModal();
     $("praIsi").scrollTo(0, 0);
     try {
-      const data = await make(),
-        lib = await pdfLib(),
+      const data = await make();
+      if (me === peek && save) bytesNow = data.slice();
+      const lib = await pdfLib(),
         task = lib.getDocument({ data }),
         doc = await task.promise;
       if (me !== peek) return void task.destroy();
@@ -1396,6 +1402,11 @@
     ["praWa", () => "wa"],
   ])
     $(from).onclick = () => {
+      if (from === "praPdf" && saveAs) {
+        if (bytesNow)
+          download(new File([bytesNow], saveAs, { type: "application/pdf" }));
+        return;
+      }
       $("pra").close();
       $(to()).click();
     };
@@ -2661,7 +2672,7 @@
 
   // ---- In and out, and the views ----
   const show = (v) => {
-    ["masuk", "hari", "jadual", "papan"].forEach(
+    ["masuk", "hari", "jadual", "email", "papan"].forEach(
       (i) => ($(i).hidden = i !== v),
     );
     $("nav").hidden = $("keluar").hidden = v === "masuk";
@@ -2676,6 +2687,7 @@
       if (!$("tv").src) $("tv").src = "tv/?pratonton";
       look();
     }
+    if (v === "email") emel.open();
     scrollTo(0, 0);
   };
   $("nav").onclick = (e) => {
@@ -2694,6 +2706,35 @@
     $("silap").textContent = t || "";
   };
   $("keluar").onclick = () => door();
+  const emel = window.Emel({
+    J,
+    post,
+    work,
+    preview,
+    pdfLib,
+    data: () => ({
+      // a script in the Sheet from before this page does not give the addresses
+      ready: (guru.email || []).some((e) => "alamat" in e),
+      // a page without lessons or duties is nothing to send
+      people: inTable().filter(
+        (p) =>
+          guru.rows.some((q) => q.who === p.id) ||
+          J.dutiesOf(p.id, weekly).length,
+      ),
+      email: guru.email || [],
+      slots: weekly,
+      rows: guru.rows,
+      file: guru.file,
+      semua: lines_(),
+    }),
+    fresh: async () => {
+      const [a, b] = await Promise.all([call(), post("jadualGuru")]);
+      takeSite(a);
+      takeGuru(b);
+      known();
+    },
+    took: takeGuru,
+  });
   const ready = () => {
     known();
     $("add").innerHTML =
@@ -2705,6 +2746,7 @@
     jadual();
     nevers();
     boards();
+    emel.update();
     let d = date || today();
     if (!date) while (!Turns.dayName(d) || cuti[d]) d = Turns.plus(d, 1);
     open(d);
@@ -2744,7 +2786,8 @@
     refresh();
   });
   const refresh = async () => {
-    const mine = () => up || (result() !== inSheet(date) && out.got.length),
+    const mine = () =>
+        up || emel.busy() || (result() !== inSheet(date) && out.got.length),
       at = turn;
     if (mine()) return;
     try {
