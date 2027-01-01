@@ -7394,7 +7394,8 @@
       },
     ],
     Qf = [],
-    Vne = (t, e, n, r, i) => {
+    // date: the one day of an Arrival turn; plan: the school days, which say when a weekly duty starts and ends
+    Vne = (t, e, n, r, date, plan) => {
       const a = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5 },
         s = {
           Monday: "MO",
@@ -7427,6 +7428,16 @@
       b < 0 && (b += 7);
       const w = new Date(p);
       w.setDate(p.getDate() + b);
+      const two = (U) => String(U).padStart(2, "0"),
+        today = `${p.getFullYear()}-${two(p.getMonth() + 1)}-${two(p.getDate())}`,
+        school = Object.keys(plan || {})
+          .filter((q) => q >= today)
+          .sort(),
+        first =
+          date ||
+          school.find((q) => new Date(q + "T00:00:00").getDay() === a[e]),
+        last = school[school.length - 1] || `${w.getFullYear()}-12-03`;
+      if (first) w.setFullYear(...first.split("-").map((q, z) => q - (z === 1)));
       const T = (q, M, P) => {
           const R = new Date(q);
           R.setHours(M, P, 0, 0);
@@ -7435,7 +7446,7 @@
         },
         S = T(w, f.h, f.m),
         k = T(w, h.h, h.m),
-        L = `RRULE:FREQ=WEEKLY;BYDAY=${s[e]};UNTIL=20260319T235959Z`;
+        L = `RRULE:FREQ=WEEKLY;BYDAY=${s[e]};UNTIL=${last.replaceAll("-", "")}T155959Z`;
       return `https://www.google.com/calendar/render?${new URLSearchParams({
         action: "TEMPLATE",
         text: `DUTY: ${t} (${r})`,
@@ -7443,11 +7454,12 @@
         details: `Tugasan Guru: ${t}
 Lokasi: ${r}
 
-⚠️ PENTING: Sila tetapkan peringatan (NOTIFICATIONS) secara manual kepada 5 MINIT & 10 MINIT sebelum tugasan bermula.
+⚠️ PENTING: Sila tetapkan peringatan (NOTIFICATIONS) secara manual kepada 5 MINIT & 10 MINIT sebelum tugasan bermula.${date ? "" : `
 
-✅ Pengulangan: Setiap minggu sehingga JUN 2026.`,
+✅ Pengulangan: Setiap minggu sehingga ${last.split("-").reverse().map(Number).join("/")}.`}`,
         location: `${r}`,
-        recur: L,
+        ctz: "Asia/Kuala_Lumpur",
+        ...(!date && { recur: L }),
       }).toString()}`;
     },
     Une = ({
@@ -10507,6 +10519,8 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                       j.day,
                                       j.time,
                                       j.location,
+                                      j.date,
+                                      roster && roster.plan,
                                     ),
                                     target: "_blank",
                                     rel: "noopener noreferrer",
