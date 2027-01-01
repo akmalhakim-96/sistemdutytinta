@@ -2096,6 +2096,7 @@
           who: q.id || "n:" + q.nama,
         })),
         file: jadual.file,
+        semua: jadual.semua, // in everybody's timetable
         never: jadual.never, // never given relief, as marked in Relief Class
       }),
       ...(r.relief && { relief: r.relief.map(time) }),
@@ -5730,6 +5731,7 @@
         }
         if (bytes) send.push(...(await J.pack(bytes, pages)));
         send.push(...J.packNever((data && data.never) || []));
+        if (data && data.semua) send.push(...J.packEvery(data.semua));
         guruSet(await call({ aksi: "simpanJadualGuru", token, rows: send }));
         setDraft(null);
         setNote({
@@ -5741,7 +5743,7 @@
     const list = !data
       ? []
       : teachers.map((t) => {
-          const rec = J.recordOf(t.id, slots, rows),
+          const rec = J.recordOf(t.id, slots, rows, data.semua),
             mail = data.email[t.id] || {};
           let old = null;
           try {
@@ -5770,7 +5772,13 @@
       shown = list
         .filter((q) => q.t.name.toLowerCase().includes(find.toLowerCase()))
         .sort((a, b) => rank[a.state] - rank[b.state]);
-    const opt = { slots, rows, date: today, file: data && data.file };
+    const opt = {
+      slots,
+      rows,
+      date: today,
+      file: data && data.file,
+      semua: data && data.semua,
+    };
     const fileOf = (t) => `Jadual ${t.name.replace(/[^\w ()-]/g, "")}.pdf`;
     // the number of this copy, asked from the Sheet so that two devices do not give the same one
     const version = async () =>

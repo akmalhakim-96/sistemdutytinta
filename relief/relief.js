@@ -112,6 +112,7 @@
         rows: t.rows.map((q) => ({ ...time(q), who: q.id || "n:" + q.nama })),
         file: t.file,
         never: t.never,
+        semua: t.semua,
       }),
       ...(r.relief && { relief: r.relief.map(time) }),
       ...(r.cuti && { cuti: r.cuti }),
@@ -1716,7 +1717,8 @@
         .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
         .join("");
     $("siapa").value = names.has(was) ? was : "";
-    $("turun").hidden = !names.size;
+    $("turun").hidden = $("semuaK").hidden = !names.size;
+    if (!$("semuaK").contains(document.activeElement)) everyList();
     const had = $("turunS").value,
       all = inTable();
     $("turunS").innerHTML =
@@ -1779,6 +1781,7 @@
             slots: weekly,
             rows: guru.rows,
             file: guru.file,
+            semua: guru.semua,
             date: `${d}/${m}/${y}`,
             versi: ver.name,
           }),
@@ -1788,7 +1791,7 @@
           if (!p.out)
             rekod[p.id] = {
               rekod: JSON.stringify({
-                ...J.recordOf(p.id, weekly, guru.rows),
+                ...J.recordOf(p.id, weekly, guru.rows, guru.semua),
                 v: ver.v,
                 f: ver.f,
               }),
@@ -2036,6 +2039,7 @@
         ...[...up.never].map((n) => key(n, up.map[n])),
       ]),
     );
+    send.push(...J.packEvery(guru.semua));
     // "Saved" is said only when the Sheet gives back every lesson that was sent
     const lessons = (l) => (l ? J.unpack(l).rows.length : 0),
       want = lessons(send);
@@ -2070,6 +2074,62 @@
   };
 
   // ---- Who is never given relief, whatever the day ----
+  // The timetable as it is, with a changed mark beside it
+  const resend = async ({ never = guru.never, semua = guru.semua }) => {
+    if (!guru.rows.length) throw new Error("Muat naik jadual cikgu dahulu.");
+    const send = guru.rows.map((q) => ({
+      ...q,
+      mula: J.hhmm(q.mula),
+      tamat: J.hhmm(q.tamat),
+    }));
+    if (guru.file)
+      send.push(...(await J.pack(await guru.file.bytes(), guru.file.pages)));
+    send.push(...J.packNever(never), ...J.packEvery(semua));
+    takeGuru(await post("simpanJadualGuru", { rows: send }));
+  };
+  // What is in everybody's timetable, such as Assembly
+  const everyRow = (e) =>
+    `<div class="satu"><select aria-label="Hari">${J.DAYS.map((d, i) => `<option value="${d}"${d === e.hari ? " selected" : ""}>${HARI[i]}</option>`).join("")}</select><input inputmode="numeric" maxlength="2" aria-label="Waktu (nombor)" placeholder="Waktu" value="${esc(e.waktu)}"><input aria-label="Nama" placeholder="Nama, contoh Assembly" maxlength="40" value="${esc(e.nama)}"><button type="button" aria-label="Buang ${esc(e.nama)}">Buang</button></div>`;
+  const everyList = () => {
+    $("semuaL").innerHTML = guru.semua.map(everyRow).join("");
+    $("semuaT").textContent = "";
+  };
+  $("semuaL").onclick = (e) => {
+    if (e.target.closest("button")) e.target.closest(".satu").remove();
+  };
+  $("semuaA").onclick = () =>
+    $("semuaL").insertAdjacentHTML(
+      "beforeend",
+      everyRow({ hari: "Monday", waktu: "", nama: "" }),
+    );
+  $("semuaB").onclick = (e) =>
+    work(e.target, async () => {
+      const list = [...$("semuaL").children]
+        .map((r) => {
+          const [w, n] = [...r.querySelectorAll("input")].map((i) =>
+            i.value.trim(),
+          );
+          return { hari: r.querySelector("select").value, waktu: w, nama: n };
+        })
+        .filter((q) => q.waktu || q.nama);
+      const say = (t, bad) => {
+        $("semuaT").textContent = t;
+        $("semuaT").className = bad ? "warn" : "ok";
+      };
+      if (list.some((q) => !/^\d{1,2}$/.test(q.waktu) || !q.nama))
+        return say("Isi nombor waktu dan nama pada setiap baris.", true);
+      say("Sedang simpan…");
+      try {
+        await resend({ semua: list });
+        ready();
+        everyList();
+        say(
+          "Sudah disimpan. Masuk dalam jadual yang dimuat turun selepas ini.",
+        );
+      } catch (x) {
+        say(x.message, true);
+      }
+    });
   let mark = null; // the ticks on screen, until they are saved
   const nevers = () => {
     mark = new Set(guru.never);
@@ -2107,18 +2167,7 @@
   $("simpanT").onclick = (e) =>
     work(e.currentTarget, async () => {
       try {
-        const send = guru.rows.map((q) => ({
-          ...q,
-          mula: J.hhmm(q.mula),
-          tamat: J.hhmm(q.tamat),
-        }));
-        if (guru.file)
-          send.push(
-            ...(await J.pack(await guru.file.bytes(), guru.file.pages)),
-          );
-        send.push(...J.packNever([...mark]));
-        if (!send.length) throw new Error("Muat naik jadual cikgu dahulu.");
-        takeGuru(await post("simpanJadualGuru", { rows: send }));
+        await resend({ never: [...mark] });
         ready();
         $("sayT").textContent =
           "Sudah disimpan. Nama ini tidak akan dipilih lagi.";

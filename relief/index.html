@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=V2">
+<link rel="stylesheet" href="relief.css?v=V3">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
@@ -54,6 +54,8 @@
 <div id="baru"></div></section>
 <section class="card" id="turun" hidden><h2>Muat turun jadual dengan duty</h2><p class="hint">Jadual asal kekal sama, dengan duty yang sedang terbit di website dimasukkan ke dalamnya. Nama sekolah ditukar kepada Sekolah Tinta. Tarikh dan nombor (V1, V1.1, V1.2) ada di bawah setiap muka.</p>
 <label for="turunS">Cikgu</label><select id="turunS"></select><button id="turunB" class="go">Muat turun PDF</button><p id="turunT" role="status"></p></section>
+<section class="card" id="semuaK" hidden><h2>Untuk semua cikgu</h2><p class="hint">Masuk dalam jadual setiap cikgu yang dimuat turun. Waktu ialah nombor di atas jadual, contoh 0. Cikgu yang ada kelas pada waktu itu kekal dengan kelasnya.</p>
+<div id="semuaL"></div><div class="row"><button id="semuaB" class="go">Simpan</button><button id="semuaA">Tambah</button></div><p id="semuaT" role="status"></p></section>
 <section class="card"><h2>Tak pernah diberi relief</h2><p class="hint">Untuk principal dan sesiapa yang Sir tak nak beri relief kelas atau duty ganti. Tanda ini kekal setiap hari. Kelas mereka tetap dicari pengganti bila mereka tidak hadir.</p>
 <p id="tetapN" class="ok"></p><input id="cariT" type="search" placeholder="Cari nama" aria-label="Cari nama"><div id="tetapL"></div><button id="simpanT" class="go" disabled>Simpan tanda</button><p id="sayT" role="status"></p></section>
 <section class="card"><h2>Semak jadual seorang cikgu</h2><label for="siapa">Cikgu</label><select id="siapa"></select><div id="lihat"></div></section></main>
@@ -73,18 +75,18 @@
 <div id="praIsi" tabindex="0"><p id="praS" role="status"></p><div id="praM"></div></div>
 <div class="kaki"><button id="praPdf">Simpan PDF</button><button id="praWa">WhatsApp</button></div></dialog>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
-<script src="../config.js?v=V2"></script>
-<script src="../nama.js?v=V2"></script>
-<script src="../masa.js?v=V2"></script>
+<script src="../config.js?v=V3"></script>
+<script src="../nama.js?v=V3"></script>
+<script src="../masa.js?v=V3"></script>
 <script src="../jspdf.umd.min.js"></script>
-<script src="../jadual.js?v=V2"></script>
-<script src="../giliran.js?v=V2"></script>
-<script src="../agih.js?v=V2"></script>
-<script src="tv/data.js?v=V2"></script>
-<script src="pdf.js?v=V2"></script>
-<script src="arahan.js?v=V2"></script>
-<script src="gerak.js?v=V2"></script>
-<script src="relief.js?v=V2"></script>
+<script src="../jadual.js?v=V3"></script>
+<script src="../giliran.js?v=V3"></script>
+<script src="../agih.js?v=V3"></script>
+<script src="tv/data.js?v=V3"></script>
+<script src="pdf.js?v=V3"></script>
+<script src="arahan.js?v=V3"></script>
+<script src="gerak.js?v=V3"></script>
+<script src="relief.js?v=V3"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>
