@@ -10,7 +10,9 @@
     MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
     SATU_MUKA = 13000, // how long one page stays
     HABIS = 16 * 60 + 30, // after school the next school day's board is shown, if there is one
-    preview = /[?&]pratonton/.test(location.search);
+    preview = /[?&]pratonton/.test(location.search),
+    inner = /[?&]dalam/.test(location.search), // a newer board laid over an older page, see "A new version"
+    over = false; // this page is under a newer board and rests
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
   // Malaysia is 8 hours ahead all year, whatever the clock zone of the TV
   var here = function (t) { return new Date((t === undefined ? Date.now() : t) + 288e5); };
@@ -131,7 +133,7 @@
   };
   var size = false, fresh = false;
   var draw = function (force) {
-    if (!ready) return;
+    if (!ready || over) return;
     var phone = innerWidth < innerHeight && innerWidth < 700;
     document.documentElement.style.fontSize = (phone ? innerWidth / 40 : Math.min(innerWidth / 120, innerHeight / 67.5)) + "px";
     document.body.classList[phone ? "add" : "remove"]("telefon");
@@ -175,7 +177,7 @@
     fresh = false;
   };
   var turn = function () {
-    if (pages.length < 2 || Date.now() - turned < SATU_MUKA) return;
+    if (over || pages.length < 2 || Date.now() - turned < SATU_MUKA) return;
     turned = Date.now();
     at = (at + 1) % pages.length;
     put("tukar");
@@ -187,11 +189,15 @@
     heard = Date.now();
     if (r.sama) return;
     version = r.versi;
+    // the roster also changes for other reasons; only a board that changed is news
+    var was = JSON.stringify(boards);
     boards = P.all(r.state.slots);
-    fresh = true;
-    try { localStorage.setItem("papan", JSON.stringify(boards)); } catch (e) {}
+    var text = JSON.stringify(boards);
+    fresh = text !== was;
+    try { localStorage.setItem("papan", text); } catch (e) {}
   };
   var ask = function () {
+    if (over) return;
     var x = new XMLHttpRequest();
     x.open("GET", window.DUTY_API + "?v=" + encodeURIComponent(version) + "&t=" + Date.now());
     x.timeout = 40000;
@@ -201,7 +207,7 @@
     };
     x.send();
   };
-  window.PapanTV = { lihat: function (tarikh, papan) { given = papan ? { tarikh: tarikh, papan: papan } : null; draw(); }, segar: function () { draw(); turn(); } };
+  window.PapanTV = { lihat: function (tarikh, papan) { given = papan ? { tarikh: tarikh, papan: papan } : null; draw(); }, segar: function () { draw(); turn(); }, dengar: function () { return heard; } };
   addEventListener("resize", function () { draw(true); });
   // the first cards come in once the letters are there
   var begin = function () { if (!ready) { ready = true; draw(); } };
@@ -212,15 +218,63 @@
   try { boards = JSON.parse(localStorage.getItem("papan")) || {}; } catch (e) {}
   ask();
   setInterval(ask, 60000);
-  // A new page every night, so that the TV takes in changes to this site; only when the internet is there
-  var born = iso(here());
-  $("hak").textContent = "\u00a9 SIR AKMAL " + ((/\?v=(V[\d.]+)/.exec(FAIL && FAIL.src) || [])[1] || "");
-  setInterval(function () { if (iso(here()) !== born && here().getUTCHours() >= 4 && Date.now() - heard < 120000) location.reload(); }, 60000);
+  addEventListener("online", ask);
+  var mine = (/\?v=(V[\d.]+)/.exec(FAIL && FAIL.src) || [])[1] || "";
+  $("hak").textContent = "\u00a9 SIR AKMAL " + mine;
+  if (inner) return;
+
+  // ---- A new version of this site: every 5 minutes the TV looks, and changes to it by itself ----
+  // A reload would leave full screen, which only a press can bring back. So the new board is laid over this page
+  // in a frame and fades in; this page then only watches for the next one.
+  var rank3 = function (v) { var n = v.replace("V", "").split("."); return n.length === 3 ? n[0] * 100 + n[1] * 10 + +n[2] : n[0] * 10; };
+  var shown = mine, top = null, busy = false;
+  var change = function (v) {
+    if (document.body.classList.contains("telefon")) { location.replace(location.pathname + "?v=" + v); return; }
+    busy = true;
+    var f = document.createElement("iframe");
+    f.className = "baru";
+    f.title = "Relief Board";
+    f.src = location.pathname + "?dalam&v=" + v;
+    var end = function (ok) {
+      if (!busy) return;
+      busy = false;
+      if (!ok) { document.body.removeChild(f); return; } // tried again at the next look
+      var old = top;
+      top = f;
+      shown = v;
+      f.className = "baru nampak";
+      setTimeout(function () { over = true; $("isi").innerHTML = ""; if (old) document.body.removeChild(old); }, 1200);
+    };
+    f.onload = function () {
+      var there = false;
+      try { there = !!f.contentWindow.PapanTV; } catch (e) {}
+      setTimeout(function () { end(there); }, 300);
+    };
+    setTimeout(function () { end(false); }, 60000);
+    document.body.appendChild(f);
+  };
+  var look = function () {
+    if (busy || document.hidden || !shown) return;
+    var x = new XMLHttpRequest();
+    x.open("GET", location.pathname + "?t=" + Date.now());
+    x.timeout = 40000;
+    x.onload = function () {
+      var v = x.status === 200 && (/tv\.js\?v=(V[\d.]+)/.exec(x.responseText) || [])[1];
+      if (v && !busy && rank3(v) > rank3(shown)) change(v);
+    };
+    x.send();
+  };
+  setInterval(look, 300000);
+  // Every night the page itself begins again, unless that would leave full screen
+  var born = iso(here()), heardNow = function () { try { return over ? top.contentWindow.PapanTV.dengar() : heard; } catch (e) { return 0; } };
+  setInterval(function () {
+    if (iso(here()) !== born && here().getUTCHours() >= 4 && Date.now() - heardNow() < 120000 && !document.fullscreenElement && !document.webkitFullscreenElement) location.reload();
+  }, 60000);
 
   // ---- Keep the screen on, and full screen with one press ----
   var awake = function () { try { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request("screen").catch(function () {}); } catch (e) {} };
   awake();
-  document.addEventListener("visibilitychange", function () { awake(); if (!document.hidden) ask(); });
+  document.addEventListener("visibilitychange", function () { awake(); if (!document.hidden) { ask(); look(); } });
   var full = function () {
     var e = document.documentElement, f = e.requestFullscreen || e.webkitRequestFullscreen;
     if (f && !document.fullscreenElement && !document.webkitFullscreenElement && !document.body.classList.contains("telefon")) { var p = f.call(e); if (p && p.catch) p.catch(function () {}); }
