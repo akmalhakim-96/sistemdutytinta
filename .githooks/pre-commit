@@ -20,5 +20,5 @@ naik() { # asas, corak fail, page...
   done
   echo "Versi $1: V$baru"
 }
-naik 0 '^relief/|^(config|nama|masa|jadual|giliran|agih)\.js$|^(jspdf|pdf).*js$|^(bricolage|figtree)\.woff2$' relief/index.html relief/tv/index.html
+naik 0 '^relief/|^(config|masuk|nama|masa|jadual|giliran|agih)\.js$|^(jspdf|pdf).*js$|^(bricolage|figtree)\.woff2$' relief/index.html relief/tv/index.html
 naik 32 '^[^/.][^/]*\.(js|mjs|css|html|svg|png|woff2)$' index.html

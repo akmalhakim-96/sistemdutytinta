@@ -4639,13 +4639,9 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 .dm-selenggara h1{max-width:14ch;font:800 clamp(32px,7.5vw,56px)/1.05 Bricolage,Figtree,sans-serif;letter-spacing:-.035em;text-wrap:balance}
 .dm-selenggara p{max-width:38ch;margin-top:16px;font:500 16px/1.55 Figtree,sans-serif;color:#d3e2f4;text-wrap:pretty}
 .dm-selenggara .bawah{display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:28px}
-.dm-selenggara .bawah button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 24px;border-radius:14px;font:700 16px/1 Figtree,sans-serif;background:var(--sun);color:var(--ink)}
-.dm-selenggara .bawah button.admin{background:#ffffff1f;color:#fff}.dm-selenggara .bawah button.admin:hover{background:#ffffff33}
-.dm-selenggara .bawah button:disabled{opacity:.6}
-.dm-selenggara .bawah button:focus-visible,.dm-selenggara input:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
-.dm-selenggara form{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;width:min(380px,100%);animation:naik .5s var(--out)}
-.dm-selenggara input{flex:1 1 180px;min-width:0;min-height:48px;padding:0 16px;border:0;border-radius:14px;background:#fff;color:var(--ink);font:600 16px/1 Figtree,sans-serif}.dm-selenggara input::placeholder{color:#5b6b80}
-.dm-selenggara em{flex-basis:100%;font:600 15px/1.4 Figtree,sans-serif;color:#ffd9d4}
+.dm-selenggara .bawah>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 24px;border-radius:14px;font:700 16px/1 Figtree,sans-serif;background:var(--sun);color:var(--ink)}
+.dm-selenggara .bawah>button.admin{background:#ffffff1f;color:#fff}.dm-selenggara .bawah>button.admin:hover{background:#ffffff33}
+.dm-selenggara .bawah button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 .dm-selenggara small{font:500 13px/1.4 Figtree,sans-serif;color:#b6cae2}
 @keyframes sl-masuk{from{opacity:0;transform:scale(.3)}}
 @keyframes sl-pusing{from{transform:scale(1.07) rotate(0)}to{transform:scale(1.07) rotate(360deg)}}
@@ -4660,3 +4656,30 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 .dm-tutup button[aria-checked=true]{background:var(--blue)}.dm-tutup button[aria-checked=true] i{transform:translateX(28px)}.dm-tutup button:disabled{opacity:.55}
 .dm-tutup-nota{padding:14px 18px;border-radius:16px;background:var(--sun);color:var(--ink);font:600 15px/1.45 Figtree,sans-serif}
 @media(max-width:719px){.dm-tutup{padding:18px;column-gap:10px}.dm-tutup h3{font-size:19px}.dm-tutup button{width:60px;padding:5px}.dm-tutup button[aria-checked=true] i{transform:translateX(16px)}}
+.masuk{display:block;width:100%;text-align:left;font:500 16px/1.5 Figtree,sans-serif;color:var(--ink);animation:naik .5s var(--out)}
+.masuk label{display:block;margin-bottom:8px;font-weight:600}
+.masuk input:not([type=checkbox]){display:block;width:100%;min-height:52px;padding:0 16px;border:1.5px solid #8794a6;border-radius:14px;background:#fff;color:var(--ink);font:600 17px/1 Figtree,sans-serif}
+.masuk input::placeholder{color:#5b6b80;font-weight:500}
+.masuk input:not([type=checkbox]):focus{outline:3px solid #1766c455;border-color:var(--blue)}
+.masuk input[aria-invalid=true]{border-color:#b3261e}
+.masuk .google{display:flex;justify-content:center;min-height:44px;color-scheme:light}
+.masuk .go{display:block;width:100%;min-height:52px;margin-top:16px;border-radius:14px;background:var(--blue);color:#fff;font:700 17px/1 Figtree,sans-serif;transition:background-color .25s}.masuk .go:hover{background:#0f529f}.masuk .go:disabled{opacity:.6}
+.masuk p{margin:12px 0 0;font-size:15px;color:#3f4f66}.masuk p:empty{display:none}.masuk .silap{color:#b3261e;font-weight:600}
+.masuk .pilihan{display:flex;flex-wrap:wrap;gap:0 18px;margin-top:6px}
+.masuk .lain{min-height:44px;color:var(--blue);font:600 15px/1.3 Figtree,sans-serif;text-decoration:underline;text-underline-offset:3px}
+.masuk button:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.dm-selenggara .bawah>div{width:min(380px,100%)}
+.dm-selenggara .masuk,.dm-selenggara .masuk .lain{color:#fff}.dm-selenggara .masuk p{max-width:none;font-size:15px}.dm-selenggara .masuk .silap{color:#ffd9d4}
+.dm-selenggara .masuk .go{background:var(--sun);color:var(--ink)}.dm-selenggara .masuk button:focus-visible,.dm-selenggara .masuk input:focus{outline:3px solid var(--sun);outline-offset:3px}
+.dm-emel h3{margin:0}.dm-emel>p{margin-top:10px}.dm-emel>p:empty{display:none}.dm-emel .silap{color:#b3261e;font-weight:600}
+.dm-emel ul{display:block;margin:14px 0 0;border-top:1px solid #d9e0ea}.dm-emel li{align-items:center;justify-content:space-between;gap:14px;min-height:60px;padding:8px 0;border-bottom:1px solid #d9e0ea}.dm-emel li b,.dm-emel li span{overflow-wrap:anywhere}
+.dm-emel button{flex:none;min-height:44px;padding:0 18px;border-radius:12px;background:var(--blue);color:#fff;font:700 15px/1 Figtree,sans-serif}.dm-emel button.buang{background:#fdecea;color:#98201a}.dm-emel button:disabled{opacity:.55}
+.dm-emel form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:12px;align-items:end;margin-top:18px}.dm-emel label{margin:0}
+.dm-emel input{display:block;width:100%;min-height:44px;margin-top:6px;padding:0 12px;border:1px solid #8794a6;border-radius:12px;background:#fff;color:var(--ink);font:600 16px/1 Figtree,sans-serif}.dm-emel input:focus-visible,.dm-emel button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.dm-emel .kod{margin-top:16px;padding:16px;border-radius:16px;background:#fff6d1;color:var(--ink)}.dm-emel .kod ol{margin:10px 0 0;padding-left:20px;list-style:decimal}.dm-emel .kod li{display:list-item;min-height:0;padding:5px 0;border:0}.dm-emel .kod li span{display:inline}
+.dm-emel form .tik{grid-column:1/-1;margin:0}.dm-emel .tik input{width:22px;height:22px;min-height:0;margin:0;padding:0}.dm-emel li em{display:inline-block;margin-top:4px;padding:3px 9px;border-radius:8px;background:#fff6d1;color:var(--ink);font:600 13px/1.4 Figtree,sans-serif}
+@media(max-width:719px){.dm-emel form .tik{order:1}.dm-emel form button{order:2}.dm-emel{padding:18px}.dm-emel form{grid-template-columns:minmax(0,1fr)}}
+.masuk [hidden]{display:none}
+.dm-selenggara .masuk p:not(.silap){color:#d3e2f4}
+.masuk .google~p,.masuk .google~.pilihan{text-align:center;justify-content:center}
+.dm-emel>p{overflow-wrap:anywhere}

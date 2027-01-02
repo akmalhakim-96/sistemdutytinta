@@ -480,9 +480,46 @@ body:has(#masuk:not([hidden]))::after {
   margin: 0;
 }
 #borang .go {
-  margin-top: 10px;
+  margin-top: 16px;
+  width: 100%;
   min-height: 52px;
   font-size: 17px;
+}
+.masuk > p {
+  margin-top: 12px;
+}
+.masuk > p:empty {
+  display: none;
+}
+.masuk .silap {
+  color: var(--bad);
+  font-size: 15px;
+  font-weight: 600;
+}
+.masuk .google {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+  margin: 8px 0 14px;
+  color-scheme: light;
+}
+.masuk .google ~ :is(p, .pilihan) {
+  text-align: center;
+  justify-content: center;
+}
+.masuk .pilihan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin-top: 6px;
+}
+.masuk .lain {
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 #pasang {
   background: #ffffff1a;

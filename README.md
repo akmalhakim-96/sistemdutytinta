@@ -5,8 +5,9 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | Fail | Kegunaan |
 |---|---|
 | `index.html`, `app.js`, `style.css` | Website |
+| `masuk.js` | Borang masuk admin (akaun Google sekolah, atau password Admin Master), dikongsi website duty dan Relief Class |
 | `nama.js` | Kenal nama cikgu dalam senarai yang ditampal, dan jenis cuti yang dikira |
-| `relief/` | App Relief Class di `/relief/` (boleh dipasang di telefon): pengganti kelas dan duty, PDF, muat naik jadual, arahan untuk satu hari (`arahan.js`). Guna Google Sheet dan password yang sama |
+| `relief/` | App Relief Class di `/relief/` (boleh dipasang di telefon): pengganti kelas dan duty, PDF, muat naik jadual, arahan untuk satu hari (`arahan.js`). Guna Google Sheet dan cara masuk yang sama |
 | `relief/tv/` | Papan relief untuk TV sekolah di `/relief/tv/`. Kemas kini sendiri setiap minit; diisi oleh Simpan relief atau PDF di Relief Class > Papan TV. `data.js` ialah format simpanannya, dan `relief/pdf.js` membaca PDF relief |
 | `masa.js` | Baca half day, time slip dan waktu tidak hadir, termasuk typo |
 | `agih.js` | Agih relief ikut pusingan: semua yang lapang dapat 1 dahulu, baru ada yang dapat 2 |
@@ -23,7 +24,8 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 1. Dalam Google Sheet data: **Extensions > Apps Script**. Tampal isi `apps-script/Kod.gs`, kemudian Save.
 2. **Deploy > New deployment > Web app**. Execute as: *Me*. Who has access: *Anyone*.
 3. Salin URL yang berakhir dengan `/exec` ke dalam `config.js`.
-4. Buka semula Google Sheet. Menu **Duty Master** digunakan untuk menetapkan password Admin dan Admin Master.
+4. Buka semula Google Sheet. Menu **Duty Master** digunakan untuk menetapkan password Admin Master.
+5. Admin Master tambah email admin di website: **Admin > Tetapan > Email admin**.
 
 Email jadual (Relief Class > Email cikgu) mengambil alamat daripada sheet data rasmi cikgu: isi pautan sheet itu dalam tab **Sumber Email**, sel A2.
 
@@ -40,6 +42,9 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 - Admin > **Ubah duty** (password Admin Master): muat naik jadual baru atau taip perubahan, sistem susun, semak, terbitkan. Peraturan yang ditaip disimpan dalam tab `Tetapan` sebagai `susun_arahan` (ID cikgu sahaja, tanpa sebab). "Susun Semua Duty" ikut peraturan yang sama.
 - Mod penyelenggaraan: admin > Tetapan (password Admin Master), disimpan sebagai `selenggara` dalam tab `Tetapan`. Suisnya sahaja yang menukarnya, terus tanpa Terbitkan. Kalau admin tak dapat masuk, kosongkan nilai `selenggara` dalam tab `Tetapan`.
 - `ganti|papan|tarikh` dalam tab Jadual ialah papan relief TV hari itu (nama, kelas, waktu; tanpa sebab cuti). Ia awam seperti jadual duty, dan yang lepas dibuang sendiri.
+- Admin masuk dengan akaun Google sekolah (@sekolahtinta.edu.my). Google sahkan akaunnya, dan `Kod.gs` hanya benarkan email yang didaftarkan oleh Admin Master; email yang dibuang terus hilang akses. Password Admin lama berhenti sebaik admin pertama berjaya masuk dengan Google. Email yang ditanda Admin Master masuk dengan kuasa Admin Master; password Admin Master kekal sebagai simpanan (ditetapkan semula di menu Duty Master jika terlupa).
+- ID klien Google dikongsi dengan web Kokurikulum. Alamat website ini mesti ada dalam **Authorized JavaScript origins** ID itu di Google Cloud (Google Auth Platform > Clients). Kebenaran dalam Sheet: menu **Duty Master > Benarkan log masuk Google**.
+- Senarai email admin disimpan dalam Script Properties, bukan dalam Sheet atau repo.
 - Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
 - Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.
 
