@@ -202,12 +202,20 @@ window.Gerak = (() => {
     );
 
   // ---- Ink: a slow liquid drawn by the graphics chip, small and stretched so it costs little ----
-  const FRAG = `precision mediump float;uniform vec2 r;uniform float t,k;uniform vec2 m;uniform vec3 a,b,c;
+  // highp is a must: phones really do work in 16 bits for mediump, where the noise below comes out as 0 and the
+  // whole picture is one dark blue. Computers use 32 bits for both, so it never shows there.
+  const FRAG = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 r;uniform float t,k;uniform vec2 m;uniform vec3 a,b,c;
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 vec4 q=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1,0),vec2(127.1,311.7)),dot(i+vec2(0,1),vec2(127.1,311.7)),dot(i+1.,vec2(127.1,311.7))))*43758.5453);
 return mix(mix(q.x,q.y,f.x),mix(q.z,q.w,f.x),f.y);}
 float f(vec2 p){return n(p)*.55+n(p*2.03+7.)*.3+n(p*4.1+3.)*.15;}
-void main(){vec2 u=gl_FragCoord.xy/r.y;vec2 d=u-m*vec2(r.x/r.y,1.);u+=d*.12*exp(-dot(d,d)*6.);
+void main(){float z=min(r.y,r.x*1.2);// a tall screen shows more of the ink, not a thin slice
+vec2 u=gl_FragCoord.xy/z;vec2 d=u-m*r/z;u+=d*.12*exp(-dot(d,d)*6.);
 vec2 q=vec2(f(u*1.3+t*.05),f(u*1.3+vec2(5.2,1.3)-t*.04));
 vec2 s=vec2(f(u*1.5+q*2.2+vec2(1.7,9.2)+t*.07),f(u*1.5+q*2.2+vec2(8.3,2.8)-t*.05));
 float v=f(u*1.4+s*2.1);
@@ -221,7 +229,9 @@ gl_FragColor=vec4(col,1.);}`;
   };
   const Ink = ({ tone = "dakwat" }) => {
     const ref = useRef(),
-      want = useRef(tone);
+      want = useRef(tone),
+      // phones take the graphics memory back from a page in the background; then a new canvas starts over
+      [turn, setTurn] = useState(0);
     want.current = tone;
     useEffect(() => {
       const cv = ref.current,
@@ -271,6 +281,7 @@ gl_FragColor=vec4(col,1.);}`;
         mouse = [0.7, 0.5],
         id = 0,
         last = 0,
+        lost = false,
         time = 40,
         seen = true;
       const size = () => {
@@ -302,8 +313,14 @@ gl_FragColor=vec4(col,1.);}`;
         draw();
       };
       const wake = () => {
+        if (lost) return void (document.hidden || setTurn((n) => n + 1));
         if (!id && seen && !still()) id = requestAnimationFrame(loop);
       };
+      const drop = () => {
+        lost = true;
+        wake();
+      };
+      cv.addEventListener("webglcontextlost", drop);
       const io = new IntersectionObserver(([e]) => {
         seen = e.isIntersecting;
         wake();
@@ -327,11 +344,17 @@ gl_FragColor=vec4(col,1.);}`;
         ro.disconnect();
         box.removeEventListener("pointermove", follow);
         document.removeEventListener("visibilitychange", wake);
+        cv.removeEventListener("webglcontextlost", drop);
         const x = gl.getExtension("WEBGL_lose_context");
         if (x) x.loseContext();
       };
-    }, []);
-    return h("canvas", { ref, className: "g-ink", "aria-hidden": true });
+    }, [turn]);
+    return h("canvas", {
+      key: turn,
+      ref,
+      className: "g-ink",
+      "aria-hidden": true,
+    });
   };
 
   // ---- The sky over the main heading: time of day and weather ----
