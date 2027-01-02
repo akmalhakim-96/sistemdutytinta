@@ -366,6 +366,11 @@
     });
   };
   const putRight = (...a) => putRightWith(guru && guru.rows, null, ...a);
+  // What the maintenance cards in Tetapan save by themselves
+  const closedBy = (s) => ({
+    selenggara: s.selenggara || "",
+    selenggara_warna: s.selenggara_warna || "",
+  });
   const publish = async (v) => {
     accept(await call(), true); // first take in replacements another admin has just made
     if (!guru) await guruLoad().catch(() => {});
@@ -385,7 +390,7 @@
           teachers: v.teachers,
           slots: withSubs(slots, v.teachers, { ...roster, plan }),
           // only its own switch opens or closes the website, never an older draft
-          settings: { ...v.settings, selenggara: roster.settings.selenggara },
+          settings: { ...v.settings, ...closedBy(roster.settings) },
           masa: v.publishedAt,
         },
       }),
@@ -500,7 +505,7 @@
           }),
           settings: {
             ...d.draf.settings,
-            selenggara: next.settings.selenggara,
+            ...closedBy(next.settings),
           },
         },
       });
@@ -5791,15 +5796,37 @@
     );
   };
   // ---- Maintenance: everyone sees one page with the logo; admin signs in at the bottom of it ----
-  const Maintenance = ({ logo, onEnter }) => {
+  // One colour makes the whole background: itself for the ink, a deep shade of it underneath, and the yellow of the
+  // logo on top. A bright one is toned down, so that the white words stay readable. Empty is the blue it came with.
+  const inkTone = (hex) => {
+    if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return "dakwat";
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255),
+      light = (l) =>
+        l
+          .map((v) => (v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+          .reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
+    let k = 1;
+    while (light(c.map((v) => v * k)) > 0.13) k -= 0.02;
+    const ink = c.map((v) => v * k);
+    return [ink.map((v) => v * 0.22), ink, [0.98, 0.8, 0.16], 0.3];
+  };
+  const inkBase = (hex) => {
+    const t = inkTone(hex);
+    return t === "dakwat"
+      ? undefined
+      : {
+          background: `rgb(${t[0].map((v) => Math.round(v * 255)).join(" ")})`,
+        };
+  };
+  const Maintenance = ({ logo, colour, onEnter }) => {
     const [open, setOpen] = D.useState(false),
       // the school logo is a ring of words round a picture, so the two can move apart; another logo moves whole
       whole = !!logo && logo !== DEFAULTS.logoUrl,
       src = logo || DEFAULTS.logoUrl;
     return h(
       "div",
-      { className: "dm-selenggara", role: "main" },
-      h(Gerak.Ink, { tone: "dakwat" }),
+      { className: "dm-selenggara", role: "main", style: inkBase(colour) },
+      h(Gerak.Ink, { tone: inkTone(colour) }),
       h(
         "div",
         { className: "tengah" },
@@ -5901,6 +5928,94 @@
         "small",
         null,
         "Berkuat kuasa terus, tak perlu Terbitkan. Telefon cikgu yang sedang terbuka bertukar dalam kira-kira satu minit. Relief Class dan papan TV tidak terjejas.",
+      ),
+    );
+  };
+  // The colour of the page above, tried here on a small copy of it. Saved at once, like the switch.
+  const INKS = [
+    ["", "Biru asal", "#1254a8"],
+    ["#0f766e", "Hijau laut"],
+    ["#15803d", "Hijau"],
+    ["#6d28d9", "Ungu"],
+    ["#be185d", "Merah jambu"],
+    ["#b91c1c", "Merah"],
+    ["#c2410c", "Oren"],
+    ["#475569", "Kelabu"],
+  ];
+  const MaintenanceColour = ({ value, logo, onSaved }) => {
+    const [pick, setPick] = D.useState(value),
+      [busy, setBusy] = D.useState(false),
+      [note, setNote] = D.useState("");
+    const own = !INKS.some(([c]) => c === pick),
+      choose = (c) => (setPick(c), setNote(""));
+    const save = async () => {
+      setBusy(true);
+      let wrong = "";
+      try {
+        await saveLive((r) => ({
+          settings: { ...r.settings, selenggara_warna: pick },
+        }));
+      } catch (e) {
+        wrong = e.message;
+      }
+      const now = roster.settings.selenggara_warna || "";
+      onSaved(now);
+      setNote(wrong || "Warna sudah disimpan.");
+      setBusy(false);
+    };
+    return h(
+      "section",
+      { className: "dm-rule dm-warna md:col-span-2" },
+      h("h3", null, "Warna halaman penyelenggaraan"),
+      h(
+        "div",
+        { className: "contoh", style: inkBase(pick), "aria-hidden": true },
+        h(Gerak.Ink, { tone: inkTone(pick) }),
+        h("img", { src: logo || DEFAULTS.logoUrl, alt: "" }),
+        h("b", null, "Website sedang dikemas kini"),
+      ),
+      h(
+        "div",
+        { className: "pilih", role: "group", "aria-label": "Pilih warna" },
+        INKS.map(([c, name, show]) =>
+          h(
+            "button",
+            {
+              key: c || "asal",
+              type: "button",
+              "aria-pressed": pick === c,
+              onClick: () => choose(c),
+            },
+            h("i", { style: { background: show || c } }),
+            name,
+          ),
+        ),
+        h(
+          "label",
+          { className: own ? "pilihan" : undefined },
+          h("input", {
+            type: "color",
+            value: pick || "#1254a8",
+            onChange: (e) => choose(e.target.value),
+          }),
+          "Warna lain",
+        ),
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          className: "simpan",
+          disabled: busy || pick === value,
+          onClick: save,
+        },
+        busy ? "Menyimpan..." : "Simpan warna",
+      ),
+      h("p", { role: "status" }, note),
+      h(
+        "small",
+        null,
+        "Berkuat kuasa terus, tak perlu Terbitkan. Warna yang terlalu cerah digelapkan sedikit supaya tulisan putih senang dibaca.",
       ),
     );
   };
@@ -9672,6 +9787,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
         };
       if (c.selenggara && !b)
         return D.createElement(Maintenance, {
+          colour: c.selenggara_warna,
           logo: c.logoUrl,
           onEnter: Na,
         });
@@ -12041,6 +12157,16 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                               on: !!c.selenggara,
                               onSaved: (selenggara) => {
                                 const put = (v) => v && { ...v, selenggara };
+                                (fn(put), Ss(put));
+                              },
+                            }),
+                            D.createElement(MaintenanceColour, {
+                              key: "warna",
+                              value: c.selenggara_warna || "",
+                              logo: c.logoUrl,
+                              onSaved: (selenggara_warna) => {
+                                const put = (v) =>
+                                  v && { ...v, selenggara_warna };
                                 (fn(put), Ss(put));
                               },
                             }),
