@@ -43,7 +43,7 @@ Bila `Kod.gs` berubah: tampal kod baru, kemudian **Deploy > Manage deployments >
 - Mod penyelenggaraan: admin > Tetapan (password Admin Master), disimpan sebagai `selenggara` dalam tab `Tetapan`. Suisnya sahaja yang menukarnya, terus tanpa Terbitkan. Kalau admin tak dapat masuk, kosongkan nilai `selenggara` dalam tab `Tetapan`.
 - `ganti|papan|tarikh` dalam tab Jadual ialah papan relief TV hari itu (nama, kelas, waktu; tanpa sebab cuti). Ia awam seperti jadual duty, dan yang lepas dibuang sendiri.
 - Admin masuk dengan akaun Google sekolah (@sekolahtinta.edu.my). Google sahkan akaunnya, dan `Kod.gs` hanya benarkan email yang didaftarkan oleh Admin Master; email yang dibuang terus hilang akses. Password Admin lama berhenti sebaik admin pertama berjaya masuk dengan Google. Email yang ditanda Admin Master masuk dengan kuasa Admin Master; password Admin Master kekal sebagai simpanan (ditetapkan semula di menu Duty Master jika terlupa).
-- ID klien Google dikongsi dengan web Kokurikulum. Alamat website ini mesti ada dalam **Authorized JavaScript origins** ID itu di Google Cloud (Google Auth Platform > Clients). Kebenaran dalam Sheet: menu **Duty Master > Benarkan log masuk Google**.
+- ID klien Google khas untuk website duty (dalam `config.js` dan `Kod.gs`, mesti sama). Alamat website ini mesti ada dalam **Authorized JavaScript origins** ID itu di Google Cloud (Google Auth Platform > Clients). Kebenaran dalam Sheet: menu **Duty Master > Benarkan log masuk Google**.
 - Senarai email admin disimpan dalam Script Properties, bukan dalam Sheet atau repo.
 - Password tidak disimpan dalam repo atau Sheet. Hanya hash dalam Script Properties.
 - Jangan masukkan nama cikgu, password atau data lain ke dalam repo ini, kerana ia Public.

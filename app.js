@@ -5917,7 +5917,10 @@
       setBusy(true);
       setNote(null);
       try {
-        setList((await call({ ...body, token })).admin);
+        const r = await call({ ...body, token });
+        setList(r.admin);
+        // a script with another Google ID would turn every sign-in away
+        setOld(r.google !== window.DUTY_GOOGLE);
         if (said) setNote([said]);
         return true;
       } catch (e) {
@@ -5973,7 +5976,8 @@
         "Admin masuk dengan akaun Google sekolah. Hanya email dalam senarai ini dibenarkan, di website duty dan Relief Class. Tambah email Sir sendiri sebagai Admin Master supaya tak perlu ingat password.",
       ),
       old && h(NewScript),
-      list &&
+      !old &&
+        list &&
         h(
           D.Fragment,
           null,
