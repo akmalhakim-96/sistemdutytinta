@@ -56,4 +56,6 @@ Nombor di bawah website, app Relief Class dan papan TV naik sendiri pada setiap 
 git config core.hooksPath .githooks
 ```
 
+Nombornya tiga angka dan setiap angka naik sampai 9 dahulu: V4.9.1, V4.9.2, ... V4.9.9, V5.0.0, V5.0.1.
+
 Jangan ubah `?v=` dengan tangan. Website duty ada nombornya sendiri; Relief Class dan papan TV berkongsi satu nombor. Nombor yang dipapar dibaca daripada alamat fail yang sedang berjalan.

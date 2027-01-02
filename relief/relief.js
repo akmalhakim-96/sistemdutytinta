@@ -1279,7 +1279,7 @@
     say("PDF sudah disimpan. Cari dalam Downloads.");
   };
   // The version that is really running: the number in this file's own address
-  $("versi").textContent = (/\?v=(V\d+)/.exec(HERE) || ["", ""])[1].replace(
+  $("versi").textContent = (/\?v=(V[\d.]+)/.exec(HERE) || ["", ""])[1].replace(
     /^V/,
     " · V",
   );

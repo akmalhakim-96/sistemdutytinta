@@ -72,7 +72,7 @@
   // Shown at the bottom of every page. Goes up by one with every big update.
   // the number in this file's own address, which .githooks/pre-commit raises
   const VERSION =
-    (/\?v=(V\d+)/.exec(document.currentScript?.src) || [])[1] || "";
+    (/\?v=(V[\d.]+)/.exec(document.currentScript?.src) || [])[1] || "";
   const DEFAULTS = {
     schoolName: "SEKOLAH TINTA",
     logoUrl: "logo.png",

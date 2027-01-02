@@ -1,6 +1,6 @@
 #!/bin/sh
 # Nombor versi naik sendiri. Hidupkan sekali dalam setiap clone: git config core.hooksPath .githooks
-# Nombor baru = nombor yang sudah terbit (origin/main) + 1. Ia ditulis pada ?v= semua fail page itu,
+# Nombor baru = nombor yang sudah terbit (origin/main) + 1, ditulis V4.9.1, V4.9.2, ... V4.9.9, V5.0.0, V5.0.1. Ia ditulis pada ?v= semua fail page itu,
 # dan page memaparkan nombor daripada ?v= failnya sendiri, jadi itulah versi yang sebenarnya berjalan.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 files=$(git diff --cached --name-only)
@@ -8,17 +8,22 @@ files=$(git diff --cached --name-only)
 git fetch -q origin +main:refs/remotes/origin/main 2>/dev/null
 asal=origin/main
 git rev-parse -q --verify "$asal" >/dev/null || asal=HEAD
+# semua nombor versi dalam satu page sebagai kiraan biasa: V4.9.1 = 491; gaya lama V49 = V4.9 = 490
+kiraan() {
+  sed -n 's/.*?v=V\([0-9.]*\)".*/\1/p' | awk -F. 'NF == 3 { print $1 * 100 + $2 * 10 + $3 } NF == 1 && $1 { print $1 * 10 }' | sort -n | tail -1
+}
 naik() { # asas, corak fail, page...
   asas=$1 corak=$2
   shift 2
   echo "$files" | grep -Eq "$corak" || return 0
-  lama=$(git show "$asal:$1" 2>/dev/null | sed -n 's/.*?v=V\([0-9][0-9]*\)".*/\1/p' | sort -n | tail -1)
-  baru=$((${lama:-$asas} + 1))
+  lama=$(git show "$asal:$1" 2>/dev/null | kiraan)
+  n=$((${lama:-$asas} + 1))
+  baru=$((n / 100)).$((n / 10 % 10)).$((n % 10))
   for f in "$@"; do
     sed "s/?v=[^\"]*\"/?v=V$baru\"/" "$f" >"$f.tmp" && cat "$f.tmp" >"$f" && rm "$f.tmp"
     git add "$f"
   done
   echo "Versi $1: V$baru"
 }
-naik 0 '^relief/|^(config|masuk|nama|masa|jadual|giliran|agih)\.js$|^(jspdf|pdf).*js$|^(bricolage|figtree)\.woff2$' relief/index.html relief/tv/index.html
-naik 32 '^[^/.][^/]*\.(js|mjs|css|html|svg|png|woff2)$' index.html
+naik 130 '^relief/|^(config|masuk|nama|masa|jadual|giliran|agih)\.js$|^(jspdf|pdf).*js$|^(bricolage|figtree)\.woff2$' relief/index.html relief/tv/index.html
+naik 490 '^[^/.][^/]*\.(js|mjs|css|html|svg|png|woff2)$' index.html
