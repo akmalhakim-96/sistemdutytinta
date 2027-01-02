@@ -214,7 +214,7 @@
   setInterval(ask, 60000);
   // A new page every night, so that the TV takes in changes to this site; only when the internet is there
   var born = iso(here());
-  $("hak").textContent = "\u00a9 SIR AKMAL " + ((/\?v=(V\d+)/.exec(FAIL && FAIL.src) || [])[1] || "");
+  $("hak").textContent = "\u00a9 SIR AKMAL " + ((/\?v=(V[\d.]+)/.exec(FAIL && FAIL.src) || [])[1] || "");
   setInterval(function () { if (iso(here()) !== born && here().getUTCHours() >= 4 && Date.now() - heard < 120000) location.reload(); }, 60000);
 
   // ---- Keep the screen on, and full screen with one press ----
