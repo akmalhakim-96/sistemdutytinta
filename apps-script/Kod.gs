@@ -29,7 +29,7 @@ var TAB_EMAIL = 'Email Guru', TAB_RASMI = 'Sumber Email', TAB_WAKTU = 'Jadual Wa
 var SEL_MAKS = 45000; // satu sel Google Sheet memuatkan 50,000 aksara; gambar dipecahkan ke beberapa sel
 var SESI_SAAT = 21600;
 // ID klien Google khas untuk website duty (bukan rahsia). Alamat website duty mesti ada dalam "Authorized JavaScript origins" ID itu.
-var GOOGLE_ID = '729127384467-87hg2gvfon911elbu03sqn5cv8iq1nsq.apps.googleusercontent.com', DOMAIN_EMAIL = 'sekolahtinta.edu.my';
+var GOOGLE_ID = '969529559470-s7hn7me3tl8n5l3j8sg9gmsd2ott6f41.apps.googleusercontent.com', DOMAIN_EMAIL = 'sekolahtinta.edu.my';
 
 // ---------- Menu dalam Google Sheet ----------
 function onOpen() {
