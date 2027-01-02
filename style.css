@@ -4683,3 +4683,13 @@ dialog.dm section ul{list-style:none;margin:0;padding:0}dialog.dm section li{pad
 .dm-selenggara .masuk p:not(.silap){color:#d3e2f4}
 .masuk .google~p,.masuk .google~.pilihan{text-align:center;justify-content:center}
 .dm-emel>p{overflow-wrap:anywhere}
+
+.dm-arr .dm-wa{background:#0f7b41!important;color:#fff}@media(max-width:639px){.dm-arr:has(.dm-wa){flex-direction:column;align-items:stretch}.dm-arr:has(.dm-wa) button{flex:1;justify-content:center}.dm-arr .dm-wa span{font-size:14px!important}.dm-arr .dm-wa span::after{content:none!important}}
+dialog.dm.dm-kongsi{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:20px}
+.dm-kongsi h2{font-size:22px;font-weight:700;line-height:1.25}
+.dm-kongsi nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}.dm-kongsi nav b{font-size:16px;text-align:center}.dm-kongsi nav button{min-width:44px;padding:0;font-size:24px}
+.dm-kongsi canvas{display:block;width:auto;max-width:100%;max-height:48dvh;margin:0 auto;border-radius:14px;box-shadow:0 0 0 1px #d5e2f0}
+.dm-kongsi label{display:block;margin-top:16px;font-weight:600}.dm-kongsi textarea{display:block;width:100%;margin-top:6px;padding:10px 14px;border:1px solid #8794a6;border-radius:12px;font:500 16px/1.4 Figtree,sans-serif;resize:vertical}
+.dm-kongsi .kata{margin:10px 0!important}.dm-kongsi .kata:empty{margin:6px 0!important}
+.dm-kongsi>div{flex-wrap:wrap}.dm-kongsi button:disabled{opacity:.45}.dm-kongsi :is(button,textarea):focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media(max-width:479px){.dm-kongsi>div .ok{order:-1;flex:1 0 100%}.dm-kongsi>div button{flex:1}}
