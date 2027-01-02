@@ -27,3 +27,4 @@ naik() { # asas, corak fail, page...
 }
 naik 130 '^relief/|^(config|masuk|nama|masa|jadual|giliran|agih)\.js$|^(jspdf|pdf).*js$|^(bricolage|figtree)\.woff2$' relief/index.html relief/tv/index.html
 naik 490 '^[^/.][^/]*\.(js|mjs|css|html|svg|png|woff2)$' index.html
+naik 99 '^flowchart/|^logo-sekolah\.png$|^(bricolage|figtree)\.woff2$' flowchart/index.html

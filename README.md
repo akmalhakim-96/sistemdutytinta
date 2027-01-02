@@ -9,6 +9,7 @@ Jadual duty cikgu. Website ini statik (GitHub Pages) dan semua datanya dalam sat
 | `nama.js` | Kenal nama cikgu dalam senarai yang ditampal, dan jenis cuti yang dikira |
 | `relief/` | App Relief Class di `/relief/` (boleh dipasang di telefon): pengganti kelas dan duty, PDF, muat naik jadual, arahan untuk satu hari (`arahan.js`). Guna Google Sheet dan cara masuk yang sama |
 | `relief/tv/` | Papan relief untuk TV sekolah di `/relief/tv/`. Kemas kini sendiri setiap minit; diisi oleh Simpan relief atau PDF di Relief Class > Papan TV. `data.js` ialah format simpanannya, dan `relief/pdf.js` membaca PDF relief |
+| `flowchart/` | Carta alir sistem untuk dibentangkan, di `/flowchart/`: satu skrin, tekan untuk zoom, dan animasi 3D. Ayat carta dalam `isi.js`, ayat 3D dalam `tiga.js` (`CERITA`). Tidak membaca Google Sheet, jadi ia tidak terjejas oleh mod penyelenggaraan. `three.min.mjs` ialah three.js 0.188.0 (MIT), bahagian yang digunakan sahaja |
 | `masa.js` | Baca half day, time slip dan waktu tidak hadir, termasuk typo |
 | `agih.js` | Agih relief ikut pusingan: semua yang lapang dapat 1 dahulu, baru ada yang dapat 2 |
 | `susun.js` | Susun duty mingguan ikut semua peraturan, dan baca arahan yang ditaip dalam admin > Ubah duty. Ikut peraturan tetap dalam browser, bukan AI |
@@ -58,4 +59,4 @@ git config core.hooksPath .githooks
 
 Nombornya tiga angka dan setiap angka naik sampai 9 dahulu: V4.9.1, V4.9.2, ... V4.9.9, V5.0.0, V5.0.1.
 
-Jangan ubah `?v=` dengan tangan. Website duty ada nombornya sendiri; Relief Class dan papan TV berkongsi satu nombor. Nombor yang dipapar dibaca daripada alamat fail yang sedang berjalan.
+Jangan ubah `?v=` dengan tangan. Website duty ada nombornya sendiri; Relief Class dan papan TV berkongsi satu nombor; carta alir pun ada nombornya sendiri. Nombor yang dipapar dibaca daripada alamat fail yang sedang berjalan.
