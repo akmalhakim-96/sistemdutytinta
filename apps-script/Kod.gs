@@ -28,8 +28,8 @@ var TAB = { awam: { guru: 'Guru', jadual: 'Jadual', tetapan: 'Tetapan' }, draf: 
 var TAB_EMAIL = 'Email Guru', TAB_RASMI = 'Sumber Email', TAB_WAKTU = 'Jadual Waktu', TAB_RELIEF = 'Relief Kelas', TAB_CUTI = 'Rekod Cuti';
 var SEL_MAKS = 45000; // satu sel Google Sheet memuatkan 50,000 aksara; gambar dipecahkan ke beberapa sel
 var SESI_SAAT = 21600;
-// ID klien Google yang sama dengan web Kokurikulum (bukan rahsia). Alamat website duty mesti ada dalam "Authorized JavaScript origins" ID itu.
-var GOOGLE_ID = '729127384467-kfi0mrv6bbkdjtnsk6j3ur96lniltshj.apps.googleusercontent.com', DOMAIN_EMAIL = 'sekolahtinta.edu.my';
+// ID klien Google khas untuk website duty (bukan rahsia). Alamat website duty mesti ada dalam "Authorized JavaScript origins" ID itu.
+var GOOGLE_ID = '729127384467-87hg2gvfon911elbu03sqn5cv8iq1nsq.apps.googleusercontent.com', DOMAIN_EMAIL = 'sekolahtinta.edu.my';
 
 // ---------- Menu dalam Google Sheet ----------
 function onOpen() {
@@ -93,7 +93,7 @@ function doPost(e) {
       if (q.aksi === 'adminEmail' || q.aksi === 'ubahAdminEmail') {
         if (peranan !== 'master') throw new Error('Hanya Admin Master boleh mengurus email admin.');
         if (q.aksi === 'ubahAdminEmail') ubahAdminEmail_(q.tambah, q.buang);
-        return { ok: true, admin: emailAdmin_() };
+        return { ok: true, admin: emailAdmin_(), google: GOOGLE_ID };
       }
       if (q.aksi === 'simpanDraf') { simpan_('draf', semak_(q.data), peranan, q.data.masa); return { ok: true }; }
       if (q.aksi === 'terbit') {
