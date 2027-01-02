@@ -4504,6 +4504,7 @@
       [span, setSpan] = D.useState(1),
       [start, setStart] = D.useState(""),
       [edit, setEdit] = D.useState(""),
+      [deal, setDeal] = D.useState(null), // the trade on offer: { k, n: how far down the list, pick: chosen by hand }
       [gen, setGen] = D.useState({ from: "", to: "" }),
       [spots, setSpots] = D.useState(null);
     useGuru(); // the days with too many lessons
@@ -4567,6 +4568,7 @@
       try {
         await saveLive(change);
         setEdit("");
+        setDeal(null);
         setNote(typeof said === "function" ? said() : said);
         return true;
       } catch (e) {
@@ -4800,14 +4802,142 @@
         onPlaces(roster.slots);
       }
     };
-    const swap = (d, k, id) => {
-      const t = Turns.trade(plan, d, k, id, today);
+    // Tap Tukar, then the teacher who cannot come: the system finds who trades turns with them
+    const ask = async (d, k) => {
+      if (!guru) {
+        setBusy(true);
+        await guruLoad().catch(() => {});
+        setBusy(false);
+      }
+      setNote("");
+      setDeal({ k, n: 0, pick: "" });
+    };
+    const openDay = (d) => {
+      const same = edit === d;
+      setEdit(same ? "" : d);
+      setDeal(null);
+      if (!same && plan[d].length === 1) ask(d, 0);
+    };
+    const times = (i) => all.filter((d) => plan[d].includes(i)).length;
+    const swap = (d, k, q) => {
+      const was = plan[d][k];
       save(
-        (r) => ({
-          plan: r.plan[d] ? Turns.trade(r.plan, d, k, id, today).plan : r.plan,
+        (r) => {
+          if (
+            (r.plan[d] || [])[k] !== was ||
+            (q.date && (r.plan[q.date] || [])[q.k] !== q.id)
+          )
+            throw new Error("Giliran ini baru sahaja berubah. Cuba sekali lagi.");
+          return { plan: Turns.swap(r.plan, d, k, q) };
+        },
+        `Sudah ditukar. ${name(q.id)} bertugas pada ${day(d)}` +
+          (q.date ? `, dan ${name(was)} ambil ${day(q.date)}.` : "."),
+      );
+    };
+    const dealBox = (d) => {
+      const { k, n, pick } = deal,
+        was = plan[d][k],
+        heavy = heavyDay(guru && guru.rows),
+        load = Turns.hasDuty(slots, heavy),
+        list = Turns.offers(plan, d, k, {
+          slots,
+          teachers: arrivalStaff(slots, teachers),
+          heavy,
+          today,
         }),
-        `Sudah ditukar. ${name(id)} bertugas pada ${day(d)}` +
-          (t.other ? `, dan ${name(t.was)} ambil ${day(t.other)}.` : "."),
+        q = pick
+          ? list.find((o) => o.id === pick) || { id: pick, date: "", k: 0 }
+          : list[n % list.length];
+      if (!q)
+        return h("p", { className: "kad" }, "Tiada cikgu lain untuk ditukar.");
+      const warn = [
+        [q.id, d],
+        [was, q.date],
+      ].flatMap(([i, e]) => {
+        const v = i && e ? load(i, e) : 0;
+        return v
+          ? [
+              `${name(i)} ${v === 3 ? "banyak kelas" : "ada duty lain"} pada ${day(e)}.`,
+            ]
+          : [];
+      });
+      if (!guru)
+        warn.push("Jadual kelas tak dapat dibaca, jadi bilangan kelas belum disemak.");
+      return h(
+        "div",
+        { className: "kad" },
+        h("h5", null, pick ? "Pilihan sendiri" : "Cadangan sistem"),
+        h(
+          "div",
+          { role: "status" },
+          h(
+            "p",
+            null,
+            h("span", null, day(d)),
+            was ? `${name(q.id)} ganti ${name(was)}` : name(q.id),
+          ),
+          q.date &&
+            h(
+              "p",
+              null,
+              h("span", null, day(q.date)),
+              `${name(was)} ganti ${name(q.id)}`,
+            ),
+          h(
+            "small",
+            null,
+            q.date
+              ? `Adil: ${name(q.id)} kekal ${times(q.id)} kali, ${name(was)} kekal ${times(was)} kali setahun.`
+              : was
+                ? `${name(q.id)} tiada giliran lain untuk ditukar, jadi ${name(was)} kurang satu giliran.`
+                : `${name(q.id)} antara yang paling kurang giliran setakat ini.`,
+          ),
+          warn.map((t) => h("em", { key: t }, t)),
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "go",
+            disabled: busy,
+            onClick: () => swap(d, k, q),
+          },
+          busy ? "Menyimpan..." : "Ya, tukar",
+        ),
+        list.length > 1 &&
+          h(
+            "button",
+            {
+              type: "button",
+              className: "alt",
+              disabled: busy,
+              onClick: () => setDeal({ k, n: pick ? 0 : n + 1, pick: "" }),
+            },
+            pick ? "Kembali ke cadangan sistem" : "Cadangan lain",
+          ),
+        h(
+          "label",
+          null,
+          "Atau pilih sendiri",
+          h(
+            "select",
+            {
+              value: q.id,
+              disabled: busy,
+              onChange: (e) => setDeal({ k, n, pick: e.target.value }),
+            },
+            teachers
+              .filter((t) => !plan[d].includes(t.id))
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((t) =>
+                h(
+                  "option",
+                  { key: t.id, value: t.id },
+                  t.name + (busyOn(t.id, d) ? " (ada duty lain hari itu)" : ""),
+                ),
+              ),
+          ),
+        ),
       );
     };
     const field = (label, value, set, more) =>
@@ -4850,31 +4980,19 @@
                 ? h(
                     "div",
                     { className: "pick" },
+                    plan[d].length > 1 && h("p", null, "Siapa nak ditukar?"),
                     plan[d].map((i, k) =>
                       h(
-                        "label",
-                        { key: k },
-                        (where[k] || {}).location || "Arrival",
-                        h(
-                          "select",
-                          {
-                            value: i,
-                            disabled: busy,
-                            onChange: (e) => swap(d, k, e.target.value),
-                          },
-                          [...teachers]
-                            .sort((a, b) => a.name.localeCompare(b.name))
-                            .map((t) =>
-                              h(
-                                "option",
-                                { key: t.id, value: t.id },
-                                t.name +
-                                  (busyOn(t.id, d)
-                                    ? " (ada duty lain hari itu)"
-                                    : ""),
-                              ),
-                            ),
-                        ),
+                        "button",
+                        {
+                          key: k,
+                          type: "button",
+                          disabled: busy,
+                          "aria-pressed": !!deal && deal.k === k,
+                          onClick: () => ask(d, k),
+                        },
+                        h("span", null, (where[k] || {}).location || "Arrival"),
+                        name(i),
                       ),
                     ),
                   )
@@ -4887,7 +5005,7 @@
                         { key: k },
                         h("span", null, (where[k] || {}).location || "Arrival"),
                         name(i),
-                        busyOn(i, d) && h("em", null, "ada duty lain hari itu"),
+                        busyOn(i, d) > 0 && h("em", null, "ada duty lain hari itu"),
                       ),
                     ),
                   ),
@@ -4899,10 +5017,11 @@
                   className: "alt",
                   disabled: busy,
                   "aria-label": `${edit === d ? "Tutup" : "Tukar"} ${day(d)}`,
-                  onClick: () => setEdit(edit === d ? "" : d),
+                  onClick: () => openDay(d),
                 },
                 edit === d ? "Tutup" : "Tukar",
               ),
+            plan[d] && edit === d && deal && dealBox(d),
           ),
         );
     const at = months.indexOf(first);
@@ -5001,7 +5120,7 @@
           "p",
           { className: "lead" },
           all.length
-            ? `Sudah disusun hingga ${dmy(last)}. Di sini admin nampak berbulan-bulan ke depan; cikgu lain nampak minggu itu sahaja.`
+            ? `Sudah disusun hingga ${dmy(last)}. Di sini admin nampak berbulan-bulan ke depan; cikgu lain nampak minggu itu sahaja. Ada cikgu tak dapat bertugas? Tekan Tukar, pilih nama dia, dan sistem carikan cikgu untuk bertukar giliran.`
             : "Belum disusun. Isi tarikh mula dan tarikh akhir di bawah.",
         ),
         months.length > 0 &&

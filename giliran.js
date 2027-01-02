@@ -329,19 +329,70 @@
     return untangle(out, busy, after);
   };
 
-  // Put `id` in one place. If that person has a turn later on, the two trade, so that nobody gains or loses one.
-  const trade = (plan, date, k, id, today) => {
-    const out = { ...plan, [date]: [...plan[date]] },
-      was = out[date][k],
-      e = daysOf(plan)
-        .filter((d) => d >= today && d !== date && plan[d].includes(id))
-        .sort((a, b) => apart(a, date) - apart(b, date))[0];
-    if (out[date].includes(id)) {
-      out[date][out[date].indexOf(id)] = was;
-    } else if (e && was && !plan[e].includes(was))
-      out[e] = plan[e].map((i) => (i === id ? was : i));
+  // Who can take the place of the person at `date`, best first: [{ id, date, k }]. The two trade turns (that person takes
+  // the one at `date` and `k`), so nobody gains or loses one. Best is when both are free on their new day and well away from
+  // their other turns, the day is soon, and it is in another week, as the names of a week may have been shared already.
+  // An empty place has nothing to trade: it goes to whoever has the fewest turns, with an empty `date`.
+  const offers = (plan, date, k, { slots, teachers, heavy, today }) => {
+    const was = plan[date][k],
+      busy = hasDuty(slots, heavy),
+      days = daysOf(plan),
+      on = {};
+    days.forEach((d) => plan[d].forEach((i) => i && (on[i] = on[i] || []).push(d)));
+    const near = (i, d, not) => {
+      const gap = Math.min(
+        99,
+        ...(on[i] || []).filter((e) => e !== not).map((e) => apart(d, e)),
+      );
+      return Math.max(0, 5 - gap) * 300 + Math.max(0, 11 - gap) * 10;
+    };
+    const best = {},
+      put = (id, e, m, cost) => {
+        if (!best[id] || cost < best[id].cost) best[id] = { id, date: e, k: m, cost };
+      };
+    const staff = teachers.filter((t) => !plan[date].includes(t.id)),
+      known = new Set(staff.map((t) => t.id));
+    if (was)
+      for (const e of days) {
+        if (e < today || e === date || plan[e].includes(was)) continue;
+        plan[e].forEach((id, m) => {
+          if (!known.has(id)) return;
+          put(
+            id,
+            e,
+            m,
+            (busy(id, date) + busy(was, e)) * 1000 +
+              near(id, date, e) +
+              near(was, e, date) +
+              apart(e, date) * 2 +
+              (weekOf(e) === weekOf(date) ? 60 : 0) +
+              (e < date ? 20 : 0),
+          );
+        });
+      }
+    if (!Object.keys(best).length)
+      staff.forEach((t) =>
+        put(
+          t.id,
+          "",
+          0,
+          busy(t.id, date) * 1000 +
+            (on[t.id] || []).length * 100 +
+            near(t.id, date),
+        ),
+      );
+    return Object.values(best)
+      .sort((a, b) => a.cost - b.cost)
+      .map(({ cost, ...q }) => q);
+  };
+  const swap = (plan, date, k, { id, date: e, k: m }) => {
+    const out = { ...plan, [date]: [...plan[date]] };
+    if (e) {
+      out[e] = [...plan[e]];
+      out[e][m] = plan[date][k];
+    }
     out[date][k] = id;
-    return { plan: out, other: e || "", was };
+    return out;
   };
 
   // Duties that a group takes in turns. `now` is who has each duty, [[id, ...], ...], and `done` how often each one has had
@@ -384,6 +435,7 @@
     pushBack,
     pullUp,
     tidy,
-    trade,
+    offers,
+    swap,
   };
 })();
