@@ -1904,6 +1904,22 @@
       `Jadual penuh: ${location.origin + location.pathname}`,
     ].join("\n\n");
   };
+  const SendIcon = () =>
+    h(
+      "svg",
+      {
+        width: 16,
+        height: 16,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 2.2,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": true,
+      },
+      h("path", { d: "M22 2 11 13M22 2l-7 20-4-9-9-4z" }),
+    );
   const ShareButton = ({ slots, teachers, day, now }) => {
     if (!slots.length) return null;
     const d = shareDay(day, slots, now);
@@ -1917,22 +1933,246 @@
         target: "_blank",
         rel: "noopener",
       },
-      h(
-        "svg",
-        {
-          width: 16,
-          height: 16,
-          viewBox: "0 0 24 24",
-          fill: "none",
-          stroke: "currentColor",
-          strokeWidth: 2.2,
-          strokeLinecap: "round",
-          strokeLinejoin: "round",
-          "aria-hidden": true,
-        },
-        h("path", { d: "M22 2 11 13M22 2l-7 20-4-9-9-4z" }),
-      ),
+      h(SendIcon),
       h("span", null, `WhatsApp duty ${HARI_BM[d]}`),
+    );
+  };
+
+  // ---- Share a week of Arrival as one picture. The phone's share sheet passes it to WhatsApp, where the group is picked ----
+  const AYAT = "Arrival Duty juga boleh dilihat di One Stop Center.";
+  const dateBM = (d, o) =>
+    new Date(d + "T00:00:00Z").toLocaleDateString("ms-MY", {
+      timeZone: "UTC",
+      ...o,
+    });
+  // "4 - 8 Januari 2027", or "30 Ogos - 3 September 2027"
+  const weekBM = (a, b) =>
+    `${dateBM(a, a.slice(0, 7) === b.slice(0, 7) ? { day: "numeric" } : { day: "numeric", month: "long" })} - ${dateBM(b, { day: "numeric", month: "long", year: "numeric" })}`;
+  const arrivalPicture = (canvas, { slots, teachers, monday, ayat, logo }) => {
+    const W = 1080,
+      M = 48,
+      ROW = 196,
+      GAP = 18,
+      TOP = 330,
+      g = canvas.getContext("2d"),
+      name = (i) => (teachers.find((t) => t.id === i) || {}).name,
+      font = (w, px, f = "Figtree") => (g.font = `${w} ${px}px ${f}, sans-serif`),
+      // names are never cut: a long one is written smaller
+      text = (t, x, y, w, weight, px, color, f) => {
+        for (font(weight, px, f); px > 18 && g.measureText(t).width > w; )
+          font(weight, --px, f);
+        g.fillStyle = color;
+        g.fillText(t, x, y);
+      },
+      box = (x, y, w, hi, r, color) => {
+        g.fillStyle = color;
+        g.beginPath();
+        g.roundRect(x, y, w, hi, r);
+        g.fill();
+      };
+    font(600, 36);
+    const lines = [];
+    ayat.split(/\s+/).forEach((w) => {
+      const l = lines.length - 1;
+      if (l >= 0 && g.measureText(lines[l] + " " + w).width <= W - 2 * M - 72)
+        lines[l] += " " + w;
+      else if (w) lines.push(w);
+    });
+    const foot = lines.length ? 64 + lines.length * 48 : 0,
+      footY = TOP + 5 * (ROW + GAP) + 10;
+    canvas.width = W;
+    canvas.height = footY + foot + (foot ? M : M - GAP);
+    g.textBaseline = "alphabetic";
+    g.fillStyle = "#edf3fa";
+    g.fillRect(0, 0, W, canvas.height);
+    g.fillStyle = "#0a1f3d";
+    g.fillRect(0, 0, W, TOP - 32);
+    if (logo) g.drawImage(logo, W - M - 190, 54, 190, 190);
+    text("Arrival Duty", M, 148, 740, 800, 104, "#fff", "Bricolage");
+    text(weekBM(monday, Turns.plus(monday, 4)), M, 208, 740, 700, 42, "#f9cd23");
+    const time = (slots.find((s) => s.categoryId === "arrival") || {}).time;
+    if (time) text(time, M, 256, 740, 500, 32, "#d3e4f7");
+    DAYS.forEach((day, n) => {
+      const y = TOP + n * (ROW + GAP),
+        date = Turns.plus(monday, n),
+        l = slots.filter(
+          (s) => s.categoryId === "arrival" && s.day === day && s.date === date,
+        ),
+        x = M + 262,
+        w = (W - M - x) / (l.length || 1),
+        off = roster && roster.cuti[date];
+      box(M, y, W - 2 * M, ROW, 28, "#fff");
+      text(HARI_BM[day], M + 32, y + 98, 200, 800, 48, "#0a1f3d", "Bricolage");
+      text(dateBM(date, { day: "numeric", month: "long" }), M + 32, y + 142, 200, 500, 28, "#44597a");
+      if (off || !l.length)
+        return text(off ? `Cuti: ${off}` : "Tiada Arrival", x, y + 112, W - M - x - 32, 600, 36, "#44597a");
+      l.forEach((s, k) => {
+        const at = x + k * w,
+          who = s.teacherIds.filter(name),
+          step = who.length > 1 ? 44 : 50;
+        text(s.location, at, y + (who.length > 1 ? 56 : 82), w - 28, 600, 28, "#1766c4");
+        if (!who.length)
+          text("Belum ada nama", at, y + 132, w - 28, 600, 32, "#44597a");
+        who.forEach((i, m) => {
+          const into = s.sub && s.sub[i] && name(s.sub[i]),
+            ny = y + (who.length > 1 ? 104 : 132) + m * step;
+          text(
+            name(i) + (into && who.length > 1 ? ` (ganti ${into})` : ""),
+            at, ny, w - 28, 700, who.length > 1 ? 36 : 42, "#0a1f3d",
+          );
+          if (into && who.length === 1)
+            text(`ganti ${into}`, at, ny + 36, w - 28, 500, 26, "#44597a");
+        });
+      });
+    });
+    if (foot) {
+      box(M, footY, W - 2 * M, foot, 28, "#f9cd23");
+      lines.forEach((t, n) =>
+        text(t, M + 36, footY + 68 + n * 48, W - 2 * M - 72, 600, 36, "#0a1f3d"),
+      );
+    }
+  };
+  const shareArrival = async ({ slots, subs, teachers, now }) => {
+    const make = (t, p, ...k) => {
+      const e = Object.assign(document.createElement(t), p);
+      e.append(...k);
+      return e;
+    };
+    const plan = roster ? roster.plan : {},
+      days = Turns.daysOf(plan),
+      first = Turns.shownWeek(plan, now.date),
+      last = days.length ? Turns.weekOf(days[days.length - 1]) : first;
+    let monday = first,
+      ayat = LS.getItem("ayat_arrival") ?? AYAT,
+      file = null,
+      turn = 0;
+    const logo = await new Promise((res) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => res(null);
+      i.src = "logo.png";
+    });
+    await Promise.allSettled([
+      document.fonts.load("800 104px Bricolage"),
+      ...[500, 600, 700].map((w) => document.fonts.load(`${w} 40px Figtree`)),
+    ]);
+    const canvas = make("canvas", {}),
+      week = make("b", {}),
+      say = make("p", { className: "kata", role: "status" }),
+      arrow = (t, label, n) =>
+        make("button", {
+          type: "button",
+          textContent: t,
+          ariaLabel: label,
+          onclick: () => {
+            monday = Turns.plus(monday, n);
+            draw();
+          },
+        }),
+      back = arrow("‹", "Minggu sebelum", -7),
+      next = arrow("›", "Minggu selepas", 7),
+      field = make("textarea", { rows: 2, value: ayat, maxLength: 200 }),
+      send = make("button", {
+        type: "button",
+        className: "ok",
+        textContent: "Kongsi ke WhatsApp",
+      }),
+      save = make("button", { type: "button", textContent: "Simpan gambar" }),
+      close = make("button", { type: "button", textContent: "Tutup" });
+    const title = () => weekBM(monday, Turns.plus(monday, 4)),
+      draw = () => {
+        const mine = ++turn;
+        file = null;
+        send.disabled = save.disabled = true;
+        say.textContent = "";
+        week.textContent = title();
+        back.disabled = monday <= first;
+        next.disabled = monday >= last;
+        const set = applySubs(
+          roster ? Turns.weekly(slots, plan, roster.cuti, monday) : slots,
+          subs,
+          now,
+        );
+        arrivalPicture(canvas, { slots: set, teachers, monday, ayat, logo });
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", `Gambar Arrival Duty ${title()}`);
+        // made before the tap: a phone opens the share sheet only right after one
+        canvas.toBlob((b) => {
+          if (mine !== turn) return;
+          if (!b) return void (say.textContent = "Gambar gagal dibuat. Cuba lagi.");
+          file = new File([b], `Arrival Duty ${title()}.png`, {
+            type: "image/png",
+          });
+          send.disabled = save.disabled = false;
+        }, "image/png");
+      },
+      download = () => {
+        const a = make("a", {
+          href: URL.createObjectURL(file),
+          download: file.name,
+        });
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+      };
+    field.oninput = () => {
+      ayat = field.value.trim();
+      LS.setItem("ayat_arrival", ayat);
+      draw();
+    };
+    save.onclick = () => {
+      download();
+      say.textContent = "Gambar sudah disimpan.";
+    };
+    send.onclick = async () => {
+      const text = `*Arrival Duty ${title()}*${ayat ? "\n" + ayat : ""}`,
+        // WhatsApp on iPhone may take the text and drop the picture; the sentence is in the picture anyway
+        pack = TAP_PLAYER ? { files: [file] } : { files: [file], text };
+      if (navigator.canShare && navigator.canShare(pack))
+        try {
+          return void (await navigator.share(pack));
+        } catch (e) {
+          if (e.name === "AbortError") return;
+        }
+      download();
+      window.open(
+        "https://wa.me/?text=" + encodeURIComponent(text),
+        "_blank",
+        "noopener",
+      );
+      say.textContent =
+        "Gambar sudah disimpan. Lampirkan dalam chat WhatsApp yang terbuka.";
+    };
+    const d = make(
+      "dialog",
+      { className: "dm dm-kongsi" },
+      make("h2", { textContent: "Kongsi Arrival Duty" }),
+      make("nav", {}, back, week, next),
+      canvas,
+      make("label", {}, "Ayat dalam gambar", field),
+      say,
+      make("div", {}, close, save, send),
+    );
+    close.onclick = () => d.close();
+    d.onclose = () => d.remove();
+    draw();
+    document.body.append(d);
+    d.showModal();
+    send.focus();
+  };
+  const ArrivalShare = (p) => {
+    const [busy, set] = D.useState(false);
+    return h(
+      "button",
+      {
+        className: "dm-wa no-print",
+        disabled: busy,
+        onClick: () => {
+          set(true);
+          shareArrival(p).finally(() => set(false));
+        },
+      },
+      h(SendIcon),
+      h("span", null, "WhatsApp"),
     );
   };
 
@@ -9903,7 +10143,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           children: "Semua Hari",
                         }),
                         ps.map((j) => {
-                          const Y = j === Li(),
+                          const Y = j === now.day,
                             ee = ar === j,
                             Ce = ta[j];
                           return x.jsxs(
@@ -10221,6 +10461,15 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                         x.jsxs("div", {
                           className: "flex items-center gap-4 relative z-10",
                           children: [
+                            !b || En
+                              ? null
+                              : D.createElement(ArrivalShare, {
+                                  key: "wa",
+                                  slots: _n,
+                                  subs,
+                                  teachers: jn,
+                                  now,
+                                }),
                             x.jsxs("button", {
                               onClick: pl,
                               disabled: ne,
@@ -10263,7 +10512,14 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           children: "Semua Hari",
                         }),
                         ps.map((j) => {
-                          const Y = j === Li(),
+                          const Y =
+                              j === now.day &&
+                              _n.some(
+                                (q) =>
+                                  q.categoryId === "arrival" &&
+                                  q.day === j &&
+                                  (!q.date || q.date === now.date),
+                              ),
                             ee = ar === j,
                             Ce = ta[j];
                           return x.jsxs(
