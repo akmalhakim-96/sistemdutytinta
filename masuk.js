@@ -1,6 +1,6 @@
 /* Masuk: the admin sign-in form, the same for the duty site and Relief Class.
    An admin signs in with the school's Google account; the script in the Sheet lets in only the emails the Admin Master
-   has added. The Admin Master uses a password. Until the first email is added (or with an older script in the Sheet)
+   has added, as admin or as Admin Master. The Admin Master's password still works, as a spare. Until the first email is added (or with an older script in the Sheet)
    everyone uses a password, as before. */
 window.Masuk = (() => {
   const KEY = "duty_masuk", // the session, for as long as this tab is open
@@ -64,7 +64,7 @@ window.Masuk = (() => {
     const byGoogle = () => {
       const spot = make("div", { className: "google" }),
         msg = make("p"),
-        link = other("Saya Admin Master", byPassword);
+        link = other("Guna password Admin Master", byPassword);
       note(msg, "Guna akaun Google sekolah.");
       put(make("div", { className: "masuk" }, spot, msg, link), link.firstChild);
       google()

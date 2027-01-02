@@ -6,7 +6,8 @@
  *  2. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Salin URL yang berakhir /exec.
  *  3. Buka semula Google Sheet. Menu Duty Master > Tetapkan password Admin Master.
  *  4. Di website: Admin > Tetapan > Email admin. Admin masuk dengan akaun Google sekolah yang emailnya
- *     ada di situ. Admin Master sentiasa masuk dengan password.
+ *     ada di situ. Admin Master juga boleh, jika emailnya ditanda Admin Master;
+ *     password Admin Master kekal sebagai simpanan, dan boleh ditetapkan semula di menu Duty Master jika terlupa.
  *  5. Menu Duty Master > Benarkan log masuk Google (sekali sahaja).
  *
  * Password disimpan sebagai hash dalam Script Properties, begitu juga senarai email admin. Password tidak pernah dihantar ke website.
@@ -86,7 +87,7 @@ function doPost(e) {
     if (q.aksi === 'masukGoogle') return masukGoogle_(q.google);
     if (q.aksi === 'keluar') { if (q.token) CacheService.getScriptCache().remove('t_' + q.token); return { ok: true }; }
     var peranan = sesi_(q.token);
-    if (q.aksi === 'draf') return { ok: true, draf: baca_('draf') || baca_('awam') };
+    if (q.aksi === 'draf') return { ok: true, peranan: peranan, draf: baca_('draf') || baca_('awam') };
     if (q.aksi === 'dataRasmi') return { ok: true, rasmi: dataRasmi_() };
     return berkunci_(function () {
       if (q.aksi === 'adminEmail' || q.aksi === 'ubahAdminEmail') {
@@ -165,14 +166,15 @@ function sesi_(token) {
   var v = token && CacheService.getScriptCache().get('t_' + token);
   var sah = v && v.slice(v.indexOf(':') + 1) === (PropertiesService.getScriptProperties().getProperty('sesi') || '');
   if (!sah) { var x = new Error('Sesi admin sudah tamat. Sila log keluar dan masuk semula.'); x.sesiTamat = true; throw x; }
-  var siapa = v.slice(0, v.indexOf(':')).split('|'); // admin|email bila masuk dengan Google
+  var siapa = v.slice(0, v.indexOf(':')).split('|'); // google|email bila masuk dengan Google: peranan ikut senarai semasa
   if (siapa[1] && !adaAdmin_(siapa[1])) { var y = new Error('Email ini tidak lagi dibenarkan sebagai admin.'); y.sesiTamat = true; throw y; }
-  return siapa[0];
+  return siapa[1] ? perananEmail_(siapa[1]) : siapa[0];
 }
 
 // ---------- Admin masuk dengan akaun Google sekolah ----------
 // Senarai email dalam Script Properties, diurus oleh Admin Master sahaja
 function emailAdmin_() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('admin_email') || '[]'); }
+function perananEmail_(email) { return emailAdmin_().some(function (a) { return a.email === email && a.master === true; }) ? 'master' : 'admin'; }
 function adaAdmin_(email) { return emailAdmin_().some(function (a) { return a.email === email; }); }
 // Password Admin lama berhenti sebaik admin pertama berjaya masuk dengan Google, supaya tiada siapa terkunci jika Google belum siap disambung
 function googleSahaja_() { return !!PropertiesService.getScriptProperties().getProperty('google_ok'); }
@@ -184,7 +186,7 @@ function ubahAdminEmail_(tambah, buang) {
     if (!emailSah_(e) || e.length > 120 || e.split('@')[1] !== DOMAIN_EMAIL) throw new Error('Guna email sekolah (@' + DOMAIN_EMAIL + '). Tiada apa yang disimpan.');
     if (adaAdmin_(e)) throw new Error('Email itu sudah ada dalam senarai.');
     if (senarai.length >= 40) throw new Error('Senarai sudah penuh (40 email). Buang yang tidak perlu dahulu.');
-    senarai.push({ email: e, nama: String(tambah.nama || '').trim().slice(0, 60) });
+    senarai.push({ email: e, nama: String(tambah.nama || '').trim().slice(0, 60), master: tambah.master === true });
   }
   if (buang) senarai = senarai.filter(function (a) { return a.email !== bersihEmail_(buang); });
   PropertiesService.getScriptProperties().setProperty('admin_email', JSON.stringify(senarai));
@@ -202,7 +204,7 @@ function masukGoogle_(bukti) {
   var e = bersihEmail_(t.email);
   if (!adaAdmin_(e)) throw new Error(e + ' belum dibenarkan sebagai admin. Minta Admin Master tambah email ini.');
   if (!googleSahaja_()) PropertiesService.getScriptProperties().setProperty('google_ok', '1');
-  return mulaSesi_('admin', 'admin|' + e);
+  return mulaSesi_(perananEmail_(e), 'google|' + e);
 }
 
 // ---------- Baca ----------

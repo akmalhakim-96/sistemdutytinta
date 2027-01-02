@@ -303,7 +303,7 @@
       if (back) {
         const t = Masuk.saved();
         call({ aksi: "draf", token: t }).then(
-          (r) => here && go.current(enter({ ...r, peranan: "admin", token: t })),
+          (r) => here && go.current(enter({ ...r, token: t })),
           (e) => {
             if (e.ended) Masuk.drop();
             if (here) setBack(e.ended ? false : e.message);
@@ -5552,7 +5552,8 @@
       [note, setNote] = D.useState(null), // [text, wrong]
       [busy, setBusy] = D.useState(true),
       [nama, setNama] = D.useState(""),
-      [email, setEmail] = D.useState("");
+      [email, setEmail] = D.useState(""),
+      [master, setMaster] = D.useState(false);
     const send = async (body, said) => {
       setBusy(true);
       setNote(null);
@@ -5576,7 +5577,7 @@
       if (
         !list.length &&
         !(await uiConfirm(
-          "Tambah email admin yang pertama?\n\nSebaik admin pertama berjaya masuk dengan Google, password Admin biasa tidak boleh dipakai lagi. Password Admin Master tidak berubah.",
+          "Tambah email admin yang pertama?\n\nSebaik admin pertama berjaya masuk dengan Google, password Admin biasa tidak boleh dipakai lagi. Password Admin Master kekal sebagai simpanan.",
           null,
           "Tambah",
         ))
@@ -5584,11 +5585,11 @@
         return;
       if (
         await send(
-          { aksi: "ubahAdminEmail", tambah: { nama, email: who } },
-          `${who} sudah boleh masuk sebagai admin.`,
+          { aksi: "ubahAdminEmail", tambah: { nama, email: who, master } },
+          `${who} sudah boleh masuk sebagai ${master ? "Admin Master" : "admin"}.`,
         )
       )
-        (setNama(""), setEmail(""));
+        (setNama(""), setEmail(""), setMaster(false));
     };
     const drop = async (a) => {
       if (
@@ -5610,7 +5611,7 @@
       h(
         "p",
         null,
-        "Admin masuk dengan akaun Google sekolah. Hanya email dalam senarai ini dibenarkan, di website duty dan Relief Class. Admin Master masuk dengan password.",
+        "Admin masuk dengan akaun Google sekolah. Hanya email dalam senarai ini dibenarkan, di website duty dan Relief Class. Tambah email Sir sendiri sebagai Admin Master supaya tak perlu ingat password.",
       ),
       old && h(NewScript),
       list &&
@@ -5630,6 +5631,7 @@
                       null,
                       h("b", null, a.nama || a.email),
                       a.nama && h("span", null, a.email),
+                      a.master && h("em", null, "Admin Master"),
                     ),
                     h(
                       "button",
@@ -5674,6 +5676,16 @@
               }),
             ),
             h("button", { type: "submit", disabled: busy }, "Tambah"),
+            h(
+              "label",
+              { className: "tik" },
+              h("input", {
+                type: "checkbox",
+                checked: master,
+                onChange: (e) => setMaster(e.target.checked),
+              }),
+              "Jadikan Admin Master: boleh buka Tetapan, tambah dan buang email",
+            ),
           ),
         ),
       h(
