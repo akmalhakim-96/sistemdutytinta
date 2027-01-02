@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="relief.css?v=V12">
+<link rel="stylesheet" href="relief.css?v=V13">
 </head>
 <body>
 <div id="pembuka" aria-hidden="true" hidden><b class="kolam satu"></b><b class="kolam"></b><b class="titis biru"></b><b class="titis"></b><div class="isi"><span class="logo"><img class="cincin" src="logo.png" alt="" width="150" height="150"><img src="logo.png" alt="" width="150" height="150"></span><p>Relief Class</p></div></div>
@@ -21,8 +21,7 @@
 <button id="keluar" hidden>Keluar</button></header>
 
 <main id="masuk"><div class="salam"><span class="logo"><img class="cincin" src="logo.png" alt="" width="170" height="170"><img src="logo.png" alt="" width="170" height="170"></span><p class="besar">Relief Class</p><p>Cikgu ganti untuk kelas dan duty, terus tersusun.</p></div>
-<div class="pintu"><form class="card" id="borang"><h2>Masuk</h2><p class="hint">Guna password admin Duty Master.</p>
-<input type="text" name="username" autocomplete="username" value="Relief Class" hidden><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><button class="go" id="buka">Masuk</button><p id="silap" class="warn" role="alert" hidden></p></form>
+<div class="pintu"><section class="card" id="borang"><h2>Masuk</h2><p id="silap" class="warn" role="alert" hidden></p><div id="pintuMasuk"></div></section>
 <section class="card" id="pasang"><h2>Simpan sebagai app</h2><button class="go" id="install" hidden>Pasang Relief Class</button><p class="hint" id="cara"></p></section></div></main>
 
 <main id="hari" hidden><aside>
@@ -104,19 +103,20 @@
 <div class="kepalaPad"><b>Tandatangan</b><button id="em-padam">Padam</button></div><div id="em-kotak"><canvas id="em-pad" width="840" height="300" aria-label="Kotak tandatangan"></canvas><span id="em-petua">Tandatangan di sini</span></div>
 <label for="em-sNama">Nama</label><input id="em-sNama" value="SIR AKMAL" autocomplete="off"><p class="hint" id="em-jawatan">Duty Sistem</p><div class="row"><button class="go" id="em-ya">Hantar</button><button id="em-tak">Batal</button></div></dialog>
 <noscript>Hidupkan JavaScript untuk guna app ini.</noscript>
-<script src="../config.js?v=V12"></script>
-<script src="../nama.js?v=V12"></script>
-<script src="../masa.js?v=V12"></script>
+<script src="../config.js?v=V13"></script>
+<script src="../masuk.js?v=V13"></script>
+<script src="../nama.js?v=V13"></script>
+<script src="../masa.js?v=V13"></script>
 <script src="../jspdf.umd.min.js"></script>
-<script src="../jadual.js?v=V12"></script>
-<script src="../giliran.js?v=V12"></script>
-<script src="../agih.js?v=V12"></script>
-<script src="tv/data.js?v=V12"></script>
-<script src="pdf.js?v=V12"></script>
-<script src="arahan.js?v=V12"></script>
-<script src="gerak.js?v=V12"></script>
-<script src="emel.js?v=V12"></script>
-<script src="relief.js?v=V12"></script>
+<script src="../jadual.js?v=V13"></script>
+<script src="../giliran.js?v=V13"></script>
+<script src="../agih.js?v=V13"></script>
+<script src="tv/data.js?v=V13"></script>
+<script src="pdf.js?v=V13"></script>
+<script src="arahan.js?v=V13"></script>
+<script src="gerak.js?v=V13"></script>
+<script src="emel.js?v=V13"></script>
+<script src="relief.js?v=V13"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
 </body>
 </html>

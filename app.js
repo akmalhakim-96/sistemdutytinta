@@ -115,7 +115,10 @@
         "Google Sheet tidak dapat dihubungi. Semak internet dan cuba lagi.",
       );
     }
-    if (!r.ok) throw new Error(r.ralat || "Ralat tidak diketahui.");
+    if (!r.ok)
+      throw Object.assign(new Error(r.ralat || "Ralat tidak diketahui."), {
+        ended: !!r.sesiTamat,
+      });
     return r;
   };
   // One-day replacements ("cikgu ganti") live in the Jadual tab as extra rows whose ID is
@@ -275,14 +278,53 @@
       document.removeEventListener("visibilitychange", v);
     };
   };
-  const signIn = async (password) => {
-    const r = await call({ aksi: "masuk", password });
+  // `r` is the Sheet's answer to a password, a Google account, or a page that was only reloaded
+  const enter = (r) => {
     if (r.draf) r.draf = takeState(r.draf);
     if (r.peranan) token = r.token;
     return r;
   };
+  const signIn = async (password) =>
+    enter(await call({ aksi: "masuk", password }));
   const signOut = () => {
+    for (const t of new Set([token, Masuk.saved()]))
+      if (t) call({ aksi: "keluar", token: t }).catch(() => {});
+    Masuk.drop();
     token = null;
+  };
+  // The sign-in form (masuk.js, shared with Relief Class). After a reload it goes straight in.
+  const SignIn = ({ onEnter }) => {
+    const box = D.useRef(null),
+      [back, setBack] = D.useState(() => !!Masuk.saved()),
+      go = D.useRef(onEnter);
+    go.current = onEnter;
+    D.useEffect(() => {
+      let here = true;
+      if (back) {
+        const t = Masuk.saved();
+        call({ aksi: "draf", token: t }).then(
+          (r) => here && go.current(enter({ ...r, peranan: "admin", token: t })),
+          (e) => {
+            if (e.ended) Masuk.drop();
+            if (here) setBack(e.ended ? false : e.message);
+          },
+        );
+      } else
+        Masuk.form(box.current, { call, done: (r) => go.current(enter(r)) });
+      return () => void (here = false);
+    }, [back === false]);
+    if (back === false) return h("div", { ref: box });
+    return h(
+      "div",
+      { className: "masuk" },
+      h("p", { role: "status" }, back === true ? "Membuka admin..." : back),
+      back !== true &&
+        h(
+          "button",
+          { type: "button", className: "lain", onClick: () => setBack(false) },
+          "Masuk semula",
+        ),
+    );
   };
   // Ask for the Admin Master password: MASTER when right, null when cancelled
   const askMaster = async (m) => {
@@ -5390,9 +5432,8 @@
     );
   };
   // ---- Maintenance: everyone sees one page with the logo; admin signs in at the bottom of it ----
-  const Maintenance = ({ logo, password, wrong, onPassword, onSubmit }) => {
+  const Maintenance = ({ logo, onEnter }) => {
     const [open, setOpen] = D.useState(false),
-      [busy, setBusy] = D.useState(false),
       // the school logo is a ring of words round a picture, so the two can move apart; another logo moves whole
       whole = !!logo && logo !== DEFAULTS.logoUrl,
       src = logo || DEFAULTS.logoUrl;
@@ -5428,33 +5469,7 @@
         "div",
         { className: "bawah" },
         open
-          ? h(
-              "form",
-              {
-                onSubmit: async (e) => {
-                  setBusy(true);
-                  await onSubmit(e);
-                  setBusy(false);
-                },
-              },
-              h("input", {
-                type: "password",
-                autoFocus: true,
-                autoComplete: "current-password",
-                "aria-label": "Password admin",
-                "aria-invalid": wrong,
-                placeholder: "Password admin",
-                value: password,
-                onChange: (e) => onPassword(e.target.value),
-              }),
-              h(
-                "button",
-                { type: "submit", disabled: busy || !password },
-                busy ? "Menyemak..." : "Masuk",
-              ),
-              wrong &&
-                h("em", { role: "alert" }, "Password salah. Cuba sekali lagi."),
-            )
+          ? h(SignIn, { onEnter })
           : h(
               "button",
               {
@@ -5527,6 +5542,190 @@
         "small",
         null,
         "Berkuat kuasa terus, tak perlu Terbitkan. Telefon cikgu yang sedang terbuka bertukar dalam kira-kira satu minit. Relief Class dan papan TV tidak terjejas.",
+      ),
+    );
+  };
+  // ---- Admin Master: whose email may sign in as admin. Saved at once, in the script behind the Sheet ----
+  const AdminEmails = () => {
+    const [list, setList] = D.useState(null),
+      [old, setOld] = D.useState(false),
+      [note, setNote] = D.useState(null), // [text, wrong]
+      [busy, setBusy] = D.useState(true),
+      [nama, setNama] = D.useState(""),
+      [email, setEmail] = D.useState("");
+    const send = async (body, said) => {
+      setBusy(true);
+      setNote(null);
+      try {
+        setList((await call({ ...body, token })).admin);
+        if (said) setNote([said]);
+        return true;
+      } catch (e) {
+        if (e.message === "Permintaan tidak dikenali.") setOld(true);
+        else setNote([e.message, true]);
+      } finally {
+        setBusy(false);
+      }
+    };
+    D.useEffect(() => {
+      send({ aksi: "adminEmail" });
+    }, []);
+    const add = async (e) => {
+      e.preventDefault();
+      const who = email.trim();
+      if (
+        !list.length &&
+        !(await uiConfirm(
+          "Tambah email admin yang pertama?\n\nSebaik admin pertama berjaya masuk dengan Google, password Admin biasa tidak boleh dipakai lagi. Password Admin Master tidak berubah.",
+          null,
+          "Tambah",
+        ))
+      )
+        return;
+      if (
+        await send(
+          { aksi: "ubahAdminEmail", tambah: { nama, email: who } },
+          `${who} sudah boleh masuk sebagai admin.`,
+        )
+      )
+        (setNama(""), setEmail(""));
+    };
+    const drop = async (a) => {
+      if (
+        await uiConfirm(
+          `Buang ${a.nama || a.email}?\n\n${a.email} terus tidak boleh masuk, termasuk di peranti yang masih terbuka.`,
+          null,
+          "Buang",
+        )
+      )
+        send(
+          { aksi: "ubahAdminEmail", buang: a.email },
+          `${a.email} sudah dibuang.`,
+        );
+    };
+    return h(
+      "section",
+      { className: "dm-rule dm-emel md:col-span-2" },
+      h("h3", null, "Email admin"),
+      h(
+        "p",
+        null,
+        "Admin masuk dengan akaun Google sekolah. Hanya email dalam senarai ini dibenarkan, di website duty dan Relief Class. Admin Master masuk dengan password.",
+      ),
+      old && h(NewScript),
+      list &&
+        h(
+          D.Fragment,
+          null,
+          list.length
+            ? h(
+                "ul",
+                null,
+                list.map((a) =>
+                  h(
+                    "li",
+                    { key: a.email },
+                    h(
+                      "div",
+                      null,
+                      h("b", null, a.nama || a.email),
+                      a.nama && h("span", null, a.email),
+                    ),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "buang",
+                        disabled: busy,
+                        "aria-label": `Buang ${a.email}`,
+                        onClick: () => drop(a),
+                      },
+                      "Buang",
+                    ),
+                  ),
+                ),
+              )
+            : h("p", { className: "kosong" }, "Belum ada email."),
+          h(
+            "form",
+            { onSubmit: add },
+            h(
+              "label",
+              null,
+              "Nama",
+              h("input", {
+                value: nama,
+                maxLength: 60,
+                autoComplete: "off",
+                onChange: (e) => setNama(e.target.value),
+              }),
+            ),
+            h(
+              "label",
+              null,
+              "Email sekolah",
+              h("input", {
+                type: "email",
+                placeholder: "nama@sekolahtinta.edu.my",
+                required: true,
+                value: email,
+                autoComplete: "off",
+                onChange: (e) => setEmail(e.target.value),
+              }),
+            ),
+            h("button", { type: "submit", disabled: busy }, "Tambah"),
+          ),
+        ),
+      h(
+        "p",
+        { role: "status", className: note && note[1] ? "silap" : "" },
+        busy ? "Sebentar..." : note ? note[0] : "",
+      ),
+    );
+  };
+  // The script in the Sheet is from before the emails: how to put in the new one
+  const NewScript = () => {
+    const [said, setSaid] = D.useState(""),
+      kod = D.useRef("");
+    D.useEffect(() => {
+      fetch("apps-script/Kod.gs", { cache: "no-store" })
+        .then((r) => (r.ok ? r.text() : ""))
+        .then((t) => (kod.current = t))
+        .catch(() => {});
+    }, []);
+    return h(
+      "div",
+      { className: "kod" },
+      h("b", null, "Satu langkah lagi dalam Google Sheet"),
+      h(
+        "ol",
+        null,
+        h(
+          "li",
+          null,
+          h(
+            "button",
+            {
+              type: "button",
+              onClick: async () => {
+                try {
+                  if (!kod.current) throw 0;
+                  await navigator.clipboard.writeText(kod.current);
+                  setSaid("Sudah disalin.");
+                } catch {
+                  setSaid("Tak dapat disalin. Cuba sekali lagi.");
+                }
+              },
+            },
+            "Salin kod baru",
+          ),
+          " ",
+          h("span", { role: "status" }, said),
+        ),
+        h("li", null, "Buka Google Sheet duty. Tekan Extensions, kemudian Apps Script."),
+        h("li", null, "Padam semua kod lama, tampal kod baru, kemudian tekan ikon simpan."),
+        h("li", null, "Tekan Deploy, Manage deployments, ikon pensel, pilih New version, kemudian Deploy. Jangan pilih New deployment."),
+        h("li", null, "Muat semula Google Sheet. Tekan menu Duty Master, Benarkan log masuk Google, kemudian Allow. Lepas itu buka semula halaman ini."),
       ),
     );
   };
@@ -5646,7 +5845,7 @@
       h(
         "p",
         null,
-        "Simpan dan terbitkan dahulu, kemudian tekan Susun Semua Duty kalau nak agih semula ikut mata baru. Password admin ditukar dalam Google Sheet, menu Duty Master.",
+        "Simpan dan terbitkan dahulu, kemudian tekan Susun Semua Duty kalau nak agih semula ikut mata baru. Password Admin Master ditukar dalam Google Sheet, menu Duty Master.",
       ),
     );
   };
@@ -7829,8 +8028,6 @@ Lokasi: ${r}
         [g, E] = D.useState("pending"),
         [b, w] = D.useState(!1),
         [T, S] = D.useState(!1),
-        [k, L] = D.useState(""),
-        [V, q] = D.useState(!1),
         [M, setTab] = D.useState("ganti"),
         P = (to) => to !== M && Gerak.move(() => setTab(to), "tab"),
         [R, O] = D.useState(TAP_PLAYER),
@@ -8265,31 +8462,19 @@ Lokasi: ${r}
             return j;
           }
         },
-        Na = async (j) => {
-          j.preventDefault();
-          p(!0);
-          try {
-            const Y = await signIn(k);
-            if (!Y.peranan) return void q(!0);
-            const ee = Y.draf,
-              Ce = { ...DEFAULTS, ...ee.settings };
-            (Rr(ee.slots),
-              rr(ee.teachers),
-              Ss(Ce),
-              Ia(ee.masa),
-              yr(copy(ee.slots)),
-              yi(copy(ee.teachers)),
-              fn(Ce),
-              q(!1),
-              L(""),
-              S(Y.peranan === "master"),
-              setPage("admin"),
-              w(!0));
-          } catch (Y) {
-            uiAlert(Y.message);
-          } finally {
-            p(!1);
-          }
+        Na = (Y) => {
+          const ee = Y.draf,
+            Ce = { ...DEFAULTS, ...ee.settings };
+          (Rr(ee.slots),
+            rr(ee.teachers),
+            Ss(Ce),
+            Ia(ee.masa),
+            yr(copy(ee.slots)),
+            yi(copy(ee.teachers)),
+            fn(Ce),
+            S(Y.peranan === "master"),
+            setPage("admin"),
+            w(!0));
         },
         arrangeAll = async () => {
           if (
@@ -9113,10 +9298,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
       if (c.selenggara && !b)
         return D.createElement(Maintenance, {
           logo: c.logoUrl,
-          password: k,
-          wrong: V,
-          onPassword: (v) => (L(v), q(!1)),
-          onSubmit: Na,
+          onEnter: Na,
         });
       return x.jsxs("div", {
         className: "min-h-screen flex flex-col relative overflow-x-hidden",
@@ -11471,6 +11653,7 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                                 (fn(put), Ss(put));
                               },
                             }),
+                            D.createElement(AdminEmails, { key: "emel" }),
                             D.createElement(WeatherCard, {
                               key: "cuaca",
                               settings: rt,
@@ -12179,42 +12362,12 @@ Perubahan telah disimpan ke dalam DRAF. Jadual pengguna awam BELUM terjejas sehi
                           className:
                             "text-[10px] font-bold text-zinc-400 uppercase tracking-widest leading-relaxed",
                           children: [
-                            "Masukkan kata laluan untuk mengurus duty",
+                            "Masuk untuk mengurus duty",
                           ],
                         }),
                       ],
                     }),
-                    x.jsxs("form", {
-                      onSubmit: Na,
-                      className: "space-y-4",
-                      children: [
-                        x.jsx("div", {
-                          className: "relative",
-                          children: x.jsx("input", {
-                            type: "password",
-                            className: `w-full p-6 bg-zinc-50 border-2 ${V ? "border-red-500" : "border-zinc-100"} rounded-[2rem] font-bold outline-none text-center focus:border-zinc-900 transition-all text-xs placeholder:text-zinc-300 shadow-inner`,
-                            placeholder: "ENTER ACCESS KEY",
-                            value: k,
-                            onChange: (j) => L(j.target.value),
-                          }),
-                        }),
-                        x.jsxs("button", {
-                          type: "submit",
-                          className:
-                            "w-full bg-zinc-900 text-white p-6 rounded-[2rem] font-bold uppercase tracking-widest shadow-xl hover:bg-zinc-800 active:scale-95 transition-all text-[11px] flex items-center justify-center gap-3",
-                          children: [
-                            "VERIFY IDENTITY ",
-                            x.jsx(Wne, { size: 18 }),
-                          ],
-                        }),
-                      ],
-                    }),
-                    V &&
-                      x.jsx("p", {
-                        className:
-                          "mt-6 text-[10px] font-bold text-red-500 uppercase tracking-widest animate-pulse",
-                        children: "Invalid access key provided",
-                      }),
+                    D.createElement(SignIn, { onEnter: Na }),
                   ],
                 }),
               ne &&

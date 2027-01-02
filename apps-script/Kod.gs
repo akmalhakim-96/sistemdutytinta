@@ -4,9 +4,12 @@
  * Cara pasang (sekali sahaja):
  *  1. Dalam Google Sheet: Extensions > Apps Script. Padam kod sedia ada, tampal semua kod ini, Save.
  *  2. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Salin URL yang berakhir /exec.
- *  3. Buka semula Google Sheet. Menu Duty Master > Tetapkan password Admin, kemudian password Admin Master.
+ *  3. Buka semula Google Sheet. Menu Duty Master > Tetapkan password Admin Master.
+ *  4. Di website: Admin > Tetapan > Email admin. Admin masuk dengan akaun Google sekolah yang emailnya
+ *     ada di situ. Admin Master sentiasa masuk dengan password.
+ *  5. Menu Duty Master > Benarkan log masuk Google (sekali sahaja).
  *
- * Password disimpan sebagai hash dalam Script Properties. Ia tidak pernah dihantar ke website.
+ * Password disimpan sebagai hash dalam Script Properties, begitu juga senarai email admin. Password tidak pernah dihantar ke website.
  */
 
 var KATEGORI = { arrival: 'Arrival', breakfast: 'Breakfast', playtime: 'Play Time', zuhur: 'Zuhur', lunch: 'Lunch', dismissal: 'Dismissal' };
@@ -24,6 +27,8 @@ var TAB = { awam: { guru: 'Guru', jadual: 'Jadual', tetapan: 'Tetapan' }, draf: 
 var TAB_EMAIL = 'Email Guru', TAB_RASMI = 'Sumber Email', TAB_WAKTU = 'Jadual Waktu', TAB_RELIEF = 'Relief Kelas', TAB_CUTI = 'Rekod Cuti';
 var SEL_MAKS = 45000; // satu sel Google Sheet memuatkan 50,000 aksara; gambar dipecahkan ke beberapa sel
 var SESI_SAAT = 21600;
+// ID klien Google yang sama dengan web Kokurikulum (bukan rahsia). Alamat website duty mesti ada dalam "Authorized JavaScript origins" ID itu.
+var GOOGLE_ID = '729127384467-kfi0mrv6bbkdjtnsk6j3ur96lniltshj.apps.googleusercontent.com', DOMAIN_EMAIL = 'sekolahtinta.edu.my';
 
 // ---------- Menu dalam Google Sheet ----------
 function onOpen() {
@@ -31,6 +36,7 @@ function onOpen() {
     .addItem('Tetapkan password Admin', 'tetapkanAdmin')
     .addItem('Tetapkan password Admin Master', 'tetapkanMaster')
     .addItem('Benarkan hantar email', 'benarkanEmail')
+    .addItem('Benarkan log masuk Google', 'benarkanGoogle')
     .addToUi();
 }
 // Google minta kebenaran kali pertama fungsi ini dijalankan
@@ -38,7 +44,15 @@ function benarkanEmail() {
   tabEmail_();
   SpreadsheetApp.getUi().alert('Email sudah dibenarkan. Baki hari ini: ' + MailApp.getRemainingDailyQuota() + ' email. Isi alamat cikgu dalam tab "' + TAB_EMAIL + '".');
 }
-function tetapkanAdmin() { tetapkan_('admin', 'Admin'); }
+// Google minta kebenaran kali pertama fungsi ini dijalankan
+function benarkanGoogle() {
+  tanyaGoogle_('cuba');
+  SpreadsheetApp.getUi().alert('Log masuk Google sudah dibenarkan.');
+}
+function tetapkanAdmin() {
+  if (googleSahaja_()) { SpreadsheetApp.getUi().alert('Admin kini masuk dengan akaun Google sekolah. Tambah atau buang email di website: Admin > Tetapan > Email admin.'); return; }
+  tetapkan_('admin', 'Admin');
+}
 function tetapkanMaster() { tetapkan_('master', 'Admin Master'); }
 function tetapkan_(peranan, nama) {
   var ui = SpreadsheetApp.getUi();
@@ -58,6 +72,7 @@ function tetapkan_(peranan, nama) {
 // ---------- Website ----------
 function doGet(e) {
   return jawab_(function () {
+    if (e && e.parameter && e.parameter.cara) return { ok: true, cara: emailAdmin_().length ? 'google' : 'password' };
     var d = awam_();
     if (e && e.parameter && e.parameter.v === d.versi) return { ok: true, versi: d.versi, sama: true };
     return d;
@@ -68,12 +83,17 @@ function doPost(e) {
   return jawab_(function () {
     var q = JSON.parse(e.postData.contents);
     if (q.aksi === 'masuk') return masuk_(q.password);
+    if (q.aksi === 'masukGoogle') return masukGoogle_(q.google);
+    if (q.aksi === 'keluar') { if (q.token) CacheService.getScriptCache().remove('t_' + q.token); return { ok: true }; }
     var peranan = sesi_(q.token);
     if (q.aksi === 'draf') return { ok: true, draf: baca_('draf') || baca_('awam') };
     if (q.aksi === 'dataRasmi') return { ok: true, rasmi: dataRasmi_() };
-    var kunci = LockService.getScriptLock();
-    kunci.waitLock(20000);
-    try {
+    return berkunci_(function () {
+      if (q.aksi === 'adminEmail' || q.aksi === 'ubahAdminEmail') {
+        if (peranan !== 'master') throw new Error('Hanya Admin Master boleh mengurus email admin.');
+        if (q.aksi === 'ubahAdminEmail') ubahAdminEmail_(q.tambah, q.buang);
+        return { ok: true, admin: emailAdmin_() };
+      }
       if (q.aksi === 'simpanDraf') { simpan_('draf', semak_(q.data), peranan, q.data.masa); return { ok: true }; }
       if (q.aksi === 'terbit') {
         var data = semak_(q.data);
@@ -102,9 +122,14 @@ function doPost(e) {
         buangCache_();
         return awam_();
       }
-    } finally { kunci.releaseLock(); }
-    throw new Error('Permintaan tidak dikenali.');
+      throw new Error('Permintaan tidak dikenali.');
+    });
   });
+}
+function berkunci_(kerja) {
+  var kunci = LockService.getScriptLock();
+  kunci.waitLock(20000);
+  try { return kerja(); } finally { kunci.releaseLock(); }
 }
 
 function jawab_(kerja) {
@@ -126,18 +151,58 @@ function masuk_(p) {
   var salah = Number(cache.get('salah') || 0);
   if (salah >= 10) throw new Error('Terlalu banyak cubaan salah. Cuba lagi selepas 10 minit.');
   p = String(p || '');
-  var peranan = padan_(p, props.getProperty('pw_master')) ? 'master' : padan_(p, props.getProperty('pw_admin')) ? 'admin' : null;
+  var peranan = padan_(p, props.getProperty('pw_master')) ? 'master' : !googleSahaja_() && padan_(p, props.getProperty('pw_admin')) ? 'admin' : null;
   if (!peranan) { cache.put('salah', String(salah + 1), 600); return { ok: true, peranan: null }; }
   cache.remove('salah');
+  return mulaSesi_(peranan, peranan);
+}
+function mulaSesi_(peranan, siapa) {
   var token = Utilities.getUuid() + Utilities.getUuid();
-  cache.put('t_' + token, peranan + ':' + (props.getProperty('sesi') || ''), SESI_SAAT);
+  CacheService.getScriptCache().put('t_' + token, siapa + ':' + (PropertiesService.getScriptProperties().getProperty('sesi') || ''), SESI_SAAT);
   return { ok: true, peranan: peranan, token: token, draf: baca_('draf') || baca_('awam') };
 }
 function sesi_(token) {
   var v = token && CacheService.getScriptCache().get('t_' + token);
   var sah = v && v.slice(v.indexOf(':') + 1) === (PropertiesService.getScriptProperties().getProperty('sesi') || '');
   if (!sah) { var x = new Error('Sesi admin sudah tamat. Sila log keluar dan masuk semula.'); x.sesiTamat = true; throw x; }
-  return v.slice(0, v.indexOf(':'));
+  var siapa = v.slice(0, v.indexOf(':')).split('|'); // admin|email bila masuk dengan Google
+  if (siapa[1] && !adaAdmin_(siapa[1])) { var y = new Error('Email ini tidak lagi dibenarkan sebagai admin.'); y.sesiTamat = true; throw y; }
+  return siapa[0];
+}
+
+// ---------- Admin masuk dengan akaun Google sekolah ----------
+// Senarai email dalam Script Properties, diurus oleh Admin Master sahaja
+function emailAdmin_() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('admin_email') || '[]'); }
+function adaAdmin_(email) { return emailAdmin_().some(function (a) { return a.email === email; }); }
+// Password Admin lama berhenti sebaik admin pertama berjaya masuk dengan Google, supaya tiada siapa terkunci jika Google belum siap disambung
+function googleSahaja_() { return !!PropertiesService.getScriptProperties().getProperty('google_ok'); }
+function bersihEmail_(e) { return String(e || '').trim().toLowerCase(); }
+function ubahAdminEmail_(tambah, buang) {
+  var senarai = emailAdmin_();
+  if (tambah) {
+    var e = bersihEmail_(tambah.email);
+    if (!emailSah_(e) || e.length > 120 || e.split('@')[1] !== DOMAIN_EMAIL) throw new Error('Guna email sekolah (@' + DOMAIN_EMAIL + '). Tiada apa yang disimpan.');
+    if (adaAdmin_(e)) throw new Error('Email itu sudah ada dalam senarai.');
+    if (senarai.length >= 40) throw new Error('Senarai sudah penuh (40 email). Buang yang tidak perlu dahulu.');
+    senarai.push({ email: e, nama: String(tambah.nama || '').trim().slice(0, 60) });
+  }
+  if (buang) senarai = senarai.filter(function (a) { return a.email !== bersihEmail_(buang); });
+  PropertiesService.getScriptProperties().setProperty('admin_email', JSON.stringify(senarai));
+}
+function tanyaGoogle_(bukti) { return UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(bukti), { muteHttpExceptions: true }); }
+// Google sahkan pemilik akaun; senarai Admin Master menentukan siapa boleh masuk
+function masukGoogle_(bukti) {
+  var r, salah = 'Log masuk Google tidak sah. Cuba sekali lagi.';
+  if (!bukti || typeof bukti !== 'string') throw new Error(salah);
+  try { r = tanyaGoogle_(bukti); } catch (x) { throw new Error('Google Sheet belum dibenarkan menyemak akaun Google. Admin Master: buka Google Sheet, menu Duty Master > Benarkan log masuk Google.'); }
+  if (r.getResponseCode() !== 200) throw new Error(salah);
+  var t = JSON.parse(r.getContentText());
+  if (t.aud !== GOOGLE_ID || !/^(https:\/\/)?accounts\.google\.com$/.test(t.iss) || !(Number(t.exp) * 1000 > Date.now())) throw new Error(salah);
+  if (String(t.email_verified) !== 'true' || t.hd !== DOMAIN_EMAIL) throw new Error('Guna akaun Google sekolah (@' + DOMAIN_EMAIL + ').');
+  var e = bersihEmail_(t.email);
+  if (!adaAdmin_(e)) throw new Error(e + ' belum dibenarkan sebagai admin. Minta Admin Master tambah email ini.');
+  if (!googleSahaja_()) PropertiesService.getScriptProperties().setProperty('google_ok', '1');
+  return mulaSesi_('admin', 'admin|' + e);
 }
 
 // ---------- Baca ----------

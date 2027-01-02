@@ -37,6 +37,7 @@
   try {
     token = sessionStorage.getItem("relief-t");
   } catch {}
+  token = token || Masuk.saved();
   const call = async (body) => {
     let r;
     try {
@@ -57,10 +58,12 @@
       );
     }
     if (r.ok) return r;
-    if (r.sesiTamat)
+    if (r.sesiTamat) {
+      Masuk.drop();
       door(
         "Sesi sudah tamat. Masuk semula; kerja yang belum disimpan masih ada.",
       );
+    }
     throw new Error(r.ralat || "Ralat tidak diketahui.");
   };
   const post = (aksi, more) => call({ aksi, token, ...more });
@@ -2438,7 +2441,7 @@
         );
         if (master)
           return say(
-            "Waktu yang dibuang itu ditetapkan dalam Ubah duty. Keluar, masuk dengan password Admin Master, kemudian buang semula.",
+            "Waktu yang dibuang itu ditetapkan dalam Ubah duty. Keluar, masuk sebagai Admin Master, kemudian buang semula.",
             true,
           );
         say(
@@ -2781,8 +2784,20 @@
     show("masuk");
     $("silap").hidden = !t;
     $("silap").textContent = t || "";
+    // still remembered, so only the connection failed
+    if (t && Masuk.saved()) {
+      const b = document.createElement("button");
+      b.textContent = "Cuba lagi";
+      b.onclick = () => location.reload();
+      $("silap").append(document.createElement("br"), b);
+    }
   };
-  $("keluar").onclick = () => door();
+  $("keluar").onclick = () => {
+    for (const t of new Set([token, Masuk.saved()]))
+      if (t) call({ aksi: "keluar", token: t }).catch(() => {});
+    Masuk.drop();
+    door();
+  };
   const emel = window.Emel({
     J,
     post,
@@ -2835,25 +2850,19 @@
     ready();
     show("hari");
   };
-  $("borang").onsubmit = (e) => {
-    e.preventDefault();
-    $("silap").hidden = true;
-    work($("buka"), async () => {
-      try {
-        const r = await call({ aksi: "masuk", password: $("pw").value });
-        if (!r.peranan) throw new Error("Password salah.");
-        token = r.token;
+  Masuk.form($("pintuMasuk"), {
+    call,
+    done: async (r) => {
+      $("silap").hidden = true;
+      token = r.token;
+      // a Google sign-in is kept by masuk.js
+      if (token !== Masuk.saved())
         try {
           sessionStorage.setItem("relief-t", token);
         } catch {}
-        $("pw").value = "";
-        await start();
-      } catch (x) {
-        $("silap").hidden = false;
-        $("silap").textContent = x.message;
-      }
-    });
-  };
+      await start().catch((x) => token && door(x.message));
+    },
+  });
   $("skip").open = innerWidth > 1239;
   // Back in the app after a while: take in what others saved, unless something here is not saved yet
   let seen = Date.now();
@@ -2895,10 +2904,15 @@
   addEventListener("appinstalled", () => ($("pasang").hidden = true));
 
   if (token) {
-    $("buka").classList.add("tunggu");
+    const wait = $("pintuMasuk");
+    wait.inert = true;
+    $("borang").classList.add("tunggu");
     start()
       .catch((x) => door(token ? x.message : ""))
-      .finally(() => $("buka").classList.remove("tunggu"));
+      .finally(() => {
+        wait.inert = false;
+        $("borang").classList.remove("tunggu");
+      });
   }
   window.ReliefClass = {
     makePdf,

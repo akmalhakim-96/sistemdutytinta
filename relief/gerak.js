@@ -94,7 +94,7 @@
       },
       look = () => {
         const t = performance.now() - t0,
-          busy = $("buka").classList.contains("tunggu"); // still signing in from before
+          busy = $("borang").classList.contains("tunggu"); // still signing in from before
         if (t > 4500 || (t > 2150 && !busy)) leave();
         else setTimeout(look, 60);
       };
