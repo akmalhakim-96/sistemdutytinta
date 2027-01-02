@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<title>Carta alir Duty Sistem</title>
+<meta name="description" content="Bagaimana Duty Sistem Sekolah Tinta berfungsi, dari jadual guru sampai TV">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a1f3d">
+<link rel="icon" href="../logo.png">
+<link rel="preload" href="../bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="flowchart.css?v=V1.0.0">
+</head>
+<body>
+<header>
+<img src="../logo-sekolah.png" alt="Sekolah Tinta" width="96" height="50">
+<h1>Carta alir Duty Sistem</h1>
+<nav aria-label="Paparan"><button id="t2" aria-pressed="true">Carta alir</button><button id="t3" aria-pressed="false">Animasi 3D</button></nav>
+<div class="kawal">
+<button id="semua" hidden>Lihat semua</button>
+<button id="balik" aria-label="Sebelum"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button id="terus" aria-label="Seterusnya"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+<button id="penuh" aria-label="Skrin penuh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+</div>
+</header>
+<main id="carta" aria-label="Carta alir"><div id="dunia"></div></main>
+<main id="tiga" aria-label="Animasi 3D" hidden><div id="papan3"></div><div id="nama3"></div>
+<div id="muat3" role="status">Menyediakan animasi 3D…</div></main>
+<section id="kata" aria-live="polite"><b></b><p></p></section>
+<footer id="hak">Hak terpelihara SIR AKMAL<span id="versi"></span></footer>
+<script src="isi.js?v=V1.0.0"></script>
+<script src="carta.js?v=V1.0.0"></script>
+</body>
+</html>
